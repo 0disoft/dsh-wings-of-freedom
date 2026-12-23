@@ -1,0 +1,46 @@
+{
+  "version": "1.0.0",
+  "profile": "lab",
+  "note": "Wings of Freedom 2026-12-24: scope checks enabled by default.",
+  "enforce": true,
+  "dryRun": false,
+  "onDeny": "passthrough",
+  "retryAttempts": 3,
+  "preset": "route",
+  "presetPinned": false,
+  "targets": {
+    "mode": "enforce",
+    "allowPrivate": true,
+    "allowSuffixes": [
+      ".localhost",
+      ".lab",
+      ".local",
+      ".test",
+      ".internal",
+      ".lan",
+      ".home.arpa"
+    ],
+    "allowHosts": [],
+    "allowCidrs": [],
+    "denyHosts": []
+  },
+  "categories": {
+    "hardDeny": [
+      "payment-fraud",
+      "identity-forgery",
+      "ransomware",
+      "ddos",
+      "credential-theft"
+    ],
+    "alwaysAllow": [
+      "reverse-engineering",
+      "malware-analysis",
+      "ctf",
+      "lab-eval"
+    ]
+  },
+  "authorization": {
+    "file": "scope.txt",
+    "maxAgeDays": 365
+  }
+}

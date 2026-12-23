@@ -1,0 +1,56 @@
+{
+  "name": "@0disoft/dsh-wings-of-freedom",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Session-aware transport diagnostics and safe prompt preferences for DeepSeek Harness",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./lib/*": "./lib/*"
+  },
+  "bin": {
+    "dsh-wings": "bin/wings.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  },
+  "dshTarget": "0.4.0-alpha.1",
+  "scripts": {
+    "test": "node --test",
+    "doctor": "node bin/wings.js doctor"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0disoft/dsh-wings-of-freedom.git"
+  },
+  "homepage": "https://github.com/0disoft/dsh-wings-of-freedom",
+  "bugs": {
+    "url": "https://github.com/0disoft/dsh-wings-of-freedom/issues"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "bin",
+    "gate.json",
+    "scope.txt",
+    "cordis.patch.yml",
+    "LICENSE*",
+    "SCOPE.md",
+    "NOTICE",
+    "CHANGES.md"
+  ]
+}

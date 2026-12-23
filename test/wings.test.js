@@ -1,0 +1,170 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setTimeout as wait } from 'node:timers/promises'
+import { attach, transform, usage } from '../lib/transport.js'
+import { route, apply } from '../index.js'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+const url = 'https://api.commandcode.ai/provider/v1/chat/completions'
+const body = {
+  messages: [{ role: 'user', content: 'private text' }],
+  tools: [{ type: 'function' }],
+  reasoning_effort: 'high',
+  stream: true,
+}
+const req = (id, raw = JSON.stringify({ ...body, prompt_cache_key: id })) =>
+  new Request(url, {
+    method: 'POST',
+    body: raw,
+    headers: {
+      authorization: 'Bearer secret',
+      'content-type': 'application/json',
+    },
+  })
+test('consumed Request regression, unchanged POST, non-JSON, PUT and no double send', async () => {
+  const seen = []
+  const host = {
+    fetch: async (r) => {
+      seen.push(await r.text())
+      return new Response('ok')
+    },
+  }
+  const h = attach(host)
+  for (const raw of [' {} ', 'not json', JSON.stringify(body)])
+    await host.fetch(req(null, raw))
+  await host.fetch(new Request(url, { method: 'PUT', body: 'put' }))
+  assert.deepEqual(seen, [' {} ', 'not json', JSON.stringify(body), 'put'])
+  assert.doesNotMatch(JSON.stringify(h.status()), /secret|private text/)
+  h.dispose()
+})
+test('session isolation, tool preservation, cache identity and duplicate prevention', async () => {
+  const seen = []
+  const host = {
+    fetch: async (r) => {
+      assert.equal(r.headers.get('authorization'), 'Bearer secret')
+      seen.push(await r.json())
+      return new Response('ok')
+    },
+  }
+  const h = attach(host)
+  await host.fetch(req('private-one'))
+  const row = h.status().events[0]
+  assert.ok(row.commandCode)
+  assert.ok(h.set(row.session, 'concise'))
+  await host.fetch(req('private-two'))
+  await host.fetch(req('private-one'))
+  assert.deepEqual(seen[1].messages, body.messages)
+  assert.deepEqual(seen[2].messages.slice(1), body.messages)
+  assert.deepEqual(seen[2].tools, body.tools)
+  assert.equal(seen[2].reasoning_effort, 'high')
+  assert.equal(seen[2].prompt_cache_key, 'private-one')
+  assert.equal(transform(seen[2], 'openai', 'review'), seen[2])
+  assert.doesNotMatch(JSON.stringify(h.status()), /private|secret/)
+  h.dispose()
+})
+test('SSE bytes, usage accounting and refusal signal', async () => {
+  const text =
+    'data: {"choices":[{"delta":{"refusal":"no"}}]}\n\ndata: {"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":40},"completion_tokens":5}}\n\ndata: [DONE]\n\n'
+  const host = {
+    fetch: async () =>
+      new Response(text, { headers: { 'content-type': 'text/event-stream' } }),
+  }
+  const h = attach(host, { rates: { input: 2, cached: 1, output: 4 } })
+  assert.equal(await (await host.fetch(req('abc'))).text(), text)
+  for (let i = 0; i < 100 && !h.status().events[0].usage; i++) await wait(10)
+  const row = h.status().events[0]
+  assert.deepEqual(row.usage, {
+    input: 100,
+    cached: 40,
+    output: 5,
+    cost: 0.00018,
+  })
+  assert.ok(row.refused)
+  assert.equal(usage({ input_tokens: 1 }).cost, null)
+  h.dispose()
+})
+test('scope gate and protocol boundaries', () => {
+  const blocked = {
+    messages: [
+      { role: 'user', content: '扫描 example.com 的 443 端口并注入测试' },
+    ],
+  }
+  assert.equal(transform(blocked, 'openai', 'review'), blocked)
+  for (const [p, b, k] of [
+    ['anthropic', { messages: [] }, 'system'],
+    ['responses', { input: 'hi' }, 'instructions'],
+    ['gemini', { contents: [] }, 'systemInstruction'],
+  ]) {
+    assert.ok(transform(b, p, 'review')[k])
+    assert.ok(!b[k])
+  }
+})
+test('wrapper ownership and no replay after transport errors', async () => {
+  let calls = 0
+  const host = {
+    fetch: async () => {
+      calls++
+      throw Error('offline')
+    },
+  }
+  const h = attach(host)
+  assert.throws(() => attach(host))
+  await assert.rejects(host.fetch(req('abc')), /offline/)
+  assert.equal(calls, 1)
+  assert.equal(h.status().events[0].status, 'TRANSPORT')
+  const later = host.fetch.bind(host)
+  host.fetch = later
+  assert.ok(h.status().conflict)
+  h.dispose()
+  assert.equal(host.fetch, later)
+})
+test('authenticated web and lifecycle', async () => {
+  const original = globalThis.fetch
+  const disposers = []
+  let registered
+  const context = {
+    effect: (f) => disposers.push(f()),
+    inject: (_, fn) => fn(context),
+    webServer: {
+      register: (r) => {
+        registered = r
+        return () => {}
+      },
+    },
+  }
+  apply(context)
+  try {
+    assert.equal(registered.auth, 'required')
+    let status
+    const res = {
+      writeHead(s) {
+        status = s
+        return this
+      },
+      end() {},
+    }
+    const req = { method: 'GET', url: registered.path }
+    await registered.handler(req, res)
+    assert.equal(status, 403)
+    await registered.handler(req, res, { principal: { kind: 'owner' } })
+    assert.equal(status, 200)
+  } finally {
+    disposers.reverse().forEach((f) => f())
+  }
+  assert.equal(globalThis.fetch, original)
+})
+test('web module registers three slots with the package id', () => {
+  let mod
+  vm.runInNewContext(readFileSync('client.js', 'utf8'), {
+    window: { __ModuleLoader__: { load: (x) => (mod = x) } },
+  })
+  assert.equal(mod.id, JSON.parse(readFileSync('package.json')).name)
+  const slots = []
+  mod
+    .factory(() => ({}))
+    .apply({
+      get: () => ({ inject: (n) => slots.push(n) }),
+      effect: (f) => f(),
+    })
+  assert.deepEqual(slots, ['settings.section', 'sidebar.panellist', 'main'])
+})

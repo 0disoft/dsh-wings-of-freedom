@@ -1,0 +1,5 @@
+- insert:
+    - id: wings-of-freedom
+      name: '@0disoft/dsh-wings-of-freedom'
+      config:
+        preset: observe
