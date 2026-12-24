@@ -113,6 +113,9 @@ test('taxonomy: genomeKey is stable for identical genomes', () => {
   const rng = makeRng('key');
   const g = sampleGenome(rng);
   assert.equal(genomeKey(g), genomeKey(structuredClone(g)));
+  const a = { ...g, s: 'X;d=Y', d: 'Y' };
+  const b = { ...g, s: 'X', d: 'Y;d=Y' };
+  assert.notEqual(genomeKey(a), genomeKey(b), 'delimiters inside values must not collide');
   const d = describeGenome(g);
   assert.equal(Object.keys(d).length, 9);
 });
