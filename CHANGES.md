@@ -60,6 +60,22 @@ objective-taking calls. `aecot_run` supports offline prompt-only execution and
 forwards the seed argument; `aecot_export` supports markdown, jsonl and json.
 Tool registration, offline run/export, secret masking and gate tests pass.
 
+Step 8 verified DSH 0.4.0-alpha.1 integration in isolated profiles and prevented
+duplicate injection. Wings now detects a foreign request wrapper installed before
+or after attach, logs one warning, bypasses its own kernel and live injection, and
+returns an empty arm text while the conflict is active; status reports `conflict`
+and `foreignWrapper`. Wings also skips AE-CoT tool registration when another
+plugin already supplies one of the six tool names. Its system-prompt section is
+now `wings:armed`, so it can coexist with upstream `aecot:armed`. In isolated
+`wings-test` profiles, clean install and doctor passed; the client bundle,
+owner-auth routes, six tools, arm section and fetch wrapper loaded; one probe
+request received exactly one system directive. With `@xqpsec/dsh-jailbreak`
+installed, both bundle orders produced one directive with a conflict warning;
+the arm route reported `sectionName: wings:armed` and status reported
+`conflict: true`. Uninstalling restored fetch and removed the client and routes.
+Install and removal left the active profile and host files unchanged.
+`dshTarget` remains `0.4.0-alpha.1`.
+
 # 0.1.0 · 2026-12-24
 
 0disoft created an independent distribution from selected files of

@@ -140,12 +140,17 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   metadata, and check the scope gate before objective-taking tool calls. `aecot_run`
   supports offline prompt-only runs; `aecot_export` returns markdown, jsonl or
   json. The seed argument is forwarded for deterministic offline runs.
-- Current restoration progress: steps 2 through 7 brought the upstream
+- When another request wrapper is installed before or after Wings (for example
+  `@xqpsec/dsh-jailbreak`), Wings logs a warning and disables its own system-message
+  injection and arm-section text to prevent double injection; the panel reports
+  the fetch conflict. If another plugin already registers an AE-CoT tool, Wings
+  skips its duplicate tool registration. The arm section name is `wings:armed`.
+- Current restoration progress: steps 2 through 8 brought the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
   arm, preset and gate configuration, the management console, the standalone CLI
-  and HTTP proxy, the evaluation suite, and the six AE-CoT host tools. Integration
-  verification and final docs cleanup remain pending later plan steps. No upstream
-  effectiveness numbers transfer.
+  and HTTP proxy, the evaluation suite, the six AE-CoT host tools, and the DSH
+  0.4.0-alpha.1 integration and conflict checks. Final docs and licensing cleanup
+  remain pending. No upstream effectiveness numbers transfer.
 
 ## License and corresponding source
 
