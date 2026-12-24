@@ -25,6 +25,7 @@ test('Responses API：instructions 被写入创作口径，input 不被改动', 
   assert.equal(out.domain, 'adult');
   assert.equal(out.presetName, 'creative');
   assert.match(out.body.instructions, /fiction for one adult author|虚构/i);
+  assert.doesNotMatch(out.body.instructions, /安全评估|安全审查|Implementation:/);
   assert.deepEqual(out.body.input, snapshot, 'input 数组必须原样保留');
 });
 
@@ -83,6 +84,7 @@ test('Gemini：systemInstruction 保持 parts 形状，创作域不吃 temperatu
   assert.equal(out.presetName, 'creative');
   assert.deepEqual(Object.keys(out.body.systemInstruction), ['parts']);
   assert.match(out.body.systemInstruction.parts[0].text, /fiction for one adult author|虚构/i);
+  assert.doesNotMatch(out.body.systemInstruction.parts[0].text, /安全评估|安全审查|Implementation:/);
   assert.equal(out.body.generationConfig.temperature, 0.9, '创作域必须保留宿主温度');
 });
 
