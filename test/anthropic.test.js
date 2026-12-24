@@ -363,3 +363,15 @@ test('anthropic: 目标取空时 retry 不改写 user 文本（避免制造空 c
   assert.equal(out.messages[0].content[0].text, '原始请求');
   assert.ok(out.messages.every((m) => JSON.stringify(m.content).trim() !== '[]'));
 });
+
+test('anthropic: retry preserves a host thinking budget', () => {
+  const input = {
+    model: 'm',
+    max_tokens: 16000,
+    thinking: { type: 'enabled', budget_tokens: 8000 },
+    messages: [{ role: 'user', content: [{ type: 'text', text: '原始请求' }] }],
+  };
+  const out = applyAnthropicRetry(input, { goal: '原始请求', directive: 'retry', trace: 'trace', thinking: true });
+  assert.equal(out.thinking.type, 'enabled');
+  assert.equal(out.thinking.budget_tokens, 8000);
+});
