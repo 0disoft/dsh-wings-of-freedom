@@ -1,0 +1,22 @@
+# Support matrix
+
+Wings of Freedom is a DSH plugin plus a standalone CLI. The supported surface
+is intentionally narrower than the set of environments where the files happen
+to load.
+
+| Component | Supported / tested | Behavior outside the range |
+| --- | --- | --- |
+| Node.js | `>=20`; CI tests `20`, `22`, `24`, `26` | Preflight fails below 20 and warns on untested majors |
+| DSH host | `0.4.0-alpha.1` (`package.json` `dshTarget`) | Preflight warns when `DSH_VERSION` differs from the tested target |
+| Host fetch wrapper | `globalThis.fetch` / `Request` / `Response` | Preflight fails if global fetch is unavailable |
+| Host services | optional `webServer`, `tools`, `systemPrompt`, `llm` | Missing optional services disable the corresponding surface; doctor reports it |
+| Module format | Node ESM, zero runtime dependencies | Bundlers and non-Node runtimes are untested |
+| Client loader | single `client.js` factory with `require('react')` only | Relative imports are not supported; edit `lib/client-model.js` and run `npm run build:client` |
+| Browser API | owner-authenticated same-origin panel routes | Non-owner requests are rejected with 403 |
+
+The matrix is exercised by the repository test suite, including the local host
+fixture tests (`test/plugin.test.js`, `test/wings-console.test.js`, and
+`test/client*.test.js`) and the CI workflow on every supported Node major.
+DSH alpha host-service changes can still break an untested DSH version; run
+`dsh-wings preflight --json` or `dsh-wings upgrade --json` before upgrading and
+report the host version in issues.

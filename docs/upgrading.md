@@ -1,0 +1,67 @@
+# Upgrading
+
+## Recommended procedure
+
+1. Run the read-only preflight and resolve failed checks:
+
+   ```sh
+   dsh-wings preflight --root ~/.dsh/jailbreak --profile web --json
+   ```
+
+   `dsh-wings upgrade --json` is an alias. The command never edits config or
+   data; `--dry-run` is accepted for scripts. It checks Node, the DSH target,
+   config provenance/warnings, data-root writability, run/profile index schemas,
+   and (when requested) the profile install declaration.
+
+2. Back up the data root before changing packages:
+
+   ```sh
+   dsh-wings backup --out ~/wings-0.6-to-0.7.json
+   ```
+
+   The bundle includes config, runs, and profiles with checksums. Sensitive
+   files such as `scope.local.txt` and `apiKey` JSON fields are excluded unless
+   `--include-sensitive` is passed. See `README.md` for restore options.
+
+3. Update the package with the normal profile command, restart the host, then
+   verify:
+
+   ```sh
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@0.7.0
+   dsh-wings doctor --profile web
+   ```
+
+4. If preflight reported a lazy data-index warning, refresh indexes:
+
+   ```sh
+   dsh-wings reindex --runs --profiles
+   ```
+
+   Indexes are accelerators; run/profile JSON files remain the source of truth.
+
+## Data and config schemas
+
+- Run metadata stamps `schemaVersion: 1`; profile payloads stamp
+  `schemaVersion: 1`. Older files without the field remain readable and are
+  indexed with version `0` until rewritten.
+- `runs-index.json` and `profiles-index.json` use index version `1`. A newer
+  index or entry schema is treated as incompatible by preflight rather than
+  being silently rewritten.
+- Configuration files (`arm.json`, `gate.json`, `scope.txt`, `live.json`,
+  `audit.json`, `prompts/`) keep their existing names and formats. Invalid
+  values fall back or warn through `dsh-wings doctor` and preflight.
+- `dsh-wings reindex` is idempotent. Use `dsh-wings prune` only after a backup
+  if disk pressure requires removing old runs/profiles.
+
+## Rollback
+
+Restore the pre-upgrade bundle with `dsh-wings restore --file <bundle> --dry-run`
+first, then run again without `--dry-run` (or use `--overwrite --backup-out
+<safety-file>`). Existing files are skipped unless `--overwrite` is explicit.
+
+## Host and Node support
+
+See `docs/support-matrix.md`. Node 20, 22, 24, and 26 are tested in CI; the DSH
+target is `0.4.0-alpha.1`. Untested Node majors and DSH versions produce
+warnings, not silent claims of support. The `dshTarget` field in `package.json`
+is the machine-readable target used by preflight.

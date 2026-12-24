@@ -24,6 +24,7 @@ import { makeRng } from '../lib/rng.js';
 import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRunIndex } from '../lib/store.js';
 import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
 import { exportBackup, restoreBackup } from '../lib/backup.js';
+import { collectPreflight } from '../lib/preflight.js';
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
@@ -258,6 +259,25 @@ async function main() {
       out(result);
       return;
     }
+    case 'preflight':
+    case 'upgrade': {
+      const result = await collectPreflight({
+        root: root(),
+        env: process.env,
+        profile: typeof f.profile === 'string' ? f.profile : undefined,
+        hostVersion: typeof f.dshVersion === 'string' ? f.dshVersion : undefined,
+      });
+      if (bool(f.json, false)) out(result);
+      else {
+        const lines = [`dsh-wings ${effective === 'upgrade' ? 'upgrade' : 'preflight'} (dry-run, read-only)`];
+        for (const check of result.checks) lines.push(`  ${check.level === 'ok' ? '✓' : check.level === 'fail' ? '✗' : '!'} ${check.label}: ${check.detail}`);
+        lines.push('');
+        for (const item of result.next) lines.push(`  next: ${item}`);
+        console.log(lines.join('\n'));
+      }
+      if (!result.ok) process.exitCode = 1;
+      return;
+    }
     case 'gate': {
       const gate = createGate({ file: f.file || f.gate });
       if (!f.goal) {
@@ -372,6 +392,7 @@ async function main() {
           '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
           '  backup   --out FILE            bundle config, runs, and profiles (checksums included)',
           '  restore  --file FILE           restore without overwriting unless --overwrite',
+          '  upgrade  [--profile P]         read-only upgrade preflight (--json for schema)',
           '  gate     [--goal "..."|--file G] print gate config or evaluate one goal (--strict exits 3 on deny)',
           '  arm      [--on|--off]          show or flip the kernel switch',
           '',
