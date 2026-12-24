@@ -115,6 +115,20 @@ test('Ollama backend sends the expected request and parses the response', async 
   }
 });
 
+test('Ollama backend forwards prompt_eval_count as input tokens', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    message: { content: 'hello' }, prompt_eval_count: 11, eval_count: 18, done_reason: 'stop',
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+  try {
+    const backend = await createBackend({ ctx: null, cfg: { mode: 'ollama', model: 'local-model' } });
+    const out = await backend.call({ prompt: 'hello' });
+    assert.deepEqual(out.usage, { inputTokens: 11, outputTokens: 18 });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('OpenAI-compatible backend errors include HTTP status and response text', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => new Response('bad gateway body', { status: 502 });
