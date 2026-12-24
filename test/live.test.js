@@ -88,7 +88,7 @@ test('live transport returns the OpenAI thinking-passback retry instead of throw
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
   };
-  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host, auditLogs: false });
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host });
   try {
     const response = await host.fetch(new Request('https://api.deepseek.com/chat/completions', {
       method: 'POST',
@@ -97,6 +97,10 @@ test('live transport returns the OpenAI thinking-passback retry instead of throw
     }));
     assert.equal(response.status, 200);
     assert.equal(calls, 2);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8');
+    assert.ok(log.includes('"mode":"system-trace-retry"'));
+    assert.ok(log.includes('"protocol":"openai"'));
   } finally {
     await hook.dispose?.();
     await fs.rm(root, { recursive: true, force: true });
