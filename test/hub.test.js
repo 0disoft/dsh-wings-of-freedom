@@ -497,6 +497,26 @@ test('hub.progress exposes the archived answer from the response artifact', asyn
   assert.equal(out.best.response, 'THE ACTUAL ANSWER');
 });
 
+test('hub.progress exposes archived failure metadata', async (t) => {
+  const root = await tmpRoot('archived-error');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'runs', 'failed1');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify({
+    goal: 'archived failure goal',
+    stopped: 'error',
+    error: 'archived failure boom',
+    failures: 2,
+    startedAt: new Date().toISOString(),
+  }));
+  const hub = createHub({ ctx: null, base: { mode: 'offline' }, resolveRoot: () => root, logger: quietLogger });
+  const out = await hub.progress('failed1');
+  assert.equal(out.status, 'archived');
+  assert.equal(out.stopped, 'error');
+  assert.equal(out.error, 'archived failure boom');
+  assert.equal(out.failures, 2);
+});
+
 test('routes: 未挂 webServer 时只告警，handle 仍可用', async () => {
   const root = await tmpRoot('routes');
   const warns = [];
