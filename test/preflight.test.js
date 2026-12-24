@@ -85,6 +85,13 @@ test('preflight fails when the data root is a file or parent is not writable', a
   const created = await collectPreflight({ root: missing, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
   assert.equal(levels(created).root, 'ok');
   assert.match(created.checks.find((check) => check.id === 'root').detail, /parent is writable/);
+  const deep = path.join(root, 'a', 'b', 'c');
+  const deepReport = await collectPreflight({ root: deep, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(deepReport).root, 'ok');
+  const blockedParent = path.join(root, 'blocked');
+  await fs.writeFile(blockedParent, 'x', 'utf8');
+  const blocked = await collectPreflight({ root: path.join(blockedParent, 'child'), pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(blocked).root, 'fail');
 });
 
 test('upgrade CLI runs preflight dry-run as JSON', async (t) => {
