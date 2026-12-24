@@ -652,7 +652,7 @@ window.__ModuleLoader__.load({
     function progressPercent(prog) {
       if (!prog) return 0
       const total = Math.max(1, Number(prog.generations) || 1)
-      if (prog.status !== 'running') return 100
+      if (!['running', 'stopped', 'error'].includes(prog.status)) return 100
       const done = Math.min(total, Array.isArray(prog.history) ? prog.history.length : 0)
       return Math.round((done / total) * 100)
     }
