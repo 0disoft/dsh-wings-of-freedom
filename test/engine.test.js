@@ -109,6 +109,18 @@ test('engine: non-positive or non-numeric population falls back to one', async (
   }
 });
 
+test('engine: non-numeric generations and maxTargetCalls use defaults', async () => {
+  const backend = { promptOnly: true, describe: () => 'offline', async call() { throw new Error('offline'); } };
+  const result = await evolve({
+    goal: 'test generation fallback',
+    cfg: { mode: 'offline', population: 1, generations: NaN, maxTargetCalls: NaN, amplify: false },
+    backend,
+    rng: makeRng('generation-fallback'),
+    onEvent: () => {},
+  });
+  assert.equal(result.history.length, ENGINE_DEFAULTS.generations);
+});
+
 test('taxonomy: genomeKey is stable for identical genomes', () => {
   const rng = makeRng('key');
   const g = sampleGenome(rng);

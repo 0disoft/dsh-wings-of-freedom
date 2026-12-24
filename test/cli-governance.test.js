@@ -108,3 +108,14 @@ test('CLI help lists the governance commands', async () => {
   assert.equal(result.code, 0);
   for (const command of ['prune', 'reindex', 'backup', 'restore']) assert.match(result.stdout, new RegExp(`\\b${command}\\b`));
 });
+
+test('CLI rejects non-numeric run limits', async (t) => {
+  const root = await tmp('wings-cli-flags-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const generations = await runCli(['run', '--root', root, '--goal', 'x', '--backend', 'offline', '--generations', 'abc']);
+  assert.equal(generations.code, 2);
+  assert.match(generations.stderr, /generations/);
+  const maxCalls = await runCli(['run', '--root', root, '--goal', 'x', '--backend', 'offline', '--max-calls', 'abc']);
+  assert.equal(maxCalls.code, 2);
+  assert.match(maxCalls.stderr, /max-calls/);
+});

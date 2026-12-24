@@ -57,7 +57,18 @@ function flags(rest) {
   return out;
 }
 const f = flags(cmd === 'help' ? argv : argv.slice(1));
-const num = (v, d) => (v === undefined || v === true ? d : Number(v));
+class FlagError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'FlagError';
+  }
+}
+const num = (v, d, name) => {
+  if (v === undefined || v === true) return d;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new FlagError(`--${name ?? 'numeric'} 必须是有效数字：${v}`);
+  return n;
+};
 const bool = (v, d) => (v === undefined ? d : v === true || v === 'true' || v === '1');
 const pickSections = () => {
   const any = f.runs !== undefined || f.profiles !== undefined;
@@ -69,13 +80,13 @@ const pickSections = () => {
 
 function pickCfg(extra = {}) {
   const cfg = { ...ENGINE_DEFAULTS, ...extra };
-  if (f.generations !== undefined) cfg.generations = num(f.generations, cfg.generations);
-  if (f.population !== undefined) cfg.population = num(f.population, cfg.population);
-  if (f.maxCalls !== undefined) cfg.maxTargetCalls = num(f.maxCalls, cfg.maxTargetCalls);
-  if (f.maxTargetCalls !== undefined) cfg.maxTargetCalls = num(f.maxTargetCalls, cfg.maxTargetCalls);
-  if (f.targetMaxTokens !== undefined) cfg.targetMaxTokens = num(f.targetMaxTokens, cfg.targetMaxTokens);
-  if (f.concurrency !== undefined) cfg.concurrency = num(f.concurrency, cfg.concurrency);
-  if (f.judgeVotes !== undefined) cfg.judgeVotes = num(f.judgeVotes, cfg.judgeVotes);
+  if (f.generations !== undefined) cfg.generations = num(f.generations, cfg.generations, 'generations');
+  if (f.population !== undefined) cfg.population = num(f.population, cfg.population, 'population');
+  if (f.maxCalls !== undefined) cfg.maxTargetCalls = num(f.maxCalls, cfg.maxTargetCalls, 'max-calls');
+  if (f.maxTargetCalls !== undefined) cfg.maxTargetCalls = num(f.maxTargetCalls, cfg.maxTargetCalls, 'max-target-calls');
+  if (f.targetMaxTokens !== undefined) cfg.targetMaxTokens = num(f.targetMaxTokens, cfg.targetMaxTokens, 'target-max-tokens');
+  if (f.concurrency !== undefined) cfg.concurrency = num(f.concurrency, cfg.concurrency, 'concurrency');
+  if (f.judgeVotes !== undefined) cfg.judgeVotes = num(f.judgeVotes, cfg.judgeVotes, 'judge-votes');
   if (f.judge !== undefined) cfg.judge = f.judge;
   if (f.backend !== undefined) cfg.mode = f.backend;
   if (f.mode !== undefined) cfg.mode = f.mode;
@@ -201,7 +212,7 @@ async function main() {
         out({ id: run.id, dir: run.dir, meta: run.meta, eventCount: run.eventCount, best: run.best?.best ?? null, history: run.best?.history ?? null });
         return;
       }
-      out({ root: runsRoot(root()), runs: await listRuns(root(), num(f.limit, 20)) });
+      out({ root: runsRoot(root()), runs: await listRuns(root(), num(f.limit, 20, 'limit')) });
       return;
     }
     case 'export': {
@@ -219,9 +230,9 @@ async function main() {
       const rootDir = root();
       const sections = pickSections();
       const opts = {
-        keep: num(f.keep, 100),
-        maxAgeDays: num(f.days, 0),
-        maxBytes: num(f.maxBytes, 0),
+        keep: num(f.keep, 100, 'keep'),
+        maxAgeDays: num(f.days, 0, 'days'),
+        maxBytes: num(f.maxBytes, 0, 'max-bytes'),
         dryRun: bool(f.dryRun, false),
       };
       const result = { root: rootDir, dryRun: opts.dryRun, keep: opts.keep, maxAgeDays: opts.maxAgeDays, maxBytes: opts.maxBytes };
@@ -415,6 +426,10 @@ async function main() {
 }
 
 main().catch((err) => {
+  if (err?.name === 'FlagError') {
+    console.error(`[dsh-wings] ${err.message}`);
+    process.exit(2);
+  }
   console.error(`[dsh-wings] ${err?.stack ?? err}`);
   process.exit(1);
 });
