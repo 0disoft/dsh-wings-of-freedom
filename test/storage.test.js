@@ -93,6 +93,21 @@ test('run listing paginates in the existing reverse-name order', async (t) => {
   assert.deepEqual((await listRuns(root, 2)).map((row) => row.id), ['run-4', 'run-3']);
 });
 
+test('run listing handles a 1,000-run fixture with stable pagination', async (t) => {
+  const root = await tmp('wings-run-1000-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await Promise.all(Array.from({ length: 1000 }, (_, i) => fs.mkdir(path.join(root, 'runs', `run-${String(i).padStart(4, '0')}`), { recursive: true })));
+  const first = await listRunsPage(root, { limit: 10, offset: 0 });
+  assert.equal(first.total, 1000);
+  assert.equal(first.rows.length, 10);
+  assert.equal(first.rows[0].id, 'run-0999');
+  assert.equal(first.nextOffset, 10);
+  const last = await listRunsPage(root, { limit: 10, offset: 990 });
+  assert.equal(last.rows[0].id, 'run-0009');
+  assert.equal(last.rows.at(-1).id, 'run-0000');
+  assert.equal(last.nextOffset, null);
+});
+
 test('openRun stamps schema version and finish updates the index', async (t) => {
   const root = await tmp('wings-run-schema-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));

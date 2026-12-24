@@ -132,7 +132,10 @@ window.__ModuleLoader__.load({
             requestId: '요청 ID',
             time: '시간',
             endpoint: '엔드포인트',
+            since: '시작 시각',
+            until: '종료 시각',
             compare: '실행 비교',
+            loadMore: '더 보기',
             runA: '실행 A',
             runB: '실행 B',
             compareNow: '비교',
@@ -282,7 +285,10 @@ window.__ModuleLoader__.load({
             requestId: 'Request ID',
             time: 'Time',
             endpoint: 'Endpoint',
+            since: 'From',
+            until: 'To',
             compare: 'Compare runs',
+            loadMore: 'Load more',
             runA: 'Run A',
             runB: 'Run B',
             compareNow: 'Compare',
@@ -432,7 +438,10 @@ window.__ModuleLoader__.load({
             requestId: '请求 ID',
             time: '时间',
             endpoint: '端点',
+            since: '开始时间',
+            until: '结束时间',
             compare: '比较运行',
+            loadMore: '加载更多',
             runA: '运行 A',
             runB: '运行 B',
             compareNow: '比较',
@@ -746,6 +755,8 @@ window.__ModuleLoader__.load({
       const {
         arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
         auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', compareA = '', compareB = '',
+        auditSince = '', auditUntil = '',
+        hub,
       } = state
       const toastNow = typeof toast === 'function' ? toast : () => {}
       const setError = (error) => setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
@@ -922,7 +933,7 @@ window.__ModuleLoader__.load({
         async loadAudit(offset = 0) {
           return busyRun(async () => {
             const out = await api(buildAuditPath({
-              log: auditLog, offset, limit: 50, query: auditQuery, model: auditModel, level: auditLevel, status: auditStatus,
+              log: auditLog, offset, limit: 50, query: auditQuery, model: auditModel, level: auditLevel, status: auditStatus, since: auditSince, until: auditUntil,
             }))
             setAudit(out)
           })
@@ -931,6 +942,14 @@ window.__ModuleLoader__.load({
         async loadCompare() {
           if (!compareA || !compareB) return
           return busyRun(async () => { setCompare(await api(buildComparePath(compareA, compareB))) })
+        },
+
+        async loadMoreRuns() {
+          const current = Array.isArray(hub?.runs) ? hub.runs : []
+          return busyRun(async () => {
+            const out = await api(`runs?limit=20&offset=${current.length}`)
+            setHub((prev) => ({ ...(prev || {}), runs: [...current, ...(out?.runs || [])], runsTotal: out?.total ?? prev?.runsTotal ?? current.length, runsNextOffset: out?.nextOffset ?? null }))
+          })
         },
 
         async loadDoctor() {
@@ -1060,6 +1079,8 @@ window.__ModuleLoader__.load({
       const [auditModel, setAuditModel] = useState('')
       const [auditLevel, setAuditLevel] = useState('')
       const [auditStatus, setAuditStatus] = useState('')
+      const [auditSince, setAuditSince] = useState('')
+      const [auditUntil, setAuditUntil] = useState('')
       const [audit, setAudit] = useState(null)
       const [compareA, setCompareA] = useState('')
       const [compareB, setCompareB] = useState('')
@@ -1089,8 +1110,8 @@ window.__ModuleLoader__.load({
         copyText,
         state: {
           arm, preset, policy, gateGoal, goal, form, profileId, prog,
-          audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus,
-          compareA, compareB,
+          audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil,
+          compareA, compareB, hub,
         },
         setters: {
           setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
@@ -1201,6 +1222,8 @@ window.__ModuleLoader__.load({
               field(t.model, textInput(auditModel, setAuditModel, t.model)),
               field(t.level, selectEl(auditLevel, [['', t.all], ['standard', 'standard'], ['max', 'max']], setAuditLevel, { disabled: busy })),
               field(t.status, selectEl(auditStatus, [['', t.all], ['allowed', t.allowed], ['denied', t.denied], ['refused', t.refused], ['error', t.error]], setAuditStatus, { disabled: busy })),
+              field(t.since, textInput(auditSince, setAuditSince, '2026-01-01T00:00:00Z')),
+              field(t.until, textInput(auditUntil, setAuditUntil, '2026-12-31T23:59:59Z')),
               h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadAudit(0) }, t.apply),
               h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('csv') }, t.exportCsv),
               h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('json') }, t.exportJson),
@@ -1486,15 +1509,20 @@ window.__ModuleLoader__.load({
           h('section', { className: 'wf-section' },
             h('h3', { className: 'wf-h3' }, t.runs),
             runs.length
-              ? h('div', null, runs.map((run) => h('button', {
-                  key: run.id,
-                  className: 'wf-run-item',
-                  onClick: () => actions.pickRun(run.id),
-                },
+              ? h('div', null,
+                  runs.map((run) => h('button', {
+                    key: run.id,
+                    className: 'wf-run-item',
+                    onClick: () => actions.pickRun(run.id),
+                  },
                   h('b', { className: 'wf-mono' }, run.id),
                   h('span', { className: 'wf-muted' }, run.goal || ''),
                   h('span', { className: 'wf-badge' }, `f=${run.bestScore ?? run.score ?? '—'}`),
-                )))
+                  )),
+                  hub && hub.runsNextOffset != null
+                    ? h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadMoreRuns }, t.loadMore)
+                    : null,
+                )
               : h('div', { className: 'wf-empty' }, t.noRuns),
           ),
           h('section', { className: 'wf-section' },
@@ -1551,11 +1579,13 @@ window.__ModuleLoader__.load({
             onClick: actions.toggleArm,
           }, arm && arm.armed ? t.armed : t.disarmed),
         ),
-        h('div', { className: 'wf-tabs' },
+        h('div', { className: 'wf-tabs', role: 'tablist' },
           [['req', t.tabRequests], ['ctl', t.tabControl], ['run', t.tabResearch]].map(([id, label]) =>
             h('button', {
               key: id,
               className: 'wf-tab' + (tab === id ? ' on' : ''),
+              role: 'tab',
+              'aria-selected': tab === id,
               onClick: () => setTab(id),
             }, label),
           ),

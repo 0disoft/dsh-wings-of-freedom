@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createBackend, resolveHarnessRoute } from '../lib/backends.js';
+import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels } from '../lib/backends.js';
 
 function harnessCtx(chunks) {
   const llm = {
@@ -179,6 +179,13 @@ test('harness route resolution caches provider and model catalogs briefly', asyn
   assert.deepEqual(second, first);
   assert.equal(providerCalls, 1);
   assert.equal(modelCalls, 1);
+});
+
+test('capability filtering excludes embedding and rerank models for chat routes', () => {
+  const models = [{ id: 'text-embedding-3' }, { id: 'chat-model' }, { id: 'rerank-v1' }, { id: 'chat-2' }, { id: 'chat-3' }];
+  assert.equal(isUsableHarnessModel(models[0]), false);
+  assert.equal(isUsableHarnessModel(models[1]), true);
+  assert.deepEqual(selectHarnessModels(models, 2).map((model) => model.id), ['chat-model', 'chat-2']);
 });
 
 test('backend labels redact credentials and query strings from endpoint URLs', async () => {

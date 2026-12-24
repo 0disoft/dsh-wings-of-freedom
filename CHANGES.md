@@ -20,7 +20,13 @@ release procedures are documented in `docs/support-matrix.md`,
 `docs/upgrading.md`, and `docs/releasing.md`; PR CI remains offline-only and a
 manual workflow runs approved real-model matrices.
 
-The suite passes 438 tests, `npm run doctor`, `npm run eval:offline`, and
+The final pre-release audit removed the stale arm-preset snapshot, added
+scheduler call-budget/abort checks and rate-limit backoff, persisted run
+budget/elapsed/failure metadata, shared chat-model capability filtering across
+the resolver and hub, added `extractAnswer` to the adapter contract, and added
+explicit 1,000-run and host-fixture coverage.
+
+The suite passes 445 tests, `npm run doctor`, `npm run eval:offline`, and
 `npm run pack:check`.
 
 # 0.6.0 · 2026-12-25

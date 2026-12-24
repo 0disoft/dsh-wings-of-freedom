@@ -52,7 +52,8 @@ checks that the checked-in bundle is current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
 `gate`, `arm`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
-`reindex`, `backup` and `restore`.
+`reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
+`preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
 without network access, and `dsh-wings install --profile <name|dir> --check`
 verifies the declaration, bundle entry and link. `dsh-wings doctor` with no
@@ -245,6 +246,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   writing files. See [evaluation reports](docs/eval-report/README.md),
   [extending](docs/extending.md), [upgrading](docs/upgrading.md), and the
   [support matrix](docs/support-matrix.md).
+  The release audit also tightened scheduler abort/rate-limit handling, records
+  run budget/elapsed/failure metadata, shares chat-model capability filtering,
+  and adds `extractAnswer` to the adapter contract.
 
 ## License and corresponding source
 

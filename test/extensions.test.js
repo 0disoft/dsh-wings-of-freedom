@@ -62,6 +62,19 @@ test('conformance kit validates protocol adapters and custom backends', async ()
   assert.equal(backendNames().includes('echo-fixture'), false);
 });
 
+test('built-in protocol adapters pass the conformance kit for all four shapes', () => {
+  const bodies = {
+    openai: { messages: [{ role: 'user', content: 'hello' }] },
+    anthropic: { model: 'm', max_tokens: 100, messages: [{ role: 'user', content: 'hello' }] },
+    responses: { model: 'm', input: [{ role: 'user', content: [{ type: 'input_text', text: 'hello' }] }] },
+    gemini: { contents: [{ role: 'user', parts: [{ text: 'hello' }] }] },
+  };
+  for (const name of protocolAdapterNames()) {
+    const report = checkProtocolAdapter(getProtocolAdapter(name), [{ name, body: bodies[name], expectGoal: 'hello' }]);
+    assert.equal(report.ok, true, `${name}: ${JSON.stringify(report.checks.filter((item) => !item.pass))}`);
+  }
+});
+
 test('backend registration reserves built-in modes and rejects malformed factories', async () => {
   assert.throws(() => registerBackend('auto', () => ({})), /reserved/);
   assert.throws(() => registerBackend('custom-x', null), /factory function/);

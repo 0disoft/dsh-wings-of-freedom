@@ -10,6 +10,7 @@ Only the exports listed here are covered by the version policy below.
 | `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `registerProtocolAdapter`, `getProtocolAdapter`, `transformForProtocol`, `protocolAdapterNames` | `1` |
 | `lib/endpoint.js` | `registerProtocolRule`, `protocolRuleEntries`, `detectProtocol`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
 | `lib/backends.js` | `BACKEND_API_VERSION`, `registerBackend`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
+| `lib/answer.js` | `answerTextOf` | follows package version |
 | `lib/conformance.js` | `checkProtocolAdapter`, `checkBackend` | contract kit v1 |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
@@ -33,6 +34,8 @@ const disposeAdapter = registerProtocolAdapter('example', {
   },
   // last user goal used by the gate and audit records
   extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
+  // non-streaming response payload -> answer text
+  extractAnswer: (payload) => payload?.choices?.[0]?.message?.content ?? '',
 })
 
 const disposeRule = registerProtocolRule('/example', 'example')
@@ -44,13 +47,14 @@ The endpoint matcher must also allow the suffix. Set `suffixes` in `live.json`
 five built-in suffixes. `transform` receives the parsed request body and the
 live-transport options; it must return an object with a `body` field. Goal
 extraction is optional for transform-only adapters, but required if callers
-should audit a goal from the body.
+should audit a goal from the body. `extractAnswer` is used for non-streaming
+response text when present; `lib/answer.js` provides the built-in shape
+extractor for adapters that reuse it.
 
-Response extraction, streaming detection, refusal retries, and the audit/record
-fields remain shared in `lib/live.js`. A custom protocol that needs a different
-response shape should keep its `transform` body compatible with the existing
-transport or contribute a separate opt-in change; adapters are not a general
-response SDK yet.
+Streaming detection, refusal retries, request rebuilding, and the audit/record
+fields remain shared in `lib/live.js`. A custom streaming protocol with a
+different SSE event shape still needs its own transport support; adapters are
+not a general streaming SDK yet.
 
 ## Backend contract
 

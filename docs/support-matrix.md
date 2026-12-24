@@ -15,8 +15,9 @@ to load.
 | Browser API | owner-authenticated same-origin panel routes | Non-owner requests are rejected with 403 |
 
 The matrix is exercised by the repository test suite, including the local host
-fixture tests (`test/plugin.test.js`, `test/wings-console.test.js`, and
-`test/client*.test.js`) and the CI workflow on every supported Node major.
+fixture tests (`test/host-fixture.test.js`, `test/plugin.test.js`,
+`test/wings-console.test.js`, and `test/client*.test.js`) and the CI workflow on
+every supported Node major.
 DSH alpha host-service changes can still break an untested DSH version; run
 `dsh-wings preflight --json` or `dsh-wings upgrade --json` before upgrading and
 report the host version in issues.

@@ -2,12 +2,14 @@
 import { registerProtocolAdapter } from '../lib/adapters.js';
 import { registerProtocolRule } from '../lib/endpoint.js';
 import { registerBackend } from '../lib/backends.js';
+import { answerTextOf } from '../lib/answer.js';
 
 export function registerEchoProtocol() {
   const disposeAdapter = registerProtocolAdapter('echo', {
     protocol: 'echo',
     transform: (body) => ({ body: { ...body, system: 'echo-fixture' }, changed: true }),
     extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
+    extractAnswer: answerTextOf,
   });
   const disposeRule = registerProtocolRule('/echo', 'echo');
   return () => { disposeRule(); disposeAdapter(); };

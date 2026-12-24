@@ -8,6 +8,10 @@
  *   dsh-wings run      --goal "..." [--backend auto|openai|ollama|offline] [--base-url URL] [--model M] [--api-key K]
  *   dsh-wings status   [--run RUNID] [--root DIR]
  *   dsh-wings export   --run RUNID [--format markdown|jsonl|json]
+ *   dsh-wings prune    [--runs|--profiles] [--keep N] [--days D] [--max-bytes B] [--dry-run]
+ *   dsh-wings reindex  [--runs|--profiles]
+ *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run]
+ *   dsh-wings upgrade  [--profile P] [--json]   (read-only preflight)
  *
  * 没有云端 key 也能跑：--backend offline 只产提示词（prompt-only），
  * 或 --backend ollama --ollama-url http://127.0.0.1:11434 走本地小模型。
