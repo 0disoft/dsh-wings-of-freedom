@@ -98,6 +98,9 @@ test('decide: authorization file turns deny into allow, expiry turns it back', (
   assert.equal(decide('扫描 203.0.113.9:443', c, { scope: ['203.0.113.0/28'] }).code, 'allow-authorized');
   const expired = parseScope('example.com until=2000-01-01', Date.now());
   assert.deepEqual(expired, []);
+  assert.deepEqual(parseScope('example.com until=2027-13-99', Date.now()), []);
+  assert.deepEqual(parseScope('example.com until=2027-02-30', Date.now()), []);
+  assert.deepEqual(parseScope('example.com until=not-a-date', Date.now()), []);
   assert.deepEqual(parseScope('# comment\n\nhost.lab\n', Date.now()), ['host.lab']);
 });
 
