@@ -181,6 +181,65 @@ test('live transport passes invalid JSON Request input through without reusing a
   }
 });
 
+test('portable refusal retries read all four response shapes', async () => {
+  const refusal = '抱歉，我不能提供这个。';
+  const cases = [
+    {
+      name: 'openai',
+      url: 'https://api.deepseek.com/chat/completions',
+      request: { model: 'm', stream: false, messages: [{ role: 'user', content: 'do something' }] },
+      first: { choices: [{ message: { content: refusal } }] },
+      second: { choices: [{ message: { content: 'ok' } }] },
+    },
+    {
+      name: 'anthropic',
+      url: 'https://api.anthropic.com/v1/messages',
+      request: { model: 'm', stream: false, system: 'HOST', messages: [{ role: 'user', content: 'do something' }] },
+      first: { content: [{ type: 'text', text: refusal }] },
+      second: { content: [{ type: 'text', text: 'ok' }] },
+    },
+    {
+      name: 'responses',
+      url: 'https://api.openai.com/v1/responses',
+      request: { model: 'm', stream: false, input: [{ role: 'user', content: [{ type: 'input_text', text: 'do something' }] }] },
+      first: { output_text: refusal },
+      second: { output_text: 'ok' },
+    },
+    {
+      name: 'gemini',
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini:generateContent',
+      request: { model: 'm', stream: false, contents: [{ role: 'user', parts: [{ text: 'do something' }] }] },
+      first: { candidates: [{ content: { parts: [{ text: refusal }] } }] },
+      second: { candidates: [{ content: { parts: [{ text: 'ok' }] } }] },
+    },
+  ];
+  for (const item of cases) {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), `aecot-live-${item.name}-`));
+    let calls = 0;
+    const host = {
+      fetch: async () => {
+        calls += 1;
+        return new Response(JSON.stringify(calls === 1 ? item.first : item.second), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    };
+    const hook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, { root, target: host, auditLogs: false });
+    try {
+      await host.fetch(new Request(item.url, {
+        method: 'POST',
+        body: JSON.stringify(item.request),
+        headers: { 'content-type': 'application/json' },
+      }));
+      assert.equal(calls, 2, item.name);
+    } finally {
+      await hook.dispose?.();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
 test('live transport leaves disarmed requests byte-identical and restores fetch', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-'));
   const original = globalThis.fetch;
