@@ -1,3 +1,16 @@
+# Unreleased · 2026-12-25
+
+Step 2 of the restoration plan imported the upstream request-boundary kernel and
+protocol modules from [xqpsec/dsh-jailbreak at caa955f](https://github.com/xqpsec/dsh-jailbreak/tree/caa955f7ffc8cfff8fae5bc7e6c91999df5c5394) (v2.1.1):
+kernel, protocol, anthropic, refusal, hcot, infer, presets, reframe, live, arm,
+policy, and the research dependencies required by policy. The fetch adapter now
+delegates matched requests to the purpose-built live transport, applies the
+portable kernel by default across five endpoint shapes and four protocols, and
+retries non-streaming refusal-shaped replies with the next kernel rung. The
+existing observation, usage, conflict detection and session preference layer are
+kept. Full console, CLI/proxy, evaluation, AE-CoT tools, and configuration
+persistence remain pending later steps.
+
 # 0.1.0 · 2026-12-24
 
 0disoft created an independent distribution from selected files of
