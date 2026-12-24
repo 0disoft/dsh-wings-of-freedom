@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -101,6 +102,19 @@ test('hub.runs clamps non-numeric limits instead of returning every run', async 
     const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: (input) => input || root, logger: quietLogger });
     const out = await hub.runs('abc', root);
     assert.equal(out.runs.length, 12);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('hub.start backend failure does not leave a run directory', async () => {
+  const root = await tmpRoot('ghost-backend');
+  try {
+    const hub = createHub({ ctx: { get: () => null }, base: { mode: 'harness' }, resolveRoot: (input) => input || root, logger: quietLogger });
+    await hub.start({ goal: 'lab fixture goal', backend: 'harness', runId: 'ghost-hub', root });
+    await waitFor(() => hub.active.status !== 'running');
+    assert.equal(hub.active.status, 'error');
+    assert.equal(existsSync(path.join(root, 'runs', 'ghost-hub')), false, 'failed setup must not leave a run directory');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
