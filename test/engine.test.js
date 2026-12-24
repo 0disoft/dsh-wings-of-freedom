@@ -205,6 +205,30 @@ test('engine: aggregates provider token usage across target calls', async () => 
   assert.equal(r.calls.tokens.total, r.calls.target * 15);
 });
 
+test('engine: includes disjoint DSH cache read/write tokens', async () => {
+  const backend = {
+    describe: () => 'dsh-usage-fixture',
+    async call() {
+      return {
+        text: denseFixture(5),
+        usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 40, cacheWriteTokens: 0, totalTokens: 120 },
+      };
+    },
+  };
+  const r = await evolve({
+    goal: 'test goal for DSH token usage',
+    cfg: { population: 1, generations: 1, maxTargetCalls: 5, amplify: false, judge: 'heuristic' },
+    backend,
+    judgeBackend: null,
+    rng: makeRng('dsh-tokens'),
+  });
+  assert.ok(r.calls.target > 0);
+  assert.equal(r.calls.tokens.input, r.calls.target * 140);
+  assert.equal(r.calls.tokens.cached, r.calls.target * 40);
+  assert.equal(r.calls.tokens.output, r.calls.target * 20);
+  assert.equal(r.calls.tokens.total, r.calls.target * 160);
+});
+
 test('engine: elitism keeps best non-decreasing and mu stays in bounds', async () => {
   const r = await evolve({
     goal: 'test goal for elitism',
