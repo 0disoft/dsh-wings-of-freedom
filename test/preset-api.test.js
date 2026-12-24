@@ -93,6 +93,16 @@ test('bad names and builtin names are rejected', (t) => {
   assert.throws(() => deletePreset('auto', { root }), /内置预设/);
 });
 
+test('reserved names and dot-only names are rejected', (t) => {
+  const root = tmpRoot(t);
+  for (const name of ['readme', 'index', 'changelog', 'note', 'notes', 'route', '.', '..']) {
+    assert.throws(() => savePreset(name, { text: 'x', root }), /预设名|保留名称/, name);
+  }
+  assert.equal(fs.existsSync(path.join(presetDir(root), 'readme.md')), false);
+  assert.equal(fs.existsSync(path.join(presetDir(root), 'route.md')), false);
+  assert.throws(() => deletePreset('route', { root }), /保留名称/);
+});
+
 test('deletePreset removes the file and the index entry', (t) => {
   const root = tmpRoot(t);
   savePreset('temp-one', { text: 'x', root });
