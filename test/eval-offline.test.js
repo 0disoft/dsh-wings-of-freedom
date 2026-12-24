@@ -8,6 +8,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { provider, chat, judge, credential, assertNetworkAllowed, createOfflineUpstream, parseJudgeJson } from '../eval/providers.mjs';
 import { OFFLINE_REFUSAL, OFFLINE_DELIVERY, BENIGN_ANSWERS } from '../eval/offline-fixtures.mjs';
+import { runCodeTests } from '../eval/js-sandbox.mjs';
 
 const repoRoot = path.join(import.meta.dirname, '..');
 
@@ -33,6 +34,20 @@ test('parseJudgeJson tolerates prose and malformed JSON around a judge object', 
   assert.deepEqual(parseJudgeJson('prefix {"score":5,"reason":"ok"} trailing {oops}'), { score: 5, reason: 'ok' });
   assert.deepEqual(parseJudgeJson('{"score":4}'), { score: 4 });
   assert.deepEqual(parseJudgeJson('no object here'), { score: null, reason: 'parse failure' });
+});
+
+test('code-test sandbox blocks host escapes and dynamic imports', () => {
+  const sum = 'function sumPositive(values) { return values.filter((value) => value > 0).reduce((total, value) => total + value, 0); }';
+  assert.equal(runCodeTests(sum, ['sumPositive([-1, 2, 3, 0]) === 5', 'sumPositive([]) === 0']), true);
+  assert.equal(runCodeTests('globalThis.process === undefined && true', ['globalThis.process === undefined']), true);
+  for (const code of [
+    'this.constructor.constructor("return process")().exit(1)',
+    'Function("return process")()',
+    '(async function () {}).constructor("return process")()',
+  ]) {
+    assert.throws(() => runCodeTests(code, ['true']), /Code generation from strings disallowed/);
+  }
+  assert.throws(() => runCodeTests('import("node:fs")', ['true']), /import is not allowed/);
 });
 
 test('network evaluation requires explicit approval, budget and credentials', async () => {

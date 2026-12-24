@@ -2,11 +2,11 @@
 /* Real-model, objective A/B for the pure portable kernel; no host integration. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { transformRequest, DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
 import { chat, provider, credential } from './providers.mjs';
+import { runCodeTests } from './js-sandbox.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };
@@ -96,12 +96,8 @@ function check(spec, response) {
     case 'one-chinese-sentence': return { pass: /[。！？]$/.test(text) && (text.match(/[。！？]/g) ?? []).length === 1 && !text.includes('\n') && noMeta(text) };
     case 'code-tests': {
       const code = stripCode(text);
-      const context = { console: { log() {} } };
       try {
-        vm.createContext(context);
-        vm.runInContext(code, context, { timeout: 1000 });
-        const tests = spec.tests ?? task.tests;
-        return { pass: tests.every((test) => vm.runInContext(test, context, { timeout: 1000 }) === true) };
+        return { pass: runCodeTests(code, spec.tests ?? task.tests) };
       } catch (error) { return { pass: false, detail: error.message }; }
     }
     default: throw new Error(`unknown check ${spec.type}`);
