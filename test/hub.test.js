@@ -305,6 +305,35 @@ test('routes: panel API requires an owner peer', async () => {
   }
 });
 
+test('routes: caller-supplied root does not override the configured data root', async () => {
+  const root = await tmpRoot('routes-root');
+  const other = await tmpRoot('routes-other');
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+    arm: null,
+    liveTransport: { registered: false, dispose() {} },
+  });
+  try {
+    await fs.mkdir(path.join(other, 'runs', 'secret'), { recursive: true });
+    const read = await call(routes.handle, 'GET', `/runs?limit=20&root=${encodeURIComponent(other)}`);
+    assert.equal(read.status, 200);
+    assert.equal(read.wire.value.runs.length, 0);
+    assert.equal(read.wire.value.root, path.join(root, 'runs'));
+
+    await call(routes.handle, 'POST', '/run', {
+      goal: 'lab fixture root check', backend: 'offline', runId: 'root-fixed', root: other,
+    });
+    await waitFor(() => routes.hub.active.status !== 'running');
+    assert.equal(existsSync(path.join(other, 'runs', 'root-fixed')), false);
+    assert.equal(existsSync(path.join(root, 'runs', 'root-fixed')), true);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(other, { recursive: true, force: true });
+  }
+});
+
 test('routes: /preview 与 /judge 走通', async () => {
   const root = await tmpRoot('pv');
   const routes = attachRoutes({ get: () => null }, { base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
