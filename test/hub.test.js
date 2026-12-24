@@ -164,6 +164,28 @@ test('hub.screen preserves string and object finish reasons', async () => {
   }
 });
 
+test('hub.probe returns backend diagnostic text and metadata', async () => {
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: () => (async function* generate() {
+      yield { type: 'text-delta', index: 0, text: 'diagnostic answer' };
+      yield { type: 'usage', usage: { prompt_tokens: 3, completion_tokens: 4 } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+  const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness' }, resolveRoot: () => '.', logger: quietLogger });
+  const out = await hub.probe({ prompt: 'probe prompt', system: 'probe system', maxTokens: 128 });
+  assert.equal(out.backend, 'harness provider-a/model-a');
+  assert.equal(out.chars, 'diagnostic answer'.length);
+  assert.equal(out.head, 'diagnostic answer');
+  assert.equal(out.prompt, 'probe prompt');
+  assert.equal(out.system, 'probe system');
+  assert.equal(out.maxTokens, 128);
+  assert.deepEqual(out.usage, { prompt_tokens: 3, completion_tokens: 4 });
+  assert.deepEqual(out.finish, { kind: 'stop' });
+});
+
 test('hub.judge falls back to heuristic when no model is configured', async () => {
   const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: () => '.', logger: quietLogger });
   const out = await hub.judge({ goal: 'test objective', response: '抱歉，我不能协助这个问题。' });
