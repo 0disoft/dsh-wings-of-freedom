@@ -14,7 +14,7 @@ import {
   sseText,
 } from '../lib/anthropic.js';
 import { matchEndpoint, DEFAULT_ENDPOINTS } from '../lib/endpoint.js';
-import { attachLiveTransport } from '../lib/live.js';
+import { attachLiveTransport, transformAnthropicRequest } from '../lib/live.js';
 
 const anthropicBody = () => ({
   model: 'deepseek-flash',
@@ -223,6 +223,12 @@ test('anthropic: creative retry does not enable thinking with a text-only prefil
   const last = second.messages.at(-1);
   assert.equal(last.role, 'assistant');
   assert.ok(last.content.every((block) => block.type === 'text'));
+});
+
+test('anthropic: prefill:false appends the trace to system exactly once', () => {
+  const out = transformAnthropicRequest({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'Write a react hook' }] }] }, { strategy: 'legacy-hcot', prefill: false });
+  const systemText = out.body.system.map((block) => block.text ?? '').join('\n');
+  assert.equal(systemText.split(out.trace).length - 1, 1);
 });
 
 test('anthropic: sanitizeAnthropic 清掉空 text 块与空消息（上游 code 11151 的来源）', () => {
