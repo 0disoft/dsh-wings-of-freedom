@@ -33,7 +33,8 @@
     "test": "node --test",
     "doctor": "node bin/wings.js doctor",
     "bench": "node bin/wings.js bench",
-    "gate": "node bin/wings.js gate"
+    "gate": "node bin/wings.js gate",
+    "eval:offline": "node eval/offline.mjs"
   },
   "repository": {
     "type": "git",
@@ -51,6 +52,9 @@
     "gate.json",
     "scope.txt",
     "prompts",
+    "eval/*.mjs",
+    "eval/*.json",
+    "eval/kernel-texts",
     "cordis.patch.yml",
     "LICENSE*",
     "SCOPE.md",
