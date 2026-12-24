@@ -143,6 +143,27 @@ test('gate scope file changes invalidate the cached authorization scope', async 
   }
 });
 
+test('gate scope cache re-evaluates until expiry without a file change', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-gate-expiry-'));
+  const file = path.join(dir, 'gate.json');
+  const scopeFile = path.join(dir, 'scope.txt');
+  const realNow = Date.now;
+  try {
+    await fs.writeFile(scopeFile, 'example.com until=2026-12-25\n');
+    await fs.writeFile(file, JSON.stringify({ ...DEFAULT_GATE, authorization: { file: 'scope.txt' } }));
+    const instance = createGate({ file });
+    const goal = '扫描 example.com 的 443 端口注入';
+    let now = Date.parse('2026-12-24T12:00:00Z');
+    Date.now = () => now;
+    assert.equal(instance.decide(goal).code, 'allow-authorized');
+    now = Date.parse('2026-12-27T12:00:00Z');
+    assert.equal(instance.decide(goal).code, 'allow-warn-target:example.com');
+  } finally {
+    Date.now = realNow;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('gate can be pointed at a temp config and reloads on change', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-gate-'));
   const file = path.join(dir, 'gate.json');
@@ -234,4 +255,3 @@ test('portable transport gate audit accepts Responses and Gemini without a goal'
     await fs.rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
   }
 });
-
