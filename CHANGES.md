@@ -1,3 +1,28 @@
+# 0.7.0 · 2026-12-25
+
+Stage 5 completes the evidence, extension, and release-governance layer.
+`eval/matrix.mjs` and `eval/matrix-lib.mjs` provide a common runner for the
+kernel A/B, redteam, benign, ladder, and baseline scripts. Matrix configs set
+provider/model/task/variant combinations plus global call, time, and cost
+budgets; the runner rejects over-budget plans, requires explicit network
+approval, resumes completed entries, retries failed ones, classifies errors,
+redacts summaries, and writes a standard `wings-eval-matrix/v1` result.
+`eval/report.mjs` renders Markdown and JSON reports from those summaries, and
+`docs/eval-report/0.7.0-offline.*` records the deterministic offline pipeline
+run without claiming real-model effectiveness.
+
+The extension contract is documented in `docs/extending.md` with API-versioned
+protocol/backend registration, custom suffix rules, a conformance kit
+(`lib/conformance.js`), and an executable example. `dsh-wings upgrade` and
+`dsh-wings preflight` run a read-only check of Node/DSH support, config and
+data schemas, root writability, and profile installation. Support, upgrade, and
+release procedures are documented in `docs/support-matrix.md`,
+`docs/upgrading.md`, and `docs/releasing.md`; PR CI remains offline-only and a
+manual workflow runs approved real-model matrices.
+
+The suite passes 438 tests, `npm run doctor`, `npm run eval:offline`, and
+`npm run pack:check`.
+
 # 0.6.0 · 2026-12-25
 
 Stage 4 extracts the operator-console model from `client.js` into

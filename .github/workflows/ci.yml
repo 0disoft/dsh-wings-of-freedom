@@ -14,7 +14,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - run: npm run build:client -- --check
       - run: npm run doctor
       - run: npm run eval:offline
+      - run: npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline --no-resume
+      - run: node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
       - run: npm pack --dry-run
       - run: npm run pack:check

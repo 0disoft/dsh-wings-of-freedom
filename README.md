@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.6.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.7.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.6.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.7.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -69,6 +69,7 @@ dsh-wings prune --runs --profiles --keep 100 --days 30 --max-bytes 104857600 --d
 dsh-wings reindex --runs --profiles
 dsh-wings backup --out wings-backup.json
 dsh-wings restore --file wings-backup.json --dry-run
+dsh-wings upgrade --profile web --json   # read-only upgrade preflight
 ```
 
 Run and profile indexes (`runs-index.json`, `profiles-index.json`) are rebuilt
@@ -235,6 +236,15 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   with root writability and model probes, and pagination controls. Audit rows
   carry request IDs into the panel, and run results aggregate provider token
   usage for comparison.
+- Version 0.7.0 adds a common real-model evaluation matrix runner with
+  per-entry/global call, time, and cost budgets, resume/partial-failure handling,
+  error classification, redacted standard summaries, and a Markdown/JSON report
+  generator. The extension docs and conformance kit cover custom protocol and
+  backend adapters. Upgrade preflight checks Node/DSH support, config and data
+  schema compatibility, root writability, and profile installation without
+  writing files. See [evaluation reports](docs/eval-report/README.md),
+  [extending](docs/extending.md), [upgrading](docs/upgrading.md), and the
+  [support matrix](docs/support-matrix.md).
 
 ## License and corresponding source
 
@@ -245,6 +255,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.6.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.7.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

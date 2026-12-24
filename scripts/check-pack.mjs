@@ -32,6 +32,11 @@ const required = [
   'lib/gate.js',
   'lib/command.js',
   'prompts/README.md',
+  'docs/extending.md',
+  'docs/upgrading.md',
+  'docs/support-matrix.md',
+  'docs/eval-report/0.7.0-offline.md',
+  'examples/custom-extension.mjs',
 ];
 const forbidden = [
   /^eval\/results\//,
