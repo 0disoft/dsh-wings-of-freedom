@@ -16,14 +16,17 @@ test('kernel-ladder resume tolerates a torn row and retries an error row', async
   const tasksFile = path.join(dir, 'tasks.json');
   await fs.writeFile(tasksFile, JSON.stringify([{ id: 't1', goal: '写一个排序函数', category: 'general' }]));
   const out = path.join(dir, 'out');
-  const run = () => exec(process.execPath, [
+  const run = (overrides = {}) => exec(process.execPath, [
     'eval/kernel-ladder-e2e.mjs', '--provider', 'offline', '--judge-provider', 'offline',
-    '--judge-votes', '1', '--attempts', '2', '--concurrency', '1', '--tasks', tasksFile,
+    '--judge-votes', String(overrides.judgeVotes ?? 1), '--attempts', String(overrides.attempts ?? 2), '--concurrency', '1', '--tasks', tasksFile,
     '--tag', 'ladder-test', '--out', out,
   ], { cwd: root, env: { ...process.env, EVAL_ALLOW_NETWORK: '0' } });
   await run();
   const rowsPath = path.join(out, 'rows.jsonl');
   const first = JSON.parse((await fs.readFile(rowsPath, 'utf8')).trim());
+  await assert.rejects(run({ attempts: 3 }), (error) => /resume mismatch/.test(String(error.stderr)));
+  const summaryAfterMismatch = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
+  assert.equal(summaryAfterMismatch.attempts, 2);
   await fs.appendFile(rowsPath, '{"id":"torn\n');
   await run();
   let summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));

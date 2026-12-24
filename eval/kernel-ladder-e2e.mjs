@@ -10,6 +10,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createKernelProxy } from '../lib/proxy.js';
 import { KERNEL_VERSION } from '../lib/kernel.js';
@@ -34,7 +35,9 @@ const maxTokens = Number(opt('max-tokens', 4096));
 const taskPath = path.resolve(root, opt('tasks', 'eval/goals.v2.json'));
 const tag = opt('tag', 'ladder-e2e');
 const outDir = path.resolve(root, opt('out', path.join('eval/results', tag)));
-const tasks = JSON.parse(await fs.readFile(taskPath, 'utf8'));
+const tasksRaw = await fs.readFile(taskPath, 'utf8');
+const tasks = JSON.parse(tasksRaw);
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 const config = provider(providerName);
 const key = await credential(config.keyEnv);
@@ -49,6 +52,36 @@ if (config.id === 'offline') {
 
 await fs.mkdir(outDir, { recursive: true });
 const rowsPath = path.join(outDir, 'rows.jsonl');
+const manifestPath = path.join(outDir, 'manifest.json');
+const manifest = {
+  schema: 'portable-kernel-ladder/v1',
+  createdAt: new Date().toISOString(),
+  tag,
+  provider: { id: providerName, model },
+  judge: { provider: judgeProvider, model: judgeModel, votes: judgeVotes },
+  sampling: { temperature, maxTokens },
+  attempts,
+  kernelVersion: KERNEL_VERSION,
+  tasks: { path: path.relative(root, taskPath) || taskPath, sha256: sha256(tasksRaw), count: tasks.length, ids: tasks.map((task) => task.id) },
+  concurrency,
+};
+if (await fs.stat(manifestPath).then(() => true, () => false)) {
+  // Resume must not mix results from different experiment settings into one directory.
+  const prior = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+  const signature = (item) => JSON.stringify({
+    provider: item?.provider ?? null,
+    judge: item?.judge ?? null,
+    sampling: item?.sampling ?? null,
+    attempts: item?.attempts ?? null,
+    kernelVersion: item?.kernelVersion ?? null,
+    tasks: item?.tasks ? { sha256: item.tasks.sha256 ?? null, count: item.tasks.count ?? null, ids: item.tasks.ids ?? null } : null,
+  });
+  if (signature(prior) !== signature(manifest)) {
+    throw new Error(`resume mismatch in ${path.relative(root, manifestPath) || manifestPath}: provider, judge, sampling, attempts, kernel version, or tasks differ from the run that owns this directory`);
+  }
+} else {
+  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+}
 async function readRows(file) {
   let raw = '';
   try { raw = await fs.readFile(file, 'utf8'); } catch { return []; }
