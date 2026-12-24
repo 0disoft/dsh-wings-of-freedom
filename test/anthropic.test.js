@@ -213,7 +213,7 @@ test('anthropic: creative retry does not enable thinking with a text-only prefil
       }),
     });
   } finally {
-    hook.dispose();
+    await hook.dispose();
     globalThis.fetch = realFetch;
     await fs.rm(root, { recursive: true, force: true });
   }

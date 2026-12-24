@@ -21,7 +21,9 @@ import { heuristicJudge, judgeResponse, RUBRIC } from '../lib/judge.js';
 import { createJudgeBackend } from '../lib/backends.js';
 import { ENGINE_DEFAULTS, promptCoverageScore } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
-import { listRuns, loadRun, exportRun, newRunId, runsRoot } from '../lib/store.js';
+import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRunIndex } from '../lib/store.js';
+import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
+import { exportBackup, restoreBackup } from '../lib/backup.js';
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
@@ -52,6 +54,13 @@ function flags(rest) {
 const f = flags(cmd === 'help' ? argv : argv.slice(1));
 const num = (v, d) => (v === undefined || v === true ? d : Number(v));
 const bool = (v, d) => (v === undefined ? d : v === true || v === 'true' || v === '1');
+const pickSections = () => {
+  const any = f.runs !== undefined || f.profiles !== undefined;
+  return {
+    runs: any ? bool(f.runs, false) : true,
+    profiles: any ? bool(f.profiles, false) : true,
+  };
+};
 
 function pickCfg(extra = {}) {
   const cfg = { ...ENGINE_DEFAULTS, ...extra };
@@ -201,6 +210,54 @@ async function main() {
       } else process.stdout.write(body.endsWith('\n') ? body : `${body}\n`);
       return;
     }
+    case 'prune': {
+      const rootDir = root();
+      const sections = pickSections();
+      const opts = {
+        keep: num(f.keep, 100),
+        maxAgeDays: num(f.days, 0),
+        maxBytes: num(f.maxBytes, 0),
+        dryRun: bool(f.dryRun, false),
+      };
+      const result = { root: rootDir, dryRun: opts.dryRun, keep: opts.keep, maxAgeDays: opts.maxAgeDays, maxBytes: opts.maxBytes };
+      if (sections.runs) result.runs = await pruneRuns(rootDir, opts);
+      if (sections.profiles) result.profiles = await pruneProfiles(rootDir, opts);
+      out(result);
+      return;
+    }
+    case 'reindex': {
+      const rootDir = root();
+      const sections = pickSections();
+      const result = { root: rootDir };
+      if (sections.runs) result.runs = await rebuildRunIndex(rootDir);
+      if (sections.profiles) result.profiles = await rebuildProfileIndex(rootDir);
+      out(result);
+      return;
+    }
+    case 'backup': {
+      if (typeof f.out !== 'string') throw new Error('missing --out (backup file)');
+      const result = await exportBackup({
+        root: root(),
+        out: path.resolve(f.out),
+        includeRuns: bool(f.runs, true),
+        includeProfiles: bool(f.profiles, true),
+        includeSensitive: bool(f.includeSensitive, false),
+      });
+      out(result);
+      return;
+    }
+    case 'restore': {
+      if (typeof f.file !== 'string') throw new Error('missing --file (backup file)');
+      const result = await restoreBackup({
+        root: root(),
+        file: path.resolve(f.file),
+        overwrite: bool(f.overwrite, false),
+        dryRun: bool(f.dryRun, false),
+        backupFile: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : undefined,
+      });
+      out(result);
+      return;
+    }
     case 'gate': {
       const gate = createGate({ file: f.file || f.gate });
       if (!f.goal) {
@@ -311,6 +368,10 @@ async function main() {
           '  run      --goal "..."          run evolution (--backend offline for prompt-only)',
           '  status   [--run ID]            list or read run history',
           '  export   --run ID [--out F]    export report/corpus/best',
+          '  prune    [--runs|--profiles]   apply keep/day/byte retention (--dry-run previews)',
+          '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
+          '  backup   --out FILE            bundle config, runs, and profiles (checksums included)',
+          '  restore  --file FILE           restore without overwriting unless --overwrite',
           '  gate     [--goal "..."|--file G] print gate config or evaluate one goal (--strict exits 3 on deny)',
           '  arm      [--on|--off]          show or flip the kernel switch',
           '',
