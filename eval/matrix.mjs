@@ -199,7 +199,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   for (const item of planned) {
     const { entry, input, breakdown, fingerprint } = item;
     const out = path.resolve(outRoot, entry.outDir || entry.id);
-    if (out !== outRoot && !out.startsWith(`${outRoot}${path.sep}`)) throw new Error(`entry output escapes matrix output: ${entry.outDir || entry.id}`);
+    if (out === outRoot || !out.startsWith(`${outRoot}${path.sep}`)) throw new Error(`entry output must be inside matrix output: ${entry.outDir || entry.id}`);
     const old = previous[entry.id];
     if (resume && !force && old && old.fingerprint === fingerprint && old.status === 'ok') {
       entries.push({ ...old, resumed: true });

@@ -78,6 +78,21 @@ test('matrix refuses network entries without explicit approval and blocks over-b
   await assert.rejects(() => runMatrix({ configPath: costPath, outDir: path.join(out, 'cost') }), /pricing/);
 });
 
+test('matrix rejects an entry output that resolves to the matrix root', async (t) => {
+  const dir = await tmp('wings-matrix-root-');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const outDir = path.join(dir, 'out');
+  await fs.mkdir(outDir, { recursive: true });
+  const sentinel = path.join(outDir, 'sentinel.txt');
+  await fs.writeFile(sentinel, 'keep');
+  const configPath = path.join(dir, 'matrix.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    entries: [{ id: 'root-entry', kind: 'kernel-ab', provider: 'offline', tasks: 'eval/goals.smoke.json', outDir: '.' }],
+  }));
+  await assert.rejects(() => runMatrix({ configPath, outDir, cwd: root, env: { EVAL_ALLOW_NETWORK: '0' } }), /entry output must be inside/);
+  assert.equal(await fs.readFile(sentinel, 'utf8'), 'keep');
+});
+
 test('matrix resumes completed entries and retries failures', async (t) => {
   const dir = await tmp('wings-matrix-resume-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
