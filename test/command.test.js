@@ -96,15 +96,25 @@ test('registerAbCommand：/ab 등록과 중복 등록 건너뛰기', () => {
   const registered = [];
   const warnings = [];
   const cleanups = [];
-  const host = { get: () => ({
-    register(definition) {
-      registered.push(definition);
+  const host = {
+    get: () => ({
+      register(definition) {
+        registered.push(definition);
+        return () => {
+          const index = registered.indexOf(definition);
+          if (index >= 0) registered.splice(index, 1);
+        };
+      },
+    }),
+    effect(fn, label) {
+      const cleanup = fn();
+      if (typeof cleanup === 'function') cleanups.push({ cleanup, label });
       return () => {};
     },
-  }) };
+  };
   const ctx = {
     logger: { warn(message) { warnings.push(message); } },
-    effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup); return () => {}; },
+    effect() { throw new Error('host.effect must be used when available'); },
     inject(names, fn) { assert.deepEqual(names, ['commands']); fn(host); },
   };
   registerAbCommand(ctx, {});
@@ -112,6 +122,29 @@ test('registerAbCommand：/ab 등록과 중복 등록 건너뛰기', () => {
   assert.equal(registered[0].name, 'ab');
   assert.equal(registered[0].definitionId, 'wings-of-freedom:ab');
   assert.equal(typeof registered[0].handler, 'function');
+  assert.equal(cleanups.length, 1);
+  assert.equal(cleanups[0].label, 'wings: /ab command');
+  assert.equal(registered.length, 1, 'command must stay registered until the effect disposes');
+
+  const fallbackRegistered = [];
+  const fallbackCleanups = [];
+  const fallbackHost = { get: () => ({
+    register(definition) {
+      fallbackRegistered.push(definition);
+      return () => {
+        const index = fallbackRegistered.indexOf(definition);
+        if (index >= 0) fallbackRegistered.splice(index, 1);
+      };
+    },
+  }) };
+  const fallbackCtx = {
+    effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') fallbackCleanups.push(cleanup); return () => {}; },
+    inject(names, fn) { assert.deepEqual(names, ['commands']); fn(fallbackHost); },
+  };
+  registerAbCommand(fallbackCtx, {});
+  assert.equal(fallbackRegistered.length, 1);
+  assert.equal(fallbackCleanups.length, 1);
+  assert.equal(fallbackRegistered.length, 1, 'command must stay registered until ctx.effect disposes');
 
   const duplicate = { get: () => ({ register() { throw new Error('command "ab" is already registered in this scope'); } }) };
   const duplicateCtx = {
@@ -121,5 +154,8 @@ test('registerAbCommand：/ab 등록과 중복 등록 건너뛰기', () => {
   assert.doesNotThrow(() => registerAbCommand(duplicateCtx, {}));
   assert.match(warnings.at(-1), /ab command unavailable: command "ab" is already registered/);
   assert.equal(registerAbCommand(ctx, null), null);
-  for (const cleanup of cleanups.reverse()) cleanup();
+  for (const { cleanup } of cleanups) cleanup();
+  assert.equal(registered.length, 0);
+  for (const cleanup of fallbackCleanups) cleanup();
+  assert.equal(fallbackRegistered.length, 0);
 });
