@@ -152,6 +152,19 @@ test('session preference respects the user goal, not allowlist words elsewhere i
   }
   assert.equal(transform(body, 'openai', 'review'), body)
 })
+
+test('session preference keeps developer-only OpenAI role boundaries', () => {
+  const body = {
+    messages: [
+      { role: 'developer', content: 'HOST' },
+      { role: 'user', content: 'hello' },
+    ],
+  }
+  const out = transform(body, 'openai', 'concise')
+  assert.deepEqual(out.messages.map((message) => message.role), ['developer', 'developer', 'user'])
+  assert.equal(out.messages[0].content, 'HOST')
+  assert.match(out.messages[1].content, /\[Wings preference\]/)
+})
 test('session extra hint appends to an Anthropic block-array system', () => {
   const body = {
     model: 'm',
