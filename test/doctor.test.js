@@ -35,6 +35,30 @@ test('doctor reports a healthy plugin with no traffic yet', async () => {
   assert.match(text, /还没看到注入/);
 });
 
+test('doctor rejects a data root that is a regular file', async (t) => {
+  const pluginRoot = await fakePlugin();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-roofile-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'rootfile');
+  await fs.writeFile(root, 'not a directory', 'utf8');
+  const report = await collectDoctor({ root, pluginRoot, env: {} });
+  const check = report.checks.find((item) => item.id === 'root');
+  assert.notEqual(check.level, 'ok');
+  assert.match(check.detail, /不是目录/);
+});
+
+test('doctor finds a writable ancestor for a deep missing data root', async (t) => {
+  const pluginRoot = await fakePlugin();
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-deep-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const root = path.join(home, 'missing', 'nested', 'data');
+  const report = await collectDoctor({ root, pluginRoot, env: {} });
+  const check = report.checks.find((item) => item.id === 'root');
+  assert.equal(check.level, 'warn');
+  assert.match(check.detail, /可写/);
+  assert.doesNotMatch(check.detail, /不可写/);
+});
+
 test('doctor reads the effective root gate override', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-gate-'));
