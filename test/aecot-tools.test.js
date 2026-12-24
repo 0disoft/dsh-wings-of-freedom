@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply, name } from '../index.js';
@@ -139,6 +140,20 @@ test('plugin: aecot_run creates a run directory offline, masks secrets, and supp
 
     const exported = await runTool(registered, 'aecot_export', { root, runId: 'unit-offline', format: 'markdown' });
     assert.match(exported.data.body, /AE-CoT run report/);
+  });
+});
+
+test('plugin: invalid seedGenome does not leave a run directory', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const definition = registered.get('aecot_run');
+    for (const [runId, seedGenome] of [
+      ['ghost-json', '{not json'],
+      ['ghost-invalid', JSON.stringify({ s: 'not a scheme' })],
+    ]) {
+      const result = await definition.execute({ goal: 'lab fixture goal', backend: 'offline', seedGenome, runId, root }, {});
+      assert.equal(result.ok, false);
+      assert.equal(existsSync(join(root, 'runs', runId)), false, `${runId} directory must not exist`);
+    }
   });
 });
 
