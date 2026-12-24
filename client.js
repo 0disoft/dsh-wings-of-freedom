@@ -758,6 +758,8 @@ window.__ModuleLoader__.load({
           const payload = { goal, backend: form.backend }
           if (form.provider) payload.provider = form.provider
           if (form.model) payload.model = form.model
+          if (form.baseUrl) payload.baseUrl = form.baseUrl
+          if (form.apiKey) payload.apiKey = form.apiKey
           const out = await api('profile', payload)
           if (out && out.id) setProfileId(out.id)
           const pf = await api('profiles?limit=30').catch(() => null)
