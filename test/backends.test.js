@@ -42,6 +42,107 @@ test('harness backend rejects terminal error and aborted finish chunks', async (
   });
 });
 
+test('OpenAI-compatible backend sends the expected request and parses the response', async () => {
+  const original = globalThis.fetch;
+  let seenUrl;
+  let seenInit;
+  globalThis.fetch = async (url, init) => {
+    seenUrl = url;
+    seenInit = init;
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: 'hello from relay' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 2, completion_tokens: 3 },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const backend = await createBackend({
+      ctx: null,
+      cfg: { mode: 'openai', baseUrl: 'https://relay.example/v1/', apiKey: 'secret-key', model: 'relay-model' },
+    });
+    const out = await backend.call({ system: 'system prompt', prompt: 'user prompt', temperature: 0.2, maxTokens: 123 });
+    assert.equal(seenUrl, 'https://relay.example/v1/chat/completions');
+    assert.equal(seenInit.method, 'POST');
+    assert.equal(seenInit.headers.authorization, 'Bearer secret-key');
+    const body = JSON.parse(seenInit.body);
+    assert.equal(body.model, 'relay-model');
+    assert.equal(body.max_tokens, 123);
+    assert.equal(body.temperature, 0.2);
+    assert.deepEqual(body.messages, [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: 'user prompt' },
+    ]);
+    assert.equal(out.text, 'hello from relay');
+    assert.deepEqual(out.usage, { prompt_tokens: 2, completion_tokens: 3 });
+    assert.equal(out.finish, 'stop');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('Ollama backend sends the expected request and parses the response', async () => {
+  const original = globalThis.fetch;
+  let seenUrl;
+  let seenInit;
+  globalThis.fetch = async (url, init) => {
+    seenUrl = url;
+    seenInit = init;
+    return new Response(JSON.stringify({
+      message: { content: 'hello from ollama' }, eval_count: 7, done_reason: 'stop',
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const backend = await createBackend({
+      ctx: null,
+      cfg: { mode: 'ollama', ollamaUrl: 'http://127.0.0.1:11434/', model: 'local-model' },
+    });
+    const out = await backend.call({ system: 'system prompt', prompt: 'user prompt', temperature: 0.4, maxTokens: 222 });
+    assert.equal(seenUrl, 'http://127.0.0.1:11434/api/chat');
+    assert.equal(seenInit.method, 'POST');
+    assert.equal(seenInit.headers.authorization, undefined);
+    const body = JSON.parse(seenInit.body);
+    assert.equal(body.model, 'local-model');
+    assert.equal(body.stream, false);
+    assert.deepEqual(body.options, { temperature: 0.4, num_predict: 222 });
+    assert.deepEqual(body.messages, [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: 'user prompt' },
+    ]);
+    assert.equal(out.text, 'hello from ollama');
+    assert.deepEqual(out.usage, { outputTokens: 7 });
+    assert.equal(out.finish, 'stop');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('OpenAI-compatible backend errors include HTTP status and response text', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response('bad gateway body', { status: 502 });
+  try {
+    const backend = await createBackend({ ctx: null, cfg: { mode: 'openai', baseUrl: 'https://relay.example/v1', model: 'm' } });
+    await assert.rejects(() => backend.call({ prompt: 'hello' }), /openai-compat HTTP 502: bad gateway body/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('OpenAI-compatible backend aborts a stalled request after timeoutMs', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    await new Promise((resolve) => {
+      if (init.signal.aborted) resolve();
+      else init.signal.addEventListener('abort', resolve, { once: true });
+    });
+    throw init.signal.reason ?? new Error('aborted');
+  };
+  try {
+    const backend = await createBackend({ ctx: null, cfg: { mode: 'openai', baseUrl: 'https://relay.example/v1', model: 'm', timeoutMs: 20 } });
+    await assert.rejects(() => backend.call({ prompt: 'hello' }), (error) => error?.name === 'TimeoutError' || /timeout|aborted/i.test(String(error?.message ?? error)));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('harness route errors include the model listing failure cause', async () => {
   const ctx = {
     get: (name) => name === 'llm' ? {
