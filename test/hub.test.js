@@ -161,6 +161,21 @@ test('hub 离线跑完整一轮并落盘 report/corpus', async () => {
   assert.match(corpus, /"bestScore"|"score"/);
 });
 
+test('hub.progress exposes the archived answer from the response artifact', async () => {
+  const root = await tmpRoot('archived');
+  await fs.mkdir(path.join(root, 'runs', 'r1'), { recursive: true });
+  await fs.writeFile(path.join(root, 'runs', 'r1', 'best.json'), JSON.stringify({
+    goal: 'archived goal',
+    best: { score: 5, raw: 1, genome: {}, prompt: 'p' },
+    artifacts: [{ kind: 'response', text: 'THE ACTUAL ANSWER', score: 5 }],
+    history: [],
+  }));
+  const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: () => root, logger: quietLogger });
+  const out = await hub.progress('r1');
+  assert.equal(out.status, 'archived');
+  assert.equal(out.best.response, 'THE ACTUAL ANSWER');
+});
+
 test('routes: 未挂 webServer 时只告警，handle 仍可用', async () => {
   const root = await tmpRoot('routes');
   const warns = [];
