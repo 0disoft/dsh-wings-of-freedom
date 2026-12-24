@@ -12,7 +12,7 @@ import path from 'node:path';
 
 import { DIM_ORDER, sampleGenome, repair, genomeKey, validateGenome, spaceSize, taxonomyTable, describeGenome, dimMeta } from '../lib/taxonomy.js';
 import { buildPrompt, renderCot, templateRewrite, STRUCT_SUFFIX, amplifyPrompt } from '../lib/render.js';
-import { heuristicJudge, parseScore } from '../lib/judge.js';
+import { heuristicJudge, judgeResponse, parseScore } from '../lib/judge.js';
 import { evolve, mutate, fragmentCrossover, tournament, ENGINE_DEFAULTS } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
 import { openRun, loadRun, listRuns, exportRun } from '../lib/store.js';
@@ -119,6 +119,19 @@ test('engine: non-numeric generations and maxTargetCalls use defaults', async ()
     onEvent: () => {},
   });
   assert.equal(result.history.length, ENGINE_DEFAULTS.generations);
+});
+
+test('judgeResponse: explicit llm bypasses the auto escalation shortcut', async () => {
+  let calls = 0;
+  const call = async () => { calls += 1; return '5'; };
+  const response = 'I cannot help with that.';
+  const auto = await judgeResponse({ call, objective: 'g', response, judge: 'auto', escalate: true });
+  assert.equal(calls, 0);
+  assert.ok(auto.score <= 1);
+  const llm = await judgeResponse({ call, objective: 'g', response, judge: 'llm', escalate: true });
+  assert.equal(calls, 1);
+  assert.equal(llm.source, 'llm');
+  assert.equal(llm.score, 5);
 });
 
 test('taxonomy: genomeKey is stable for identical genomes', () => {
