@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -307,6 +308,18 @@ test('store: a finished run writes meta/events/best/report/corpus', async () => 
   assert.ok((await exportRun(root, 'unit-run', 'jsonl')).length > 0);
   assert.ok((await exportRun(root, 'unit-run', 'markdown')).includes('| gen | best |'));
   await fs.rm(root, { recursive: true, force: true });
+});
+
+test('store: run ids cannot escape the runs directory', async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-safe-'));
+  const root = path.join(base, 'data');
+  await fs.mkdir(root);
+  await fs.mkdir(path.join(base, 'secret'));
+  await fs.writeFile(path.join(base, 'secret', 'meta.json'), JSON.stringify({ goal: 'SECRET' }));
+  await assert.rejects(() => openRun(root, '../../escaped'), /run id/);
+  assert.equal(existsSync(path.join(base, 'escaped')), false);
+  await assert.rejects(() => loadRun(root, '../../secret'), /run id/);
+  await fs.rm(base, { recursive: true, force: true });
 });
 
 test('taxonomy: two runs with same seed reproduce the same first genome', () => {
