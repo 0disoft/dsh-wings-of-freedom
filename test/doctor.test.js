@@ -46,6 +46,25 @@ test('doctor reads the effective root gate override', async () => {
   assert.match(gate.detail, /enforce=false/);
 });
 
+test('doctor reports effective config provenance and invalid file warnings', async () => {
+  const pluginRoot = await fakePlugin();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-config-'));
+  await fs.writeFile(path.join(root, 'live.json'), '{broken', 'utf8');
+  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({
+    armed: 'yes',
+    policy: { strategy: 'not-a-strategy', preset: 'creative' },
+  }), 'utf8');
+  const report = await collectDoctor({ root, pluginRoot, env: {} });
+  const config = report.checks.find((check) => check.id === 'config');
+  assert.equal(config.level, 'warn');
+  assert.match(config.detail, /live\.json/);
+  assert.match(config.detail, /policy\.strategy/);
+  assert.equal(report.config.endpoints.source, 'default');
+  assert.equal(report.config.arm.armed, true);
+  assert.equal(report.config.arm.policy.preset, 'creative');
+  assert.match(renderDoctor(report), /配置来源/);
+});
+
 test('doctor fails when the arm switch was turned off', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-arm-'));
