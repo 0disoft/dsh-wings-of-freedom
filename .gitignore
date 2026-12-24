@@ -2,3 +2,6 @@ node_modules/
 *.tgz
 .env*
 coverage/
+# Local configuration and authorization; never commit real targets
+scope.local.txt
+gate.local.json

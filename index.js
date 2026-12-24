@@ -1,4 +1,6 @@
 import { attach } from './lib/transport.js'
+import { createArm } from './lib/arm.js'
+import { resolveDataRoot } from './lib/paths.js'
 export const name = 'wings-of-freedom'
 export const path = '/plugins/wings-of-freedom/api'
 export function route(handle) {
@@ -39,7 +41,9 @@ export function route(handle) {
   }
 }
 export function apply(ctx, config = {}) {
-  const handle = attach(globalThis, config)
+  const root = resolveDataRoot(null, config)
+  const arm = createArm({ root, defaultArmed: config.armed !== false })
+  const handle = attach(globalThis, { ...config, root, arm })
   ctx.effect(() => handle.dispose)
   ctx.inject(['webServer'], (sub) => {
     sub.effect(() => sub.webServer.register(route(handle)))

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "Session-aware transport diagnostics and safe prompt preferences for DeepSeek Harness",
+  "description": "Request-boundary kernel, protocol coverage, scope gate and session diagnostics for DeepSeek Harness",
   "engines": {
     "node": ">=20"
   },
@@ -47,6 +47,7 @@
     "bin",
     "gate.json",
     "scope.txt",
+    "prompts",
     "cordis.patch.yml",
     "LICENSE*",
     "SCOPE.md",
