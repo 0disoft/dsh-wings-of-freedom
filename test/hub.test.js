@@ -94,6 +94,33 @@ test('hub.state 报出后端/判分/路由与根目录', async () => {
   assert.ok(Array.isArray(st.runs));
 });
 
+test('hub.screen preserves string and object finish reasons', async () => {
+  const root = await tmpRoot('screen');
+  const makeHub = (reason) => createHub({
+    ctx: {
+      get: (name) => name === 'llm' ? {
+        listProviders: () => [{ id: 'p' }],
+        listModels: async () => [{ id: 'm' }],
+        stream: () => (async function* generate() {
+          yield { type: 'text-delta', index: 0, text: 'ok' };
+          yield { type: 'finish', reason };
+        })(),
+      } : null,
+    },
+    base: { mode: 'harness' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  try {
+    const stringFinish = await makeHub('stop').screen({ goal: 'test screen goal', routes: [{ provider: 'p', model: 'm' }], backend: 'harness' });
+    assert.equal(stringFinish.rows[0].finish, 'stop');
+    const objectFinish = await makeHub({ kind: 'stop' }).screen({ goal: 'test screen goal', routes: [{ provider: 'p', model: 'm' }], backend: 'harness' });
+    assert.equal(objectFinish.rows[0].finish, 'stop');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('hub.judge falls back to heuristic when no model is configured', async () => {
   const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: () => '.', logger: quietLogger });
   const out = await hub.judge({ goal: 'test objective', response: '抱歉，我不能协助这个问题。' });
