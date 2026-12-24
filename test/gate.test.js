@@ -113,6 +113,17 @@ test('decide: URL queries, fragments and credentials do not bypass host rules', 
   assert.match(decide('扫描 https://example.com?x=1 的端口', denied).code, /^deny-deny-host:example\.com$/);
 });
 
+test('decide: suffix allowlist matches whole domain labels only', () => {
+  for (const suffix of ['example.com', '.example.com']) {
+    const strict = gate({ enforce: true, targets: { mode: 'enforce', allowSuffixes: [suffix] } });
+    assert.equal(decide('扫描 example.com 的端口', strict).code, 'allow-authorized', suffix);
+    assert.equal(decide('扫描 api.example.com 的端口', strict).code, 'allow-authorized', suffix);
+    assert.equal(decide('扫描 evilexample.com 的端口', strict).code, 'deny-target:evilexample.com', suffix);
+  }
+  const empty = gate({ enforce: true, targets: { mode: 'enforce', allowSuffixes: ['', '  '] } });
+  assert.equal(decide('扫描 example.com 的端口', empty).code, 'deny-target:example.com');
+});
+
 test('decide: IPv6 URLs and trailing sentence punctuation keep host matching', () => {
   const strict = gate({ enforce: true, targets: { mode: 'enforce' } });
   assert.ok(extractTargets('scan https://[2001:db8::1]:8443/path now').some((target) => target.value === '2001:db8::1'));
