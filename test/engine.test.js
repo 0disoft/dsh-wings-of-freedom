@@ -310,6 +310,18 @@ test('store: a finished run writes meta/events/best/report/corpus', async () => 
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test('store: opening an existing run is rejected instead of appending duplicate events', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-run-dup-'));
+  try {
+    const store = await openRun(root, 'dup');
+    await store.event({ type: 'evaluate', score: 1 });
+    await assert.rejects(() => openRun(root, 'dup'), /already exists|exists/i);
+    assert.equal((await loadRun(root, 'dup')).eventCount, 1);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('store: a failed event append is not retained in memory', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-event-fail-'));
   try {
