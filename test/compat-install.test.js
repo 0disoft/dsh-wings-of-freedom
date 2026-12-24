@@ -95,10 +95,13 @@ test('uninstall reports a non-empty directory that cannot be removed', async () 
   await fs.unlink(linkPath);
   await fs.mkdir(linkPath);
   await fs.writeFile(path.join(linkPath, 'package.json'), '{"name":"real-dir"}');
+  const pkgFile = path.join(dir, 'package.json');
+  const before = await fs.readFile(pkgFile, 'utf8');
   const result = await uninstallFromProfile({ name: 'web', pluginRoot, env });
   assert.equal(result.ok, false);
   assert.match(result.problems.join(';'), /无法删除/);
   assert.equal(await fs.stat(linkPath).then(() => true, () => false), true);
+  assert.equal(await fs.readFile(pkgFile, 'utf8'), before, 'failed uninstall must not modify package.json');
 });
 
 test('profile 不存在时报 ENOPROFILE，不静默成功', async () => {
