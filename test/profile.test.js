@@ -9,6 +9,7 @@ import {
   normalizeSpace,
   saveProfile,
   loadProfile,
+  listProfiles,
   parseLineSpace,
   extractJson,
   decomposePrompt,
@@ -38,6 +39,18 @@ test('profile ids cannot escape the profiles directory', async (t) => {
   await assert.rejects(() => loadProfile(root, '../../secret'), /id/);
   await assert.rejects(() => saveProfile(root, { model: 'x' }, { id: '../../escaped' }), /id/);
   assert.equal(existsSync(path.join(base, 'escaped.json')), false);
+});
+
+test('listProfiles returns readable profiles in reverse filename order and skips bad files', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-list-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'profiles');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'alpha.json'), JSON.stringify({ id: 'alpha', model: 'm1' }));
+  await fs.writeFile(path.join(dir, 'beta.json'), JSON.stringify({ id: 'beta', model: 'm2' }));
+  await fs.writeFile(path.join(dir, 'broken.json'), '{not json');
+  const rows = await listProfiles(root, { limit: 10 });
+  assert.deepEqual(rows.map((row) => row.id), ['beta', 'alpha']);
 });
 
 test('collectProfile stops immediately when the signal is aborted', async () => {
