@@ -101,3 +101,29 @@ test('--profile 传绝对路径时直接当 profile 目录用', async () => {
   const res = await installIntoProfile({ name: dir, pluginRoot, env: {} });
   assert.equal(path.resolve(res.dir), path.resolve(dir));
 });
+
+test('install replaces a dangling plugin link', async () => {
+  const { home, dir, pluginRoot } = await fakeProfile();
+  const env = { HOME: home, USERPROFILE: home };
+  const linkPath = path.join(dir, 'node_modules', PACKAGE_SCOPE, PACKAGE_BARE);
+  await fs.mkdir(path.dirname(linkPath), { recursive: true });
+  await fs.symlink(path.join(dir, 'missing-target'), linkPath, 'junction');
+  const res = await installIntoProfile({ name: 'web', pluginRoot, env });
+  assert.equal(res.ok, true);
+  assert.equal(res.link.action, 'created');
+  assert.equal(path.resolve(await fs.realpath(linkPath)), path.resolve(pluginRoot));
+});
+
+test('install leaves package.json untouched when the link points elsewhere', async () => {
+  const { home, dir, pluginRoot } = await fakeProfile();
+  const env = { HOME: home, USERPROFILE: home };
+  const linkPath = path.join(dir, 'node_modules', PACKAGE_SCOPE, PACKAGE_BARE);
+  await fs.mkdir(path.dirname(linkPath), { recursive: true });
+  await fs.symlink(home, linkPath, 'junction');
+  const pkgFile = path.join(dir, 'package.json');
+  const before = await fs.readFile(pkgFile, 'utf8');
+  const res = await installIntoProfile({ name: 'web', pluginRoot, env });
+  assert.equal(res.ok, false);
+  assert.equal(res.link.action, 'mismatch');
+  assert.equal(await fs.readFile(pkgFile, 'utf8'), before);
+});
