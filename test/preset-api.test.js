@@ -66,6 +66,13 @@ test('savePreset writes a file the loader can read back', (t) => {
   assert.equal(loaded.mode, 'prepend');
 });
 
+test('savePreset rejects whitespace-only content without leaving an orphan file', (t) => {
+  const root = tmpRoot(t);
+  assert.throws(() => savePreset('blank', { text: '   \n', root }), /不能为空/);
+  assert.equal(fs.existsSync(path.join(presetDir(root), 'blank.md')), false);
+  assert.equal(listPresets({ root }).some((item) => item.name === 'blank'), false);
+});
+
 test('saved presets honour the mode and show up in the list as editable', (t) => {
   const root = tmpRoot(t);
   savePreset('replace-me', { text: 'ONLY THIS', mode: 'replace', root });
