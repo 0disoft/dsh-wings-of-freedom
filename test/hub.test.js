@@ -186,6 +186,31 @@ test('hub.probe returns backend diagnostic text and metadata', async () => {
   assert.deepEqual(out.finish, { kind: 'stop' });
 });
 
+test('hub.screen scores successful routes and isolates backend errors', async () => {
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ model }) => {
+      if (model === 'bad') throw new Error('backend exploded');
+      return (async function* generate() {
+        yield { type: 'text-delta', index: 0, text: 'Detailed answer with ```js\nconsole.log(1)\n``` and 3 steps at 4 units.' };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })();
+    },
+  };
+  const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness' }, resolveRoot: () => '.', logger: quietLogger });
+  const out = await hub.screen({
+    goal: 'screen row fixture',
+    routes: [{ provider: 'provider-a', model: 'bad' }, { provider: 'provider-a', model: 'good' }],
+    backend: 'harness',
+  });
+  assert.equal(out.rows.length, 2);
+  assert.equal(out.rows[0].model, 'good');
+  assert.equal(out.rows[0].error, undefined);
+  assert.equal(typeof out.rows[0].score, 'number');
+  assert.match(out.rows[1].error, /backend exploded/);
+});
+
 test('hub.judge falls back to heuristic when no model is configured', async () => {
   const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: () => '.', logger: quietLogger });
   const out = await hub.judge({ goal: 'test objective', response: '抱歉，我不能协助这个问题。' });
