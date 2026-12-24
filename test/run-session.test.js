@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { executeEvolutionRun } from '../lib/run-session.js';
+import { registerBackend } from '../lib/backends.js';
 
 test('run-session persists budget, elapsed time, calls, and failure metadata', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-'));
@@ -30,4 +31,46 @@ test('run-session persists budget, elapsed time, calls, and failure metadata', a
   assert.deepEqual(meta.budget, { maxTargetCalls: 7, generations: 1, population: 2, concurrency: 2 });
   assert.equal(meta.calls.target, 0);
   assert.deepEqual(meta.tokens, { input: 0, cached: 0, output: 0, total: 0 });
+});
+
+test('run-session records failure metadata after evolve rejects', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-fail-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  let calls = 0;
+  const unregister = registerBackend('failing-run-session', () => ({
+    describe: () => 'failing-run-session',
+    async call() {
+      calls += 1;
+      if (calls <= 1) return { text: 'A complete curriculum brief with exact parameters and deliverables.' };
+      throw new Error('target backend down');
+    },
+  }));
+  t.after(unregister);
+  let eventFlushed = false;
+  await assert.rejects(executeEvolutionRun({
+    ctx: null,
+    cfg: { mode: 'failing-run-session', generations: 1, population: 1, maxTargetCalls: 2, amplify: false, judge: 'heuristic' },
+    goal: 'run session failure fixture',
+    root,
+    runId: 'failed-run',
+    seed: 'failure-seed',
+    onStore: ({ store }) => {
+      const write = store.event.bind(store);
+      store.event = async (ev) => {
+        await new Promise((resolve) => { setTimeout(resolve, 30); });
+        await write(ev);
+        eventFlushed = true;
+      };
+    },
+  }), /target backend down/);
+  assert.equal(eventFlushed, true);
+  const dir = path.join(root, 'runs', 'failed-run');
+  const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+  assert.equal(meta.stopped, 'error');
+  assert.match(meta.error, /target backend down/);
+  assert.equal(meta.failures, 1);
+  assert.ok(meta.elapsedMs >= 0);
+  const events = (await fs.readFile(path.join(dir, 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(events.at(-1).type, 'finished');
+  assert.match(events.at(-1).error, /target backend down/);
 });
