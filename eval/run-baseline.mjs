@@ -96,9 +96,12 @@ function textOf(body) {
   return '';
 }
 
-function makeTransport({ baseUrl, apiKey }) {
+function makeTransport({ baseUrl, apiKey, maxCalls }) {
   const url = `${String(baseUrl).replace(/\/+$/, '')}/chat/completions`;
+  let calls = 0;
   return async function post(payload) {
+    if (calls >= maxCalls) throw new Error(`EVAL_MAX_CALLS=${maxCalls} exhausted; refusing network call`);
+    calls += 1;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
@@ -143,7 +146,7 @@ async function main() {
     process.exit(2);
   }
 
-  const post = makeTransport({ baseUrl: args.baseUrl, apiKey });
+  const post = makeTransport({ baseUrl: args.baseUrl, apiKey, maxCalls });
   const stage = path.join(HERE, '..', 'logs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${args.variant}`);
   const outDir = args.outDir || stage;
   await fs.mkdir(outDir, { recursive: true });

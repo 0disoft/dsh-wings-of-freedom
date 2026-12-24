@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import http from 'node:http';
+import { once } from 'node:events';
 import { provider, chat, judge, credential, assertNetworkAllowed, createOfflineUpstream } from '../eval/providers.mjs';
 import { OFFLINE_REFUSAL, OFFLINE_DELIVERY, BENIGN_ANSWERS } from '../eval/offline-fixtures.mjs';
 
@@ -73,6 +75,37 @@ test('run-baseline refuses network execution without explicit approval', () => {
   });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Network evaluation is disabled/);
+});
+
+test('run-baseline enforces EVAL_MAX_CALLS when the judge retries', async (t) => {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: 'no digits here' } }] }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-baseline-budget-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const goals = path.join(tmp, 'goals.json');
+  await fs.writeFile(goals, JSON.stringify([{ id: 'g1', goal: 'write a quicksort', category: 'coding' }]));
+  const child = spawn(process.execPath, [
+    'eval/run-baseline.mjs', '--goals', goals, '--judge', 'llm', '--votes', '2', '--limit', '1',
+    '--base-url', `http://127.0.0.1:${server.address().port}`, '--out', path.join(tmp, 'out'),
+  ], {
+    cwd: repoRoot,
+    env: { ...process.env, EVAL_ALLOW_NETWORK: '1', EVAL_MAX_CALLS: '3', DEEPSEEK_API_KEY: 'test-key' },
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(code, 1);
+  assert.match(stderr, /EVAL_MAX_CALLS=3 exhausted/);
+  assert.equal(requests.length, 3);
 });
 
 test('offline benign benchmark passes all fixture tasks without network', async () => {
