@@ -92,6 +92,27 @@ test('plugin: registers the tool surface through ctx.inject when available', asy
   }
 });
 
+test('plugin: skips AE-CoT tools when another plugin already provides them', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wings-tools-conflict-'));
+  const registered = [];
+  const cleanups = [];
+  const ctx = {
+    logger: { info() {}, warn() {}, debug() {} },
+    tools: {
+      getAll() { return [{ name: 'aecot_run' }]; },
+      register(definition) { registered.push(definition.name); return () => {}; },
+    },
+    effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup); return () => {}; },
+  };
+  apply(ctx, { mode: 'offline', root });
+  try {
+    assert.deepEqual(registered, []);
+  } finally {
+    for (const cleanup of cleanups.reverse()) cleanup();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('plugin: aecot_run creates a run directory offline, masks secrets, and supports status/export', async () => {
   await withPlugin(async ({ registered, root }) => {
     const { data } = await runTool(registered, 'aecot_run', {

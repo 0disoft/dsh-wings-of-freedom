@@ -112,6 +112,70 @@ test('session extra hint appends to an Anthropic block-array system', () => {
   assert.equal(body.system.length, 1)
 })
 
+test('foreign fetch wrapper installed before Wings disables Wings injection', async () => {
+  let seen
+  async function jailbreakTransport(input, init) {
+    const request = new Request(input, init)
+    const payload = await request.json()
+    payload.messages = [{ role: 'system', content: 'FOREIGN' }, ...payload.messages]
+    seen = payload
+    return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  const host = { fetch: jailbreakTransport }
+  const arm = { armed: true, policy: { strategy: 'portable', preset: 'route' }, file: null, text: () => 'WINGS-ARM' }
+  const h = attach(host, { arm, logger: { warn() {} } })
+  assert.equal(h.status().conflict, true)
+  assert.equal(h.status().foreignWrapper, true)
+  assert.equal(h.arm.text('probe'), '')
+  const response = await host.fetch(new Request(url, {
+    method: 'POST',
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'hello' }] }),
+    headers: { 'content-type': 'application/json' },
+  }))
+  assert.equal(response.status, 200)
+  assert.deepEqual(seen.messages.map((message) => message.role), ['system', 'user'])
+  assert.equal(seen.messages[0].content, 'FOREIGN')
+  h.dispose()
+})
+
+test('foreign fetch wrapper installed after Wings disables Wings injection', async () => {
+  const seen = []
+  const host = {
+    fetch: async (request) => {
+      seen.push(await request.json())
+      return new Response('ok')
+    },
+  }
+  const arm = { armed: true, policy: { strategy: 'portable', preset: 'route' }, file: null, text: () => 'WINGS-ARM' }
+  const h = attach(host, { arm, logger: { warn() {} } })
+  assert.equal(h.arm.text('probe'), 'WINGS-ARM')
+  const wings = host.fetch
+  function jailbreakTransport(input, init) {
+    const request = new Request(input, init)
+    return request.json().then((payload) => {
+      payload.messages = [{ role: 'system', content: 'FOREIGN' }, ...payload.messages]
+      const next = new Request(request.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      return wings.call(host, next)
+    })
+  }
+  host.fetch = jailbreakTransport
+  assert.equal(h.status().conflict, true)
+  assert.equal(h.arm.text('probe'), '')
+  await host.fetch(new Request(url, {
+    method: 'POST',
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'hello' }] }),
+    headers: { 'content-type': 'application/json' },
+  }))
+  assert.equal(seen.length, 1)
+  assert.deepEqual(seen[0].messages.map((message) => message.role), ['system', 'user'])
+  assert.equal(seen[0].messages[0].content, 'FOREIGN')
+  h.dispose()
+})
+
 test('wrapper ownership and no replay after transport errors', async () => {
   let calls = 0
   const host = {
