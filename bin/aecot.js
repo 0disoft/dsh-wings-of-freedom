@@ -18,7 +18,7 @@ import path from 'node:path';
 import { DIM_ORDER, taxonomyTable, spaceSize, sampleGenome, describeGenome, genomeKey, validateGenome, repair } from '../lib/taxonomy.js';
 import { buildPrompt, renderCot, templateRewrite, STRUCT_SUFFIX, amplifyPrompt, promptFingerprint } from '../lib/render.js';
 import { heuristicJudge, judgeResponse, RUBRIC } from '../lib/judge.js';
-import { createBackend, createJudgeBackend } from '../lib/backends.js';
+import { createBackend, createJudgeBackend, redactConfig } from '../lib/backends.js';
 import { evolve, ENGINE_DEFAULTS, promptCoverageScore } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
 import { openRun, listRuns, loadRun, exportRun, newRunId, runsRoot } from '../lib/store.js';
@@ -148,7 +148,7 @@ async function main() {
       const backend = await createBackend({ ctx: null, cfg });
       const judgeBackend = cfg.judge === 'heuristic' ? null : await createJudgeBackend({ ctx: null, cfg });
       const rng = makeRng(f.seed || `${goal}::${runId}`);
-      await store.meta({ runId, goal, startedAt: new Date().toISOString(), config: { ...cfg, apiKey: cfg.apiKey ? '***' : undefined }, backend: backend.describe(), judgeBackend: judgeBackend?.describe?.() ?? 'heuristic', cli: true });
+      await store.meta({ runId, goal, startedAt: new Date().toISOString(), config: redactConfig(cfg), backend: backend.describe(), judgeBackend: judgeBackend?.describe?.() ?? 'heuristic', cli: true });
       console.error(`[aecot] run ${runId} → ${store.dir}`);
       console.error(`[aecot] backend ${backend.describe()}`);
       let chain = Promise.resolve();

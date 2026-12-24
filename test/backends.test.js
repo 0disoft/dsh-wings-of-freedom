@@ -42,6 +42,13 @@ test('harness backend rejects terminal error and aborted finish chunks', async (
   });
 });
 
+test('backend labels redact credentials and query strings from endpoint URLs', async () => {
+  const openai = await createBackend({ ctx: null, cfg: { mode: 'openai', baseUrl: 'https://user:pass@relay.example/v1?key=SECRET', model: 'm' } });
+  assert.equal(openai.describe(), 'openai-compat https://relay.example/v1 m');
+  const ollama = await createBackend({ ctx: null, cfg: { mode: 'ollama', ollamaUrl: 'http://127.0.0.1:11434?token=SECRET', model: 'q' } });
+  assert.equal(ollama.describe(), 'ollama http://127.0.0.1:11434 q');
+});
+
 test('harness backend still returns text and successful finish', async () => {
   const backend = await createBackend({
     ctx: harnessCtx([

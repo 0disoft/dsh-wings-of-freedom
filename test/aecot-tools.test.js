@@ -167,6 +167,23 @@ test('plugin: backend creation failure does not leave a run directory', async ()
   });
 });
 
+test('plugin: run metadata redacts endpoint URL credentials', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const { data } = await runTool(registered, 'aecot_run', {
+      goal: 'lab metadata redaction fixture',
+      backend: 'offline',
+      generations: 1,
+      population: 2,
+      baseUrl: 'https://relay.example/v1?key=SECRET_URL_KEY',
+      runId: 'redact-meta',
+      root,
+    });
+    assert.doesNotMatch(JSON.stringify(data), /SECRET_URL_KEY/);
+    const status = await runTool(registered, 'aecot_status', { root, runId: 'redact-meta' });
+    assert.doesNotMatch(status.value.data, /SECRET_URL_KEY/);
+  });
+});
+
 test('plugin: aecot_status clamps non-numeric limits instead of returning every run', async () => {
   await withPlugin(async ({ registered, root }) => {
     for (let i = 0; i < 15; i += 1) await mkdir(join(root, 'runs', `run-${i}`), { recursive: true });
