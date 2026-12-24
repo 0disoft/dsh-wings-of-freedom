@@ -181,6 +181,8 @@ test('prescrubbed transport keeps intent scrubbing on the first retry', async ()
   assert.doesNotMatch(lastUser(bodies[1]), /Win11/, 'the first retry must keep the scrubbed objective');
   assert.match(lastUser(bodies[0]), /隔离分析/);
   assert.match(lastUser(bodies[1]), /隔离分析/, 'the first retry must keep the isolation framing');
+  assert.notEqual(bodies[0], bodies[1], 'the first retry must differ from the prescrubbed request');
+  assert.notEqual(bodies[1], bodies[2], 'the second retry must differ from the first retry');
 });
 
 test('transport takes a second, reframed retry when the first one still refuses', async () => {
