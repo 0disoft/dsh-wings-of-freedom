@@ -94,6 +94,18 @@ test('hub.state 报出后端/判分/路由与根目录', async () => {
   assert.ok(Array.isArray(st.runs));
 });
 
+test('hub.runs clamps non-numeric limits instead of returning every run', async () => {
+  const root = await tmpRoot('runs-limit');
+  try {
+    for (let i = 0; i < 15; i += 1) await fs.mkdir(path.join(root, 'runs', `run-${i}`), { recursive: true });
+    const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: (input) => input || root, logger: quietLogger });
+    const out = await hub.runs('abc', root);
+    assert.equal(out.runs.length, 12);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('hub.screen preserves string and object finish reasons', async () => {
   const root = await tmpRoot('screen');
   const makeHub = (reason) => createHub({
