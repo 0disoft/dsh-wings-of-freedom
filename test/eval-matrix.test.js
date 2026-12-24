@@ -93,6 +93,26 @@ test('matrix rejects an entry output that resolves to the matrix root', async (t
   assert.equal(await fs.readFile(sentinel, 'utf8'), 'keep');
 });
 
+test('matrix rejects duplicate and nested entry output directories', async (t) => {
+  const dir = await tmp('wings-matrix-overlap-');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const outDir = path.join(dir, 'out');
+  const shared = path.join(outDir, 'shared');
+  await fs.mkdir(shared, { recursive: true });
+  const sentinel = path.join(shared, 'sentinel.txt');
+  await fs.writeFile(sentinel, 'keep');
+  const configPath = path.join(dir, 'matrix.json');
+  const entry = (id, outDirName) => ({
+    id, kind: 'kernel-ab', provider: 'offline', tasks: 'eval/goals.smoke.json', variants: ['off'], judgeProvider: 'offline', ...(outDirName ? { outDir: outDirName } : {}),
+  });
+  const runner = async () => { throw new Error('runner must not be called'); };
+  await fs.writeFile(configPath, JSON.stringify({ entries: [entry('first', 'shared'), entry('second', 'shared')] }));
+  await assert.rejects(() => runMatrix({ configPath, outDir, cwd: root, runner, env: { EVAL_ALLOW_NETWORK: '0' } }), /output directories must not overlap/);
+  await fs.writeFile(configPath, JSON.stringify({ entries: [entry('first', 'shared'), entry('second', 'shared/nested')] }));
+  await assert.rejects(() => runMatrix({ configPath, outDir, cwd: root, runner, env: { EVAL_ALLOW_NETWORK: '0' } }), /output directories must not overlap/);
+  assert.equal(await fs.readFile(sentinel, 'utf8'), 'keep');
+});
+
 test('kernel-benign matrix entries run the configured tasks file', async (t) => {
   const dir = await tmp('wings-matrix-benign-tasks-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

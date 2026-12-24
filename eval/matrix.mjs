@@ -172,6 +172,18 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     plannedCalls += breakdown.total;
     if (cost === null) costKnown = false; else plannedCost += cost;
   }
+  const outputs = new Map();
+  for (const { entry } of planned) {
+    const rel = entry.outDir || entry.id;
+    const out = path.resolve(outRoot, rel);
+    if (out === outRoot || !out.startsWith(`${outRoot}${path.sep}`)) throw new Error(`entry output must be inside matrix output: ${rel}`);
+    for (const [otherId, otherOut] of outputs) {
+      if (out === otherOut || out.startsWith(`${otherOut}${path.sep}`) || otherOut.startsWith(`${out}${path.sep}`)) {
+        throw new Error(`entry output directories must not overlap: ${entry.id} (${rel}) conflicts with ${otherId}`);
+      }
+    }
+    outputs.set(entry.id, out);
+  }
   if (config.budget.maxCalls && plannedCalls > config.budget.maxCalls) {
     throw new Error(`planned calls ${plannedCalls} exceed budget.maxCalls=${config.budget.maxCalls}; reduce the matrix or raise the approved budget`);
   }
