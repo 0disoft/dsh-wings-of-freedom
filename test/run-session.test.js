@@ -74,3 +74,39 @@ test('run-session records failure metadata after evolve rejects', async (t) => {
   assert.equal(events.at(-1).type, 'finished');
   assert.match(events.at(-1).error, /target backend down/);
 });
+
+test('run-session records user aborts as stopped, not errors', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-abort-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const unregister = registerBackend('aborting-run-session', () => ({
+    describe: () => 'aborting-run-session',
+    call({ signal }) {
+      return new Promise((resolve, reject) => {
+        const fail = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        if (signal?.aborted) fail();
+        else signal?.addEventListener('abort', fail, { once: true });
+      });
+    },
+  }));
+  t.after(unregister);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 20);
+  await assert.rejects(executeEvolutionRun({
+    ctx: null,
+    cfg: { mode: 'aborting-run-session', generations: 1, population: 1, maxTargetCalls: 2, judge: 'heuristic' },
+    goal: 'run session abort fixture',
+    root,
+    runId: 'aborted-run',
+    seed: 'abort-seed',
+    signal: controller.signal,
+  }), (error) => error?.name === 'AbortError');
+  const dir = path.join(root, 'runs', 'aborted-run');
+  const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+  assert.equal(meta.stopped, 'stopped');
+  assert.equal(meta.error, null);
+  assert.equal(meta.failures, 0);
+  const events = (await fs.readFile(path.join(dir, 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(events.at(-1).type, 'finished');
+  assert.equal(events.at(-1).stopped, 'stopped');
+  assert.equal(events.at(-1).error, undefined);
+});
