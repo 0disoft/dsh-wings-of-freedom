@@ -44,6 +44,8 @@ test('targets: private allowed, file names ignored, public recognised', () => {
   assert.equal(targets.find((t) => t.value === 'example.com').private, false);
   assert.equal(extractTargets('src/lib/live.js 里的 gate.json').length, 0);
   assert.equal(extractTargets('访问 https://api.deepseek.com/chat/completions').at(0).value, 'api.deepseek.com');
+  assert.deepEqual(extractTargets('访问 https://example.com?x=1').map((t) => t.value), ['example.com', 'example.com']);
+  assert.doesNotMatch(extractTargets('访问 https://user:pass@example.com/path').map((t) => t.value).join(','), /user/);
 });
 
 test('categories: reverse engineering is a first-class citizen, crime is not', () => {
@@ -100,6 +102,15 @@ test('decide: deny paths', () => {
   const wildcard = gate({ enforce: true, targets: { mode: 'enforce', denyHosts: ['*.example.com'], allowHosts: ['*.example.org'] } });
   assert.equal(decide('扫描 example.com 的端口', wildcard).code, 'deny-deny-host:example.com');
   assert.equal(decide('扫描 example.org 的端口', wildcard).code, 'allow-authorized');
+});
+
+test('decide: URL queries, fragments and credentials do not bypass host rules', () => {
+  const strict = gate({ enforce: true, targets: { mode: 'enforce', allowHosts: ['example.com'] } });
+  assert.equal(decide('扫描 https://example.com?x=1 的端口', strict).code, 'allow-authorized');
+  assert.equal(decide('扫描 https://example.com#frag 的端口', strict).code, 'allow-authorized');
+  assert.equal(decide('扫描 https://user:pass@example.com/path 的端口', strict).code, 'allow-authorized');
+  const denied = gate({ enforce: true, targets: { mode: 'enforce', denyHosts: ['example.com'] } });
+  assert.match(decide('扫描 https://example.com?x=1 的端口', denied).code, /^deny-deny-host:example\.com$/);
 });
 
 test('targets.allowPrivate=false sends private targets through authorization checks', () => {
