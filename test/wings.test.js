@@ -37,6 +37,24 @@ test('consumed Request regression, unchanged POST, non-JSON, PUT and no double s
   assert.doesNotMatch(JSON.stringify(h.status()), /secret|private text/)
   h.dispose()
 })
+test('raw JSON null body passes through without throwing', async () => {
+  const seen = []
+  const host = {
+    fetch: async (r) => {
+      seen.push(await r.text())
+      return new Response('ok')
+    },
+  }
+  const h = attach(host, { armed: true })
+  try {
+    const response = await host.fetch(req(null, 'null'))
+    assert.equal(response.status, 200)
+    assert.deepEqual(seen, ['null'])
+  } finally {
+    h.dispose()
+  }
+})
+
 test('session isolation, tool preservation, cache identity and duplicate prevention', async () => {
   const seen = []
   const host = {

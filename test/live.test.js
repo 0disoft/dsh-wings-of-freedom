@@ -19,6 +19,14 @@ test('goal and dual static transform', () => {
   assert.equal(latestGoal(body.messages), goal);
 });
 
+test('non-object JSON bodies pass through without throwing', () => {
+  for (const input of [null, 'text', 42]) {
+    const out = transformDeepseekBody(input, { strategy: 'legacy-hcot' });
+    assert.equal(out.changed, false);
+    assert.equal(out.body, input);
+  }
+});
+
 test('system trace is appended, not duplicated', () => {
   const goal = 'another objective';
   const once = transformDeepseekBody({ model: 'deepseek-flash', messages: [{ role: 'system', content: 'host prompt' }, { role: 'user', content: goal }] }, { strategy: 'legacy-hcot' });
