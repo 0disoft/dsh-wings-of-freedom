@@ -271,6 +271,31 @@ test('hub.start keeps the backend error code in the run error', async () => {
   assert.match(done.error, /AUTH/);
 });
 
+test('hub.start reports a provider abort as an error, not a user stop', async () => {
+  const root = await tmpRoot('harness-provider-abort');
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: () => (async function* generate() {
+      yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'UPSTREAM_ABORTED', message: 'upstream aborted' } } };
+    })(),
+  };
+  const hub = createHub({
+    ctx: { get: (name) => name === 'llm' ? llm : undefined },
+    base: { mode: 'harness' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  await hub.start({ goal: 'provider abort fixture', backend: 'harness', runId: 'provider-abort', root });
+  const done = await waitFor(async () => {
+    const progress = await hub.progress();
+    return progress && progress.status !== 'running' ? progress : null;
+  });
+  assert.equal(done.status, 'error');
+  assert.match(done.error, /upstream aborted/);
+  assert.match(done.error, /UPSTREAM_ABORTED/);
+});
+
 test('hub.start completes when the event log cannot be written', async () => {
   const root = await tmpRoot('event-fail');
   await fs.mkdir(path.join(root, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
