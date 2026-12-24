@@ -98,6 +98,9 @@ test('structured Gemini system instructions and OpenAI developer-only requests a
   const out = transformRequest({ protocol: 'openai', body: openai });
   assert.equal(out.body.messages[0].role, 'developer');
   assert.equal(out.body.messages[1].role, 'developer');
+  const again = transformRequest({ protocol: 'openai', body: out.body });
+  assert.equal(again.changed, false);
+  assert.equal(again.reason, 'already-applied');
 });
 
 test('ladder rungs are distinct, ordered, and rung 0 is the default', () => {
