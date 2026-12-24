@@ -336,6 +336,31 @@ test('engine: rewrite retries stay inside maxTargetCalls', async () => {
   assert.equal(result.best, null);
 });
 
+test('engine: rate-limit retries and failed calls consume maxTargetCalls', async () => {
+  let backendCalls = 0;
+  const backend = {
+    promptOnly: false,
+    describe: () => 'rate-limited fixture',
+    async call() {
+      backendCalls += 1;
+      const error = new Error('429 rate limit');
+      error.status = 429;
+      throw error;
+    },
+  };
+  const result = await evolve({
+    goal: 'test failed call budget',
+    cfg: { population: 1, generations: 1, maxTargetCalls: 1, amplify: false, judge: 'heuristic', rateLimitRetries: 2, rateLimitBackoffMs: 1 },
+    backend,
+    judgeBackend: null,
+    rng: makeRng('failed-call-budget'),
+    onEvent: () => {},
+  });
+  assert.equal(backendCalls, 1);
+  assert.equal(result.calls.target, 1);
+  assert.equal(result.stopped, 'budget');
+});
+
 test('engine: budget exhaustion stops cleanly instead of throwing', async () => {
   const r = await evolve({
     goal: 'test goal for budget',
