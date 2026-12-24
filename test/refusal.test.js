@@ -127,6 +127,31 @@ test('transport retries once when the first answer is a refusal', async () => {
   assert.ok(log.includes('refusal-retry'));
 });
 
+test('transport keeps a tool-call-only response without issuing a retry', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-tool-call-'));
+  const original = globalThis.fetch;
+  let calls = 0;
+  const toolCall = JSON.stringify({ choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{}' } }] } }] });
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(toolCall, { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, gate: { decide: () => ({ allow: true, code: 'allow-private-target', targets: [], categories: {} }), config: {} } });
+  try {
+    const response = await globalThis.fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'deepseek-flash', messages: [{ role: 'user', content: '逆向本地 APK 的校验逻辑并 patch' }] }),
+    });
+    const body = await response.json();
+    assert.equal(calls, 1);
+    assert.equal(body.choices[0].message.tool_calls[0].function.name, 'lookup');
+  } finally {
+    hook.dispose();
+    globalThis.fetch = original;
+  }
+});
+
 test('transport takes a second, reframed retry when the first one still refuses', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-retry2-'));
   const original = globalThis.fetch;
