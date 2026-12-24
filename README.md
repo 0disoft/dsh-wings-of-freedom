@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.5.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.6.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.5.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.6.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -45,6 +45,10 @@ node bin/wings.js bench
 echo 'Review this documentation' | node bin/wings.js gate
 node bin/kernel.js --help
 ```
+
+The browser panel in `client.js` is generated from `lib/client-model.js` and
+`client.js`; after editing the model, run `npm run build:client` (the test suite
+checks that the checked-in bundle is current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
 `gate`, `arm`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
@@ -173,7 +177,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   views in Korean, English and Chinese. Requests shows live calls, tokens, cost,
   extra hints and fetch conflicts. Control switches the arm, tests the scope gate,
   edits policy and presets. Research drives AE-CoT run, preview, profile collection,
-  taxonomy, run history and report export. The API lives under
+  taxonomy, run history and report export. The Requests view also filters the
+  paginated request/gate audit logs (search, model, level, status, time) and copies
+  the selected rows as CSV or JSON. Control includes setup steps derived from
+  `dsh-wings doctor` and the effective config, a scope template copy action, and a
+  model probe. Research compares two archived runs by score, calls, tokens,
+  generations, prompt/response size and artifacts. The API lives under
   `/plugins/wings-of-freedom/api`; it requires an owner session and same-origin
   POST requests carry the x-wings-action header.
 - The host registers six AE-CoT tools when the DSH tools service is available:
@@ -219,6 +228,13 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   read-only panel endpoint. Config, run and profile data can be exported and
   restored as checksummed bundles, with sensitive files excluded by default and
   overwrites guarded by skip, dry-run and safety-backup options.
+- Version 0.6.0 extracts the client API, i18n dictionaries, view selectors and
+  action controller into `lib/client-model.js`, embedded into `client.js` by the
+  zero-dependency build script. The operator console adds filtered audit
+  inspection, CSV/JSON export, two-run comparison, diagnostics, onboarding steps
+  with root writability and model probes, and pagination controls. Audit rows
+  carry request IDs into the panel, and run results aggregate provider token
+  usage for comparison.
 
 ## License and corresponding source
 
@@ -229,6 +245,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.5.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.6.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

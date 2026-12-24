@@ -1,3 +1,24 @@
+# 0.6.0 · 2026-12-25
+
+Stage 4 extracts the operator-console model from `client.js` into
+`lib/client-model.js`: typed API requests, all three i18n dictionaries, view
+selectors, audit filters and CSV/JSON exporters, run comparison helpers,
+diagnostics, onboarding steps, and an action controller. A zero-dependency
+`scripts/build-client.mjs` embeds the model into the single `client.js` module
+that the host loader accepts; `npm run build:client` regenerates it and the test
+suite verifies it is current.
+
+The panel adds searchable and filterable audit logs with server-side pagination
+and CSV/JSON copy, two-run comparison by score, calls, tokens, generations,
+prompt/response size and artifacts, conflict/gate/model diagnostics, and a setup
+section backed by `dsh-wings doctor` with root, gate, arm, preset and model
+steps. Root writability is now a doctor check; the doctor JSON endpoint and run
+comparison endpoint are available to the owner panel. Engine results now
+aggregate provider token usage for comparison, and audit filter parameters are
+accepted by the `/audit` endpoint.
+
+The suite passes 425 tests, `npm run doctor`, and `npm run pack:check`.
+
 # 0.5.0 · 2026-12-25
 
 Stage 3 of the roadmap makes run, profile, and audit data manageable over long
