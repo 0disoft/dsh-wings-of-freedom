@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseAbArgs, runAb } from '../index.js';
-import { registerAbCommand } from '../lib/command.js';
+import { registerAbCommand, waitRun } from '../lib/command.js';
 
 /** 假 hub：start 立刻返回，progress 依次给出 running → done。 */
 function fakeHub(final) {
@@ -51,6 +51,30 @@ test('parseAbArgs：默认值走轻量配置', () => {
   assert.equal(a.population, 4);
   assert.equal(a.verbose, false);
   assert.equal(a.goal, '测试目标');
+});
+
+test('waitRun stops a running hub after its timeout', async () => {
+  const stopped = [];
+  const hub = {
+    progress: async () => ({ status: 'running', runId: 'run-1' }),
+    stop() { stopped.push('stop'); return { stopped: true, runId: 'run-1' }; },
+  };
+  const snap = await waitRun(hub, 'run-1', undefined, { timeoutMs: 1, intervalMs: 1 });
+  assert.equal(stopped.length, 1);
+  assert.equal(snap.timedOut, true);
+});
+
+test('waitRun stops a running hub when the command signal aborts', async () => {
+  const stopped = [];
+  const hub = {
+    progress: async () => ({ status: 'running', runId: 'run-1' }),
+    stop() { stopped.push('stop'); return { stopped: true, runId: 'run-1' }; },
+  };
+  const controller = new AbortController();
+  controller.abort();
+  const snap = await waitRun(hub, 'run-1', controller.signal, { timeoutMs: 1000, intervalMs: 1 });
+  assert.equal(stopped.length, 1);
+  assert.equal(snap.status, 'running');
 });
 
 test('runAb：默认只回回答和一行指标，不展示工序', async () => {
