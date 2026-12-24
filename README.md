@@ -67,12 +67,18 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
   per million tokens in USD for a **single rate schedule**. Leave unset for
   mixed pricing. Estimates exclude subscriptions and discounts. Streaming
   measurements stop at 4 MiB or 120 seconds. Token details vary by provider.
-- Current restoration progress: steps 2 and 3 brought the upstream
-  request-boundary kernel, protocol coverage, refusal handling, and data-root,
-  arm, preset and gate configuration. The full management console, standalone
-  CLI/proxy, evaluation suite, AE-CoT tools and final docs cleanup remain pending
-  later plan steps. The panel in this build is the v0.1 diagnostic panel. No
-  upstream effectiveness numbers transfer.
+- The web console (settings, sidebar and main) has Requests, Control and Research
+  views in Korean, English and Chinese. Requests shows live calls, tokens, cost,
+  extra hints and fetch conflicts. Control switches the arm, tests the scope gate,
+  edits policy and presets. Research drives AE-CoT run, preview, profile collection,
+  taxonomy, run history and report export. The API lives under
+  `/plugins/wings-of-freedom/api`; it requires an owner session and same-origin
+  POST requests carry the x-wings-action header.
+- Current restoration progress: steps 2 through 4 brought the upstream
+  request-boundary kernel, protocol coverage, refusal handling, the data-root,
+  arm, preset and gate configuration, and the management console. Standalone
+  CLI/proxy, the evaluation suite, AE-CoT tools and final docs cleanup remain
+  pending later plan steps. No upstream effectiveness numbers transfer.
 
 ## License and corresponding source
 

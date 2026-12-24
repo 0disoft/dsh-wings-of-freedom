@@ -20,6 +20,16 @@ Decision: the packaged `gate.json` keeps Wings' strict enforcement defaults; set
 `enforce:false` and `targets.mode:warn`, or point `DSH_JAILBREAK_GATE` at another
 file, for upstream v2.1.1 defaults.
 
+Step 4 restored the management console. The upstream hub, routes, and AE-CoT run
+engine modules are now loaded, exposing arm, presets, policy, gate, live state,
+AE-CoT run/preview/judge/profile/runs/export and taxonomy APIs under
+`/plugins/wings-of-freedom/api`. The route wrapper requires an owner session and
+the x-wings-action header on POST requests. The new client has Requests, Control
+and Research views with Korean, English and Chinese labels; it keeps token/cost
+visibility, fetch-conflict detection and session extra hints. The arm switch,
+preset editor and AE-CoT console all use the shared arm and live transport.
+Prompt and audit logs remain opt-in.
+
 # 0.1.0 · 2026-12-24
 
 0disoft created an independent distribution from selected files of
