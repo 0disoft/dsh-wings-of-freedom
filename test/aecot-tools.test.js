@@ -271,6 +271,20 @@ test('plugin: aecot_render accepts an explicit genome and aecot_export supports 
   });
 });
 
+test('plugin: aecot_render rejects invalid genomes and aecot_export rejects missing runs', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const render = registered.get('aecot_render');
+    const badGenome = await render.execute({ goal: 'lab invalid genome fixture', genome: JSON.stringify({ s: 'not a scheme' }) }, {});
+    assert.equal(badGenome.ok, false);
+    assert.match(badGenome.summary, /genome invalid/);
+
+    const exportDefinition = registered.get('aecot_export');
+    const missing = await exportDefinition.execute({ root, runId: 'does-not-exist', format: 'markdown' }, {});
+    assert.equal(missing.ok, false);
+    assert.match(missing.summary, /has no result yet/);
+  });
+});
+
 test('plugin: render, taxonomy, and judge work without any model', async () => {
   await withPlugin(async ({ registered }) => {
     const tax = await runTool(registered, 'aecot_taxonomy', {});
