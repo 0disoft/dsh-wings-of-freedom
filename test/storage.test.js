@@ -12,6 +12,7 @@ import {
   rebuildRunIndex,
   pruneRuns,
   runIndexPath,
+  compareRuns,
 } from '../lib/store.js';
 import {
   saveProfile,
@@ -173,4 +174,33 @@ test('profile index paginates, migrates, and applies keep/age/size retention', a
   assert.deepEqual((await listProfiles(root, { limit: 10 })).map((row) => row.id), ['p-4', 'p-3']);
   const keep = await pruneProfiles(root, { keep: 1 });
   assert.deepEqual(keep.removed, ['p-3.json']);
+});
+
+test('compareRuns reports score, calls, tokens, and artifacts for two runs', async (t) => {
+  const root = await tmp('wings-compare-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dirA = path.join(root, 'runs', 'run-a');
+  const dirB = path.join(root, 'runs', 'run-b');
+  await fs.mkdir(dirA, { recursive: true });
+  await fs.mkdir(dirB, { recursive: true });
+  await fs.writeFile(path.join(dirA, 'best.json'), JSON.stringify({
+    goal: 'goal a', best: { score: 3, raw: 3.4, prompt: 'prompt a' }, history: [{ gen: 0 }],
+    calls: { target: 10, judge: 2, tokens: { input: 100, cached: 20, output: 50, total: 150 } },
+    artifacts: [{ kind: 'response', label: 'best-response', text: 'answer a' }], backend: 'offline',
+  }));
+  await fs.writeFile(path.join(dirB, 'best.json'), JSON.stringify({
+    goal: 'goal b', best: { score: 5, raw: 4.8, prompt: 'prompt bb' }, history: [{ gen: 0 }, { gen: 1 }],
+    calls: { target: 7, judge: 1, tokens: { input: 40, cached: 0, output: 20, total: 60 } },
+    artifacts: [{ kind: 'response', label: 'best-response', text: 'answer bb' }, { kind: 'amplified', label: 'amp', text: 'amp' }], backend: 'harness',
+  }));
+  const out = await compareRuns(root, 'run-a', 'run-b');
+  assert.equal(out.a.bestScore, 3);
+  assert.equal(out.b.bestScore, 5);
+  assert.equal(out.a.tokens.total, 150);
+  assert.equal(out.b.tokens.total, 60);
+  assert.equal(out.a.targetCalls, 10);
+  assert.equal(out.b.artifactCount, 2);
+  assert.equal(out.delta.bestScore, 2);
+  assert.equal(out.delta.tokens, -90);
+  await assert.rejects(() => compareRuns(root, 'run-a', ''), /two run ids/);
 });

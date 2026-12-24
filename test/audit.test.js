@@ -130,6 +130,24 @@ test('readAuditLog reads newest-first across rotations with pagination', async (
   assert.deepEqual(live.items, []);
 });
 
+test('readAuditLog applies query, model, level, status, and time filters', async (t) => {
+  const root = await tmp('wings-audit-filter-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const rows = [
+    { at: '2026-12-25T00:00:00.000Z', requestId: 'a', model: 'alpha', level: 'max', allow: false, code: 'deny-target:x' },
+    { at: '2026-12-25T01:00:00.000Z', requestId: 'b', model: 'beta', level: 'standard', allow: true },
+    { at: '2026-12-25T02:00:00.000Z', requestId: 'c', model: 'beta', level: 'max', mode: 'refusal-retry', recovered: false },
+  ];
+  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', model: 'beta' })).items.map((row) => row.requestId), ['c', 'b']);
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', level: 'max' })).items.map((row) => row.requestId), ['c', 'a']);
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', status: 'denied' })).items.map((row) => row.requestId), ['a']);
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', status: 'refused' })).items.map((row) => row.requestId), ['c']);
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', query: 'deny-target' })).items.map((row) => row.requestId), ['a']);
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', since: '2026-12-25T01:30:00.000Z' })).items.map((row) => row.requestId), ['c']);
+  assert.deepEqual((await readAuditLog(root, { log: 'gate', until: '2026-12-25T01:00:00.000Z' })).items.map((row) => row.requestId), ['b', 'a']);
+});
+
 test('live transport honors audit.json, correlates IDs, and hashes goals', async (t) => {
   const root = await tmp('wings-audit-live-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));

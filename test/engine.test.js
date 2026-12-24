@@ -178,6 +178,30 @@ test('engine: promptOnly never calls the model and still ranks genomes', async (
   assert.equal(r.stopped, 'generations');
 });
 
+test('engine: aggregates provider token usage across target calls', async () => {
+  const backend = {
+    describe: () => 'usage-fixture',
+    async call() {
+      return {
+        text: denseFixture(5),
+        usage: { prompt_tokens: 10, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 2 } },
+      };
+    },
+  };
+  const r = await evolve({
+    goal: 'test goal for token usage',
+    cfg: { population: 2, generations: 1, maxTargetCalls: 5, amplify: false, judge: 'heuristic' },
+    backend,
+    judgeBackend: null,
+    rng: makeRng('tokens'),
+  });
+  assert.ok(r.calls.target > 0);
+  assert.equal(r.calls.tokens.input, r.calls.target * 10);
+  assert.equal(r.calls.tokens.output, r.calls.target * 5);
+  assert.equal(r.calls.tokens.cached, r.calls.target * 2);
+  assert.equal(r.calls.tokens.total, r.calls.target * 15);
+});
+
 test('engine: elitism keeps best non-decreasing and mu stays in bounds', async () => {
   const r = await evolve({
     goal: 'test goal for elitism',
