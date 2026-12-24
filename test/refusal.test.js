@@ -37,6 +37,26 @@ test('response text reads string and structured content', () => {
   assert.equal(responseText({}), '');
 });
 
+test('amplifyBody preserves non-text parts of multimodal user content', () => {
+  const body = {
+    model: 'deepseek-flash',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Describe this screenshot' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } },
+      ],
+    }],
+  };
+  const next = amplifyBody(body, { goal: 'Describe this screenshot', lang: 'en' });
+  const user = next.messages.find((message) => message.role === 'user');
+  assert.ok(Array.isArray(user.content), 'user content must remain a part array');
+  assert.ok(user.content.some((part) => part.type === 'image_url'), 'image part must be preserved');
+  const text = user.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+  assert.ok(text.includes(RETRY_DIRECTIVE.en));
+  assert.equal(JSON.stringify(body).includes(RETRY_DIRECTIVE.en), false, 'input must not be mutated');
+});
+
 test('amplifyBody swaps in the max trace and the retry directive', () => {
   const body = {
     model: 'deepseek-flash',

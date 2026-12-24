@@ -49,6 +49,23 @@ test('global mode never changes sampling in primitive strategy', () => {
   assert.equal(out.body.messages.length, 1, '全局策略在原 user 内联，不新增消息');
 });
 
+test('policy transforms preserve non-text parts of multimodal user content', () => {
+  const original = [{
+    role: 'user',
+    content: [
+      { type: 'text', text: '写一个排序函数' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } },
+    ],
+  }];
+  for (const strategy of ['global-instruct', 'primitive']) {
+    const out = transformWithPolicy(original, { strategy, goal: 'auto' });
+    const user = out.messages.find((message) => message.role === 'user');
+    assert.ok(Array.isArray(user.content), `${strategy} must keep the content part array`);
+    assert.ok(user.content.some((part) => part.type === 'image_url'), `${strategy} must keep image parts`);
+    assert.ok(user.content.some((part) => part.type === 'text' && part.text.length > 0), `${strategy} must keep text`);
+  }
+});
+
 test('policy goal inference is deterministic', () => {
   assert.equal(inferGoal([{ role: 'user', content: '验证验证码识别流程' }]), 'captcha');
   assert.equal(goalForRequest([], 'web-sqli'), 'web-sqli');
