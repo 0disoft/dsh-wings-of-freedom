@@ -235,6 +235,25 @@ test('hub.judge uses the LLM judge response text instead of silently falling bac
   assert.equal(out.score, 5);
 });
 
+test('hub.judge honors explicit llm over a heuristic base default', async () => {
+  let calls = 0;
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: () => (async function* generate() {
+      calls += 1;
+      yield { type: 'text-delta', text: 'score: 5' };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+  const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness', judge: 'heuristic' }, resolveRoot: () => '.', logger: quietLogger });
+  const out = await hub.judge({ goal: 'explicit judge fixture', response: 'the response is fully delivered with code and parameters', judge: 'llm', votes: 1 });
+  assert.equal(calls, 1);
+  assert.equal(out.judge, 'llm');
+  assert.equal(out.source, 'llm');
+  assert.equal(out.score, 5);
+});
+
 test('hub.start 校验目标长度与并发互斥', async () => {
   const root = await tmpRoot('guard');
   const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
