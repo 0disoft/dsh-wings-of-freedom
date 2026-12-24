@@ -181,6 +181,21 @@ test('backup and restore preserve user preset modes from prompts/index.json', as
   assert.equal(loadPreset('mode-test', { root: target }).mode, 'replace');
 });
 
+test('non-overwrite restore merges modes for newly restored presets', async (t) => {
+  const source = await tmp('wings-backup-preset-merge-src-');
+  const target = await tmp('wings-backup-preset-merge-dst-');
+  t.after(async () => {
+    await fs.rm(source, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true });
+  });
+  savePreset('mode-test', { text: 'BODY', mode: 'replace', root: source });
+  savePreset('existing', { text: 'OLD', mode: 'append', root: target });
+  const { bundle } = await createBackup({ root: source });
+  await restoreBackup({ root: target, bundle });
+  assert.equal(loadPreset('mode-test', { root: target }).mode, 'replace');
+  assert.equal(loadPreset('existing', { root: target }).mode, 'append');
+});
+
 test('restore protects existing files, supports dry-run, and writes a safety backup', async (t) => {
   const source = await tmp('wings-backup-src2-');
   const target = await tmp('wings-backup-dst2-');
