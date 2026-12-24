@@ -20,3 +20,15 @@ test('adapters: custom registration can replace and release one protocol', () =>
   dispose();
   assert.equal(getProtocolAdapter('fixture-proto').protocol, 'openai');
 });
+
+test('adapters: disposing an override restores the built-in adapter', () => {
+  const original = getProtocolAdapter('openai');
+  const dispose = registerProtocolAdapter('openai', {
+    protocol: 'openai',
+    transform: (body) => ({ body, changed: true, marker: 'replacement' }),
+  });
+  assert.equal(transformForProtocol('openai', { a: 1 }, {}).marker, 'replacement');
+  dispose();
+  assert.equal(getProtocolAdapter('openai'), original);
+  assert.equal(transformForProtocol('openai', { messages: [] }, {}).protocol, 'openai');
+});
