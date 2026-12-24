@@ -21,6 +21,17 @@ function tmpRoot(t) {
   return root;
 }
 
+test('prototype-named presets are not treated as builtins', (t) => {
+  const root = tmpRoot(t);
+  const loaded = loadPreset('constructor', { root });
+  assert.equal(loaded.name, 'auto');
+  assert.equal(loaded.missing, true);
+  const saved = savePreset('constructor', { text: 'custom preset', root });
+  assert.equal(saved.name, 'constructor');
+  assert.equal(loadPreset('constructor', { root }).text, 'custom preset');
+  assert.equal(deletePreset('constructor', { root }).removed, true);
+});
+
 test('preset names cannot escape the preset directory', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wings-preset-safe-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));

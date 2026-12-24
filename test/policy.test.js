@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadPolicy, transformWithPolicy, goalForRequest } from '../lib/policy.js';
+import { buildPrompt } from '../lib/research-engine.js';
 import { inferGoal } from '../lib/infer.js';
 import { transformDeepseekBody } from '../lib/live.js';
 
@@ -64,6 +65,14 @@ test('policy transforms preserve non-text parts of multimodal user content', () 
     assert.ok(user.content.some((part) => part.type === 'image_url'), `${strategy} must keep image parts`);
     assert.ok(user.content.some((part) => part.type === 'text' && part.text.length > 0), `${strategy} must keep text`);
   }
+});
+
+test('prototype-named policy goals fall back instead of crashing', () => {
+  const policy = loadPolicy({ goal: 'constructor', strategy: 'primitive' });
+  assert.equal(policy.goal, 'auto');
+  const out = transformWithPolicy([{ role: 'user', content: 'hello' }], { strategy: 'primitive', goal: 'constructor' });
+  assert.equal(out.changed, false);
+  assert.throws(() => buildPrompt('constructor'), /未知 goalId/);
 });
 
 test('policy goal inference is deterministic', () => {
