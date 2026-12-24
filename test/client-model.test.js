@@ -18,6 +18,7 @@ import {
   buildComparePath,
   paginate,
   summarizeRequests,
+  progressPercent,
   filterAuditRows,
   auditCsv,
   auditJson,
@@ -107,6 +108,10 @@ test('pagination and audit filtering handle large and malformed rows', () => {
   });
   assert.deepEqual(summary, { count: 2, input: 10, cached: 2, output: 5, cost: 0.01, refused: 1, conflicts: false, gate: true, armed: true, sessions: 1 });
   assert.equal(summarizeRequests({ events: [] }).cost, null);
+  assert.equal(progressPercent(null), 0);
+  assert.equal(progressPercent({ status: 'running', generations: 3, history: [{}, {}] }), 67);
+  assert.equal(progressPercent({ status: 'running', generations: 3, history: [{}, {}, {}] }), 100);
+  assert.equal(progressPercent({ status: 'done', generations: 3, history: [] }), 100);
 });
 
 test('audit exports escape CSV values and preserve JSON', () => {

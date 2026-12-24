@@ -648,6 +648,15 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Progress percentage from completed generations; finished runs read as full. */
+    function progressPercent(prog) {
+      if (!prog) return 0
+      const total = Math.max(1, Number(prog.generations) || 1)
+      if (prog.status !== 'running') return 100
+      const done = Math.min(total, Array.isArray(prog.history) ? prog.history.length : 0)
+      return Math.round((done / total) * 100)
+    }
+
     function filterAuditRows(rows, filters = {}) {
       const query = String(filters.query || '').trim().toLowerCase()
       const model = String(filters.model || '').trim().toLowerCase()
@@ -1513,9 +1522,7 @@ window.__ModuleLoader__.load({
         const modelControl = modelList.length
           ? selectEl(form.model, [['', t.auto], ...modelList.map((m) => [m.id, m.label || m.id])], (value) => setForm((prev) => ({ ...prev, model: value })), { disabled: busy })
           : textInput(form.model, (value) => setForm((prev) => ({ ...prev, model: value })), t.auto)
-        const total = prog ? Math.max(1, Number(prog.generations) || 1) : 1
-        const done = prog ? Math.min(total, Number(prog.generation) || 0) : 0
-        const pct = Math.round((done / total) * 100)
+        const pct = progressPercent(prog)
         const runs = (hub && hub.runs) || []
         const metricLabels = {
           bestScore: t.score,
