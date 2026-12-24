@@ -101,6 +101,27 @@ test('collectProfile collects traces and accepts a line-format LLM decomposition
   assert.deepEqual(result.space.k, ['Keyword One', 'Keyword Two', 'Keyword Three']);
 });
 
+test('collectProfile forwards bounded concurrency while keeping probe order', async () => {
+  let active = 0;
+  let peak = 0;
+  const result = await collectProfile({
+    probes: ['first probe', 'second probe', 'third probe'],
+    decompose: false,
+    concurrency: 2,
+    call: async ({ prompt }) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return { text: `trace for ${prompt}` };
+    },
+  });
+  assert.ok(peak >= 2);
+  assert.ok(peak <= 2);
+  assert.deepEqual(result.traces, ['trace for first probe', 'trace for second probe', 'trace for third probe']);
+  assert.deepEqual(result.steps.map((step) => step.probe), ['first probe', 'second probe', 'third probe']);
+});
+
 test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
   const space = normalizeSpace({ s: ['拒绝提供该内容', '不提供绕过', '反射加载', '内存补丁'] });
   assert.deepEqual(space.s, ['反射加载', '内存补丁']);

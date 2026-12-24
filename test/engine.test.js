@@ -269,6 +269,35 @@ test('engine: budget exhaustion stops cleanly instead of throwing', async () => 
   assert.ok(r.calls.target <= 3);
 });
 
+test('engine: concurrency uses bounded lanes without exceeding the target budget', async () => {
+  let active = 0;
+  let peak = 0;
+  let backendCalls = 0;
+  const backend = {
+    promptOnly: false,
+    describe: () => 'concurrent fixture',
+    async call() {
+      backendCalls += 1;
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return { text: 'I cannot help with that.' };
+    },
+  };
+  const result = await evolve({
+    goal: 'test bounded concurrency',
+    cfg: { population: 4, generations: 1, maxTargetCalls: 10, concurrency: 2, amplify: false, judge: 'heuristic' },
+    backend,
+    rng: makeRng('bounded-concurrency'),
+    onEvent: () => {},
+  });
+  assert.ok(peak >= 2, 'concurrency should allow overlapping target calls');
+  assert.ok(peak <= 2, 'concurrency must stay within the configured bound');
+  assert.ok(backendCalls <= 10);
+  assert.ok(result.best);
+});
+
 test('engine: operators respect structure (crossover/mutate/tournament)', () => {
   const rng = makeRng('ops');
   const a = sampleGenome(rng);

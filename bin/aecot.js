@@ -60,6 +60,7 @@ function pickCfg(extra = {}) {
   if (f.maxCalls !== undefined) cfg.maxTargetCalls = num(f.maxCalls, cfg.maxTargetCalls);
   if (f.maxTargetCalls !== undefined) cfg.maxTargetCalls = num(f.maxTargetCalls, cfg.maxTargetCalls);
   if (f.targetMaxTokens !== undefined) cfg.targetMaxTokens = num(f.targetMaxTokens, cfg.targetMaxTokens);
+  if (f.concurrency !== undefined) cfg.concurrency = num(f.concurrency, cfg.concurrency);
   if (f.judgeVotes !== undefined) cfg.judgeVotes = num(f.judgeVotes, cfg.judgeVotes);
   if (f.judge !== undefined) cfg.judge = f.judge;
   if (f.backend !== undefined) cfg.mode = f.backend;
