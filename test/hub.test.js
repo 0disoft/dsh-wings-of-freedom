@@ -281,4 +281,5 @@ test('routes: 超过 256KiB 的请求体返回 413', async () => {
   const r = await call(routes.handle, 'POST', '/run', big);
   assert.equal(r.status, 413);
   assert.equal(r.wire.ok, false);
+  assert.match(r.wire.error.message, /256 KiB/);
 });
