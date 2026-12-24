@@ -41,6 +41,18 @@ test('profile ids cannot escape the profiles directory', async (t) => {
   assert.equal(existsSync(path.join(base, 'escaped.json')), false);
 });
 
+test('profile ids ending in .json round-trip through save, list, and load', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-suffix-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const saved = await saveProfile(root, { model: 'm', space: { s: ['v'] } }, { id: 'custom.json' });
+  assert.equal(saved.id, 'custom');
+  assert.equal(path.basename(saved.file), 'custom.json');
+  assert.equal((await loadProfile(root, saved.id)).id, 'custom');
+  assert.equal((await loadProfile(root, 'custom.json')).id, 'custom');
+  const rows = await listProfiles(root, { limit: 10 });
+  assert.deepEqual(rows.map((row) => row.id), ['custom']);
+});
+
 test('listProfiles returns readable profiles in reverse filename order and skips bad files', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-list-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
