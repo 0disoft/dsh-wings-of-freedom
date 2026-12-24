@@ -107,6 +107,30 @@ test('transport 在没有 arm 选择时回到 route（按域现取）', async ()
   }
 });
 
+test('setPreset updates exposed state and keeps the route selection name', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jb-setpreset-'));
+  const arm = createArm({ root, defaultArmed: true });
+  await arm.ready();
+  const t = attachLiveTransport(arm, {
+    root,
+    fetchImpl: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    logger: { info() {}, warn() {}, debug() {} },
+  });
+  try {
+    const route = t.setPreset('route');
+    assert.equal(route.name, 'route');
+    assert.equal(t.presetName, 'route');
+    assert.equal(t.preset.name, 'route');
+    const creative = t.setPreset('creative');
+    assert.equal(creative.name, 'creative');
+    assert.equal(t.presetName, 'creative');
+    assert.equal(t.preset.name, 'creative');
+  } finally {
+    t.dispose?.();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('预设列表里存在 route 合成项：面板下拉能选中默认值', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jb-list-'));
   try {
