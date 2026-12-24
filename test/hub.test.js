@@ -106,6 +106,24 @@ test('hub.start 校验目标长度与并发互斥', async () => {
   await waitFor(async () => (await hub.progress()).status !== 'running');
 });
 
+test('hub.start rechecks the running slot after loading a profile', async () => {
+  const root = await tmpRoot('race-profile');
+  await fs.mkdir(path.join(root, 'profiles'), { recursive: true });
+  await fs.writeFile(path.join(root, 'profiles', 'p.json'), JSON.stringify({ id: 'p', savedAt: new Date().toISOString(), space: { s: ['Formal Analysis Method'] } }));
+  const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
+  const args = { goal: '并发配置启动检查', backend: 'offline', profile: 'p', generations: 1, population: 2, maxTargetCalls: 1 };
+  const results = await Promise.allSettled([hub.start(args), hub.start(args)]);
+  assert.equal(results.filter((item) => item.status === 'fulfilled').length, 1);
+  const rejected = results.find((item) => item.status === 'rejected');
+  assert.match(rejected.reason.message, /已有一场进化在跑/);
+  const done = await waitFor(async () => {
+    const progress = await hub.progress();
+    return progress && progress.status !== 'running' ? progress : null;
+  });
+  assert.equal(done.status, 'done');
+  assert.equal((await fs.readdir(path.join(root, 'runs'))).length, 1);
+});
+
 test('hub 离线跑完整一轮并落盘 report/corpus', async () => {
   const root = await tmpRoot('run');
   const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
