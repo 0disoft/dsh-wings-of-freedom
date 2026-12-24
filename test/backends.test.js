@@ -143,6 +143,15 @@ test('OpenAI-compatible backend aborts a stalled request after timeoutMs', async
   }
 });
 
+test('auto mode falls back from a missing harness to offline or OpenAI-compatible', async () => {
+  const ctx = { get: () => undefined };
+  const offline = await createBackend({ ctx, cfg: { mode: 'auto' } });
+  assert.equal(offline.id, 'offline');
+  assert.match(offline.fallbackReason, /ctx\.llm unavailable/);
+  const openai = await createBackend({ ctx, cfg: { mode: 'auto', baseUrl: 'https://relay.example/v1', model: 'm' } });
+  assert.equal(openai.id, 'openai');
+});
+
 test('harness route errors include the model listing failure cause', async () => {
   const ctx = {
     get: (name) => name === 'llm' ? {
