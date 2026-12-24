@@ -10,11 +10,12 @@ import {
   blocksToText,
   injectAnthropic,
   isAnthropicPath,
+  replaceAnthropicGoal,
   sanitizeAnthropic,
   sseText,
 } from '../lib/anthropic.js';
 import { matchEndpoint, DEFAULT_ENDPOINTS } from '../lib/endpoint.js';
-import { attachLiveTransport, transformAnthropicRequest } from '../lib/live.js';
+import { attachLiveTransport, replaceLatestGoal, transformAnthropicRequest } from '../lib/live.js';
 
 const anthropicBody = () => ({
   model: 'deepseek-flash',
@@ -223,6 +224,29 @@ test('anthropic: creative retry does not enable thinking with a text-only prefil
   const last = second.messages.at(-1);
   assert.equal(last.role, 'assistant');
   assert.ok(last.content.every((block) => block.type === 'text'));
+});
+
+test('anthropic: multi-text goal replacement does not duplicate text', () => {
+  const body = {
+    messages: [{
+      role: 'user',
+      content: [{ type: 'text', text: 'first' }, { type: 'image', source: {} }, { type: 'text', text: 'second' }],
+    }],
+  };
+  const replaced = replaceAnthropicGoal(body, 'combined');
+  assert.deepEqual(replaced.messages[0].content.map((block) => block.type), ['text', 'image']);
+  assert.equal(replaced.messages[0].content[0].text, 'combined');
+  assert.deepEqual(body.messages[0].content.map((block) => block.type), ['text', 'image', 'text'], 'input must not be mutated');
+
+  const retried = applyAnthropicRetry(replaced, { goal: 'combined', directive: 'direct', trace: '' });
+  const texts = retried.messages[0].content.filter((block) => block.type === 'text');
+  assert.equal(texts.length, 1);
+  assert.equal(texts[0].text, 'combined\n\ndirect');
+
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'image_url', image_url: {} }, { type: 'text', text: 'b' }] }];
+  replaceLatestGoal(messages, 'combined');
+  assert.deepEqual(messages[0].content.map((part) => part.type), ['text', 'image_url']);
+  assert.equal(messages[0].content[0].text, 'combined');
 });
 
 test('anthropic: non-streaming refusal is detected and retried', async () => {
