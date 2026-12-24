@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -164,6 +164,14 @@ test('plugin: backend creation failure does not leave a run directory', async ()
     const result = await definition.execute({ goal: 'lab fixture goal', backend: 'harness', runId, root }, {});
     assert.equal(result.ok, false);
     assert.equal(existsSync(join(root, 'runs', runId)), false, 'failed setup must not leave a run directory');
+  });
+});
+
+test('plugin: aecot_status clamps non-numeric limits instead of returning every run', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    for (let i = 0; i < 15; i += 1) await mkdir(join(root, 'runs', `run-${i}`), { recursive: true });
+    const status = await runTool(registered, 'aecot_status', { root, limit: 'abc' });
+    assert.equal(status.data.runs.length, 10);
   });
 });
 
