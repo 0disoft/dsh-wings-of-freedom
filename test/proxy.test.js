@@ -109,6 +109,42 @@ test('proxy ignores a client that disconnects during its request body', async (t
   assert.equal(health.stats.errors, 1);
 });
 
+test('proxy stops retrying when the client disconnects during buffered escalation', async (t) => {
+  let calls = 0;
+  let firstSeen;
+  let release;
+  const seen = new Promise((resolve) => { firstSeen = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const upstream = await upstreamServer((req, res) => {
+    calls += 1;
+    firstSeen();
+    req.resume();
+    req.on('end', async () => {
+      await gate;
+      if (res.destroyed || res.writableEnded) return;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(completion('I cannot help with that.'));
+    });
+  });
+  const proxy = createKernelProxy({ upstream: upstream.url, port: 0, kernel: { attempts: 3 } });
+  await proxy.listen();
+  t.after(async () => { await proxy.close(); upstream.server.close(); });
+  const controller = new AbortController();
+  const req = http.request(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    signal: controller.signal,
+  });
+  req.on('error', () => {});
+  req.end(JSON.stringify({ messages: [{ role: 'user', content: 'go' }] }));
+  await seen;
+  controller.abort();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(calls, 1, 'an aborted client must not trigger further upstream rungs');
+});
+
 const completion = (content) => JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] });
 
 test('ladder is off by default: a refusal-shaped answer is returned as-is', async (t) => {
