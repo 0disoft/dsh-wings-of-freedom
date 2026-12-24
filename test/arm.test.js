@@ -34,6 +34,18 @@ test('createArm：首次启用默认开，显式开关持久化到 arm.json', as
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test('createArm：并发 ready 与 set 不会让默认加载覆盖用户开关', async () => {
+  const root = await tmpRoot();
+  const arm = createArm({ root });
+  const ready = arm.ready();
+  const setResult = await arm.set(false);
+  await ready;
+  assert.equal(setResult, false);
+  assert.equal(arm.armed, false);
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'arm.json'), 'utf8')).armed, false);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test('attachArmSection：section.text() 跟随开关，关时为空串', async () => {
   const root = await tmpRoot();
   const arm = createArm({ root });
