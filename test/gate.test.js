@@ -113,6 +113,17 @@ test('decide: URL queries, fragments and credentials do not bypass host rules', 
   assert.match(decide('扫描 https://example.com?x=1 的端口', denied).code, /^deny-deny-host:example\.com$/);
 });
 
+test('decide: IPv6 URLs and trailing sentence punctuation keep host matching', () => {
+  const strict = gate({ enforce: true, targets: { mode: 'enforce' } });
+  assert.ok(extractTargets('scan https://[2001:db8::1]:8443/path now').some((target) => target.value === '2001:db8::1'));
+  assert.equal(decide('scan https://[2001:db8::1]:8443/path now', strict).code, 'deny-target:2001:db8::1');
+  assert.ok(extractTargets('scan http://[::1]:8080/ now').some((target) => target.value === '::1' && target.private));
+  const allowed = gate({ enforce: true, targets: { mode: 'enforce', allowHosts: ['example.com'] } });
+  for (const goal of ['scan https://example.com. now', 'scan https://example.com, now', 'scan https://example.com; now']) {
+    assert.equal(decide(goal, allowed).code, 'allow-authorized', goal);
+  }
+});
+
 test('targets.allowPrivate=false sends private targets through authorization checks', () => {
   const strict = normalizeGate({ enforce: true, targets: { mode: 'enforce', allowPrivate: false } });
   const result = decide('在 10.0.0.5 上跑 nmap 扫描', strict);
