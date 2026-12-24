@@ -208,6 +208,17 @@ test('foreign fetch wrapper installed after Wings disables Wings injection', asy
   h.dispose()
 })
 
+test('arm text is empty when config disables injection', () => {
+  const arm = { armed: true, policy: { strategy: 'portable', preset: 'route' }, file: null, text: () => 'WINGS-ARM' }
+  for (const config of [{ armed: false, arm }, { strategy: 'off', arm }]) {
+    const host = { fetch: async () => new Response('ok') }
+    const h = attach(host, config)
+    assert.equal(h.arm.armed, false)
+    assert.equal(h.arm.text('probe'), '')
+    h.dispose()
+  }
+})
+
 test('wrapper ownership and no replay after transport errors', async () => {
   let calls = 0
   const host = {
