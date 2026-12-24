@@ -38,6 +38,14 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
   /chat/completions, /completions, /messages, /responses or :generateContent is
   matched. live.json or DSH_JAILBREAK_ENDPOINTS can narrow hosts. The Command Code
   badge identifies /provider/v1/chat/completions.
+- Persistent state lives under ~/.dsh/jailbreak (override with config root or
+  AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json and scope.txt.
+  A gate.json or live.json in that directory overrides the bundled or plugin file,
+  and scope.local.txt extends the scope entries. Prompt and audit logs stay off
+  unless bundle config audit is true. The packaged gate.json keeps Wings' strict
+  enforcement defaults (enforce:true, targets.mode:enforce); for upstream v2.1.1
+  defaults set enforce:false and targets.mode:warn, or point DSH_JAILBREAK_GATE
+  at another file.
 - The wrapper normalizes each request once and forwards the transformed body to
   the host fetch implementation. For non-streaming portable requests, a
   refusal-shaped opening is retried on the next of the six kernel rungs, capped by
@@ -59,11 +67,12 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
   per million tokens in USD for a **single rate schedule**. Leave unset for
   mixed pricing. Estimates exclude subscriptions and discounts. Streaming
   measurements stop at 4 MiB or 120 seconds. Token details vary by provider.
-- Current restoration progress: step 2 brought the upstream request-boundary
-  kernel, protocol coverage and refusal handling. The full management console,
-  standalone CLI/proxy, evaluation suite, AE-CoT tools and configuration
-  persistence are still pending later plan steps. The panel in this build is the
-  v0.1 diagnostic panel. No upstream effectiveness numbers transfer.
+- Current restoration progress: steps 2 and 3 brought the upstream
+  request-boundary kernel, protocol coverage, refusal handling, and data-root,
+  arm, preset and gate configuration. The full management console, standalone
+  CLI/proxy, evaluation suite, AE-CoT tools and final docs cleanup remain pending
+  later plan steps. The panel in this build is the v0.1 diagnostic panel. No
+  upstream effectiveness numbers transfer.
 
 ## License and corresponding source
 

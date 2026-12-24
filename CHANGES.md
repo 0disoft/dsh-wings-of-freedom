@@ -8,8 +8,17 @@ delegates matched requests to the purpose-built live transport, applies the
 portable kernel by default across five endpoint shapes and four protocols, and
 retries non-streaming refusal-shaped replies with the next kernel rung. The
 existing observation, usage, conflict detection and session preference layer are
-kept. Full console, CLI/proxy, evaluation, AE-CoT tools, and configuration
-persistence remain pending later steps.
+kept. Full console, CLI/proxy, evaluation and AE-CoT tools remain pending later
+steps.
+
+Step 3 wired data-root resolution (`lib/paths.js`), synchronous initial arm state
+loading from `arm.json`, arm/policy override precedence (caller > arm.json >
+gate.json > default), root `prompts/`, `live.json`, `gate.json` and
+`scope.local.txt` overrides, and included the upstream prompt presets in the
+package. Prompt and audit logs stay opt-in through bundle config `audit: true`.
+Decision: the packaged `gate.json` keeps Wings' strict enforcement defaults; set
+`enforce:false` and `targets.mode:warn`, or point `DSH_JAILBREAK_GATE` at another
+file, for upstream v2.1.1 defaults.
 
 # 0.1.0 · 2026-12-24
 
