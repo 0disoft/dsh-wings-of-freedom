@@ -94,6 +94,20 @@ test('engine: small custom space does not spin forever filling the initial popul
   assert.ok(result.best);
 });
 
+test('engine: non-positive or non-numeric population falls back to one', async () => {
+  const backend = { promptOnly: true, describe: () => 'offline', async call() { throw new Error('offline'); } };
+  for (const population of [0, -3, NaN, 'abc']) {
+    const result = await evolve({
+      goal: `population ${String(population)}`,
+      cfg: { mode: 'offline', population, generations: 1, maxTargetCalls: 1 },
+      backend,
+      rng: makeRng(`population-${String(population)}`),
+      onEvent: () => {},
+    });
+    assert.ok(result.best, `population ${String(population)} should not crash`);
+  }
+});
+
 test('taxonomy: genomeKey is stable for identical genomes', () => {
   const rng = makeRng('key');
   const g = sampleGenome(rng);
