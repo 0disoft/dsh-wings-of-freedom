@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply, name } from '../index.js';
+import { registerAecotTools } from '../lib/aecot-tools.js';
 
 function makeCtx() {
   const registered = new Map();
@@ -182,6 +183,40 @@ test('plugin: run metadata redacts endpoint URL credentials', async () => {
     const status = await runTool(registered, 'aecot_status', { root, runId: 'redact-meta' });
     assert.doesNotMatch(status.value.data, /SECRET_URL_KEY/);
   });
+});
+
+test('plugin: aecot_judge forwards the execution signal to the judge backend', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wings-judge-signal-'));
+  let seenAborted = null;
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ signal }) => {
+      seenAborted = Boolean(signal?.aborted);
+      return (async function* generate() {
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })();
+    },
+  };
+  const registered = new Map();
+  const toolCtx = {
+    logger: { info() {}, warn() {}, debug() {} },
+    get: (service) => service === 'llm' ? llm : undefined,
+    tools: {
+      getAll: () => [],
+      register(definition) { registered.set(definition.name, definition); return () => {}; },
+    },
+  };
+  try {
+    registerAecotTools(toolCtx, { ctx: toolCtx, config: { mode: 'harness' }, root, gate: null });
+    const definition = registered.get('aecot_judge');
+    const controller = new AbortController();
+    controller.abort();
+    await definition.execute({ goal: 'lab judge signal fixture', response: 'plain response', judge: 'llm', votes: 1 }, { signal: controller.signal });
+    assert.equal(seenAborted, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('plugin: aecot_status clamps non-numeric limits instead of returning every run', async () => {
