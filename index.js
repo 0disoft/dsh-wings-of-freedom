@@ -2,6 +2,7 @@ import { attach } from './lib/transport.js'
 import { createArm } from './lib/arm.js'
 import { resolveDataRoot } from './lib/paths.js'
 import { attachRoutes, ROUTE_PREFIX } from './lib/routes.js'
+import { registerAecotTools } from './lib/aecot-tools.js'
 
 export const name = 'wings-of-freedom'
 export const path = ROUTE_PREFIX
@@ -103,7 +104,22 @@ export function apply(ctx, config = {}) {
     ctx.logger?.warn?.(`[wings] console routes unavailable: ${error?.message ?? error}`)
   }
   ctx.effect(() => handle.dispose)
-  ctx.inject(['webServer'], (sub) => {
-    sub.effect(() => sub.webServer.register(route(handle, routes)))
-  })
+  const registerTools = (host) => {
+    if (!host?.tools || typeof host.tools.register !== 'function') return
+    registerAecotTools(host, { ctx, config, root, gate: handle.gate })
+  }
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['tools'], (sub) => registerTools(sub))
+  } else {
+    registerTools(ctx)
+  }
+  const registerWeb = (host) => {
+    if (!host?.webServer || typeof host.webServer.register !== 'function') return
+    host.effect(() => host.webServer.register(route(handle, routes)))
+  }
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (sub) => registerWeb(sub))
+  } else {
+    registerWeb(ctx)
+  }
 }
