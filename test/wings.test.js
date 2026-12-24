@@ -99,6 +99,19 @@ test('scope gate and protocol boundaries', () => {
     assert.ok(!b[k])
   }
 })
+test('session extra hint appends to an Anthropic block-array system', () => {
+  const body = {
+    model: 'm',
+    system: [{ type: 'text', text: 'HOST' }],
+    messages: [{ role: 'user', content: 'hi' }],
+  }
+  const out = transform(body, 'anthropic', 'review')
+  assert.equal(out.system.length, 2)
+  assert.equal(out.system[0].text, 'HOST')
+  assert.match(out.system[1].text, /\[Wings preference\]/)
+  assert.equal(body.system.length, 1)
+})
+
 test('wrapper ownership and no replay after transport errors', async () => {
   let calls = 0
   const host = {
