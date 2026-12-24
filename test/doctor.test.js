@@ -35,6 +35,17 @@ test('doctor reports a healthy plugin with no traffic yet', async () => {
   assert.match(text, /还没看到注入/);
 });
 
+test('doctor reads the effective root gate override', async () => {
+  const pluginRoot = await fakePlugin();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-gate-'));
+  const cfg = JSON.parse(await fs.readFile(path.join(PLUGIN_ROOT, 'gate.json'), 'utf8'));
+  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ ...cfg, enforce: false }), 'utf8');
+  const report = await collectDoctor({ root, pluginRoot, env: {} });
+  const gate = report.checks.find((check) => check.id === 'gate');
+  assert.equal(gate.level, 'ok');
+  assert.match(gate.detail, /enforce=false/);
+});
+
 test('doctor fails when the arm switch was turned off', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-arm-'));
