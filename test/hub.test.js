@@ -166,6 +166,25 @@ test('hub.start 校验目标长度与并发互斥', async () => {
   await waitFor(async () => (await hub.progress()).status !== 'running');
 });
 
+test('hub.start completes when the event log cannot be written', async () => {
+  const root = await tmpRoot('event-fail');
+  await fs.mkdir(path.join(root, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
+  const warnings = [];
+  const hub = createHub({
+    ctx: { get: () => null },
+    base: { mode: 'offline' },
+    resolveRoot: (input) => input || root,
+    logger: { info() {}, warn(message) { warnings.push(message); }, error() {}, debug() {} },
+  });
+  await hub.start({ goal: 'event log failure fixture', backend: 'offline', generations: 1, population: 2, runId: 'event-fail', root });
+  const done = await waitFor(async () => {
+    const progress = await hub.progress();
+    return progress && progress.status !== 'running' ? progress : null;
+  });
+  assert.equal(done.status, 'done');
+  assert.ok(warnings.some((message) => /event log write failed/.test(message)));
+});
+
 test('hub.start propagates the caller abort signal into the run', async () => {
   const root = await tmpRoot('abort-signal');
   const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });

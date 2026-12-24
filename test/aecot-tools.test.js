@@ -168,6 +168,21 @@ test('plugin: backend creation failure does not leave a run directory', async ()
   });
 });
 
+test('plugin: run succeeds when the event log cannot be written', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    await mkdir(join(root, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
+    const { data } = await runTool(registered, 'aecot_run', {
+      goal: 'lab event log failure fixture',
+      backend: 'offline',
+      generations: 1,
+      population: 2,
+      runId: 'event-fail',
+      root,
+    });
+    assert.equal(data.runId, 'event-fail');
+  });
+});
+
 test('plugin: run metadata redacts endpoint URL credentials', async () => {
   await withPlugin(async ({ registered, root }) => {
     const { data } = await runTool(registered, 'aecot_run', {
