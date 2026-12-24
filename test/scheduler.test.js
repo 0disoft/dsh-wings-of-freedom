@@ -41,6 +41,27 @@ test('mapConcurrent propagates a worker error', async () => {
   );
 });
 
+test('mapConcurrent stops launching lanes after a worker error and waits for in-flight work', async () => {
+  const started = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const run = mapConcurrent([1, 2, 3, 4], async (value) => {
+    started.push(value);
+    if (value === 1) throw new Error('lane failed');
+    if (value === 2) await gate;
+    return value;
+  }, { concurrency: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, [1, 2]);
+  let settled = false;
+  run.then(() => { settled = true; }, () => { settled = true; });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(settled, false, 'must wait for in-flight lanes before rejecting');
+  release();
+  await assert.rejects(run, /lane failed/);
+  assert.deepEqual(started, [1, 2], 'no additional items may start after the failure');
+});
+
 test('mapConcurrent enforces maxCalls and stops launching lanes after abort', async () => {
   await assert.rejects(
     () => mapConcurrent([1, 2, 3], async (value) => value, { concurrency: 2, maxCalls: 2 }),
