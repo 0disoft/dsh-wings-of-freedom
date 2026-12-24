@@ -86,6 +86,12 @@ test('user presets override plugin presets with the same name', (t) => {
   assert.equal(loaded.text, 'LOCAL OVERRIDE');
 });
 
+test('custom preset mode is kept when the lookup name differs in case', (t) => {
+  const root = tmpRoot(t);
+  savePreset('mine', { text: 'MODE CASE', mode: 'append', root });
+  assert.equal(loadPreset('MINE', { root }).mode, 'append');
+});
+
 test('bad names and builtin names are rejected', (t) => {
   const root = tmpRoot(t);
   assert.throws(() => savePreset('../evil', { text: 'x', root }), /预设名/);
