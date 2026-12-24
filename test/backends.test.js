@@ -42,6 +42,19 @@ test('harness backend rejects terminal error and aborted finish chunks', async (
   });
 });
 
+test('harness route errors include the model listing failure cause', async () => {
+  const ctx = {
+    get: (name) => name === 'llm' ? {
+      listProviders: () => [{ id: 'provider-a' }],
+      listModels: async () => { throw new Error('catalog offline'); },
+    } : undefined,
+  };
+  await assert.rejects(
+    () => createBackend({ ctx, cfg: { mode: 'harness' } }),
+    (error) => /catalog offline/.test(String(error?.message ?? error)),
+  );
+});
+
 test('backend labels redact credentials and query strings from endpoint URLs', async () => {
   const openai = await createBackend({ ctx: null, cfg: { mode: 'openai', baseUrl: 'https://user:pass@relay.example/v1?key=SECRET', model: 'm' } });
   assert.equal(openai.describe(), 'openai-compat https://relay.example/v1 m');
