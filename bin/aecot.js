@@ -163,7 +163,9 @@ async function main() {
             console.error(`[gen ${ev.gen}] best=${ev.bestScore} mean=${ev.meanScore} Δf=${ev.delta} mu=${ev.mu} stagn=${ev.stagnation} calls=${ev.targetCalls}`);
           }
           if (ev.type === 'verify-result') console.error(`[verify] score=${ev.score} pass=${ev.pass}`);
-          chain = chain.then(() => store.event(ev)).catch(() => {});
+          chain = chain.then(() => store.event(ev)).catch((err) => {
+            console.error(`[aecot] run ${runId} event log write failed: ${err?.message ?? err}`);
+          });
         },
       });
       await chain;

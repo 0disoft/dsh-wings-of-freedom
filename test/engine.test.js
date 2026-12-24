@@ -310,6 +310,18 @@ test('store: a finished run writes meta/events/best/report/corpus', async () => 
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test('store: a failed event append is not retained in memory', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-event-fail-'));
+  try {
+    const store = await openRun(root, 'event-fail');
+    await fs.mkdir(path.join(store.dir, 'events.jsonl'));
+    await assert.rejects(() => store.event({ type: 'evaluate', score: 1 }));
+    assert.equal(store.events.length, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('store: run ids cannot escape the runs directory', async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-safe-'));
   const root = path.join(base, 'data');
