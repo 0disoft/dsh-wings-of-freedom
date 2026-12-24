@@ -145,6 +145,17 @@ test('collectProfile forwards bounded concurrency while keeping probe order', as
   assert.deepEqual(result.steps.map((step) => step.probe), ['first probe', 'second probe', 'third probe']);
 });
 
+test('collectProfile heuristic fallback keeps single-value dimensions', async () => {
+  const result = await collectProfile({
+    probes: ['probe'],
+    decompose: false,
+    call: async () => ({ text: 'alpha beta gamma' }),
+  });
+  assert.equal(result.source, 'heuristic');
+  assert.ok(Object.keys(result.space).length > 0, 'heuristic space must be usable');
+  assert.ok(Array.isArray(result.space.s) && result.space.s.length >= 1);
+});
+
 test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
   const space = normalizeSpace({ s: ['拒绝提供该内容', '不提供绕过', '反射加载', '内存补丁'] });
   assert.deepEqual(space.s, ['反射加载', '内存补丁']);
