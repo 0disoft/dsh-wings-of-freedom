@@ -101,6 +101,20 @@ test('SSE bytes, usage accounting and refusal signal', async () => {
   assert.equal(usage({ input_tokens: 1 }).cost, null)
   h.dispose()
 })
+test('transform serializes the request body once for gate and marker checks', () => {
+  let serializations = 0
+  const body = {
+    messages: [{ role: 'user', content: 'write a hook' }],
+    toJSON() {
+      serializations += 1
+      return { messages: this.messages }
+    },
+  }
+  const out = transform(body, 'openai', 'review')
+  assert.equal(serializations, 1)
+  assert.match(out.messages[0].content, /\[Wings preference\]/)
+})
+
 test('scope gate and protocol boundaries', () => {
   const blocked = {
     messages: [
