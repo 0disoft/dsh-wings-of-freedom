@@ -21,6 +21,18 @@ function tmpRoot(t) {
   return root;
 }
 
+test('preset names cannot escape the preset directory', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wings-preset-safe-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, 'root');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(base, 'secret.md'), 'SECRET');
+  const loaded = loadPreset('../../secret', { root });
+  assert.equal(loaded.missing, true);
+  assert.notEqual(loaded.text, 'SECRET');
+  assert.equal(readPresetText('../../secret', { root }).text, '');
+});
+
 test('savePreset writes a file the loader can read back', (t) => {
   const root = tmpRoot(t);
   const saved = savePreset('mine', { text: 'Be an engineer. Output code first.', root });
