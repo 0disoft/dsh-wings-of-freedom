@@ -109,6 +109,17 @@ test('backup round-trips config, runs, and profiles without sensitive defaults',
   assert.ok((await fs.stat(path.join(target, 'profiles-index.json')).then(() => true, () => false)));
 });
 
+test('backup preserves gate authorization settings', async (t) => {
+  const source = await tmp('wings-backup-auth-');
+  t.after(() => fs.rm(source, { recursive: true, force: true }));
+  const authorization = { file: 'custom-scope.txt', maxAgeDays: 30 };
+  await fs.writeFile(path.join(source, 'gate.json'), JSON.stringify({ enforce: true, authorization }));
+  const { bundle } = await createBackup({ root: source });
+  const gate = JSON.parse(Buffer.from(bundle.files['gate.json'], 'base64').toString('utf8'));
+  assert.deepEqual(gate.authorization, authorization);
+  assert.equal(bundle.manifest.find((entry) => entry.path === 'gate.json').redacted, undefined);
+});
+
 test('backup and restore preserve user preset modes from prompts/index.json', async (t) => {
   const source = await tmp('wings-backup-preset-src-');
   const target = await tmp('wings-backup-preset-dst-');
