@@ -53,6 +53,17 @@ test('profile ids ending in .json round-trip through save, list, and load', asyn
   assert.deepEqual(rows.map((row) => row.id), ['custom']);
 });
 
+test('auto-generated profile ids do not overwrite profiles saved in the same second', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-unique-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const first = await saveProfile(root, { model: 'same-model', provider: 'p', space: { s: ['v'] } });
+  const second = await saveProfile(root, { model: 'same-model', provider: 'p', space: { s: ['v'] } });
+  assert.notEqual(first.id, second.id);
+  assert.notEqual(first.file, second.file);
+  const rows = await listProfiles(root, { limit: 10 });
+  assert.equal(rows.length, 2);
+});
+
 test('listProfiles returns readable profiles in reverse filename order and skips bad files', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-list-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
