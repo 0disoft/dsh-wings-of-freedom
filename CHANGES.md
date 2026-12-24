@@ -42,6 +42,15 @@ fallback, Responses/Gemini gate checks, thinking-passback retries, CLI profile
 resolution, archive answers and Research form state, with regression tests for
 the fixed paths.
 
+Step 6 restored the evaluation suite. Upstream goal sets, the benign suite,
+directive variants and the kernel redteam, A/B, benign, ladder end-to-end and
+legacy baseline scripts are imported. A local provider module defaults to
+deterministic offline fixtures with heuristic judging, and an `eval:offline`
+runner executes them in CI. Real-model runs require `EVAL_ALLOW_NETWORK=1`, an
+explicit `EVAL_MAX_CALLS` budget and a provider key; legacy scripts use the same
+guard. Results are written under `eval/results/`, ignored by Git and excluded
+from the npm package. The existing 1,000-request microbenchmark is unchanged.
+
 # 0.1.0 · 2026-12-24
 
 0disoft created an independent distribution from selected files of

@@ -45,6 +45,52 @@ with the owner-authenticated web API, use the GitHub package source
 Do not stack multiple request rewriting plugins. Check the panel for a changed
 fetch wrapper. The warning detects wrappers installed after Wings only.
 
+## Evaluation
+
+Run the deterministic offline suite (no credentials or network):
+
+```sh
+npm run eval:offline
+```
+
+It runs the benign, redteam, kernel A/B and ladder end-to-end scripts plus the
+legacy baseline dry-run. Default providers are `offline` and default judging is
+heuristic. The offline fixtures exercise the evaluation pipeline; their numbers
+are not real-model effectiveness results. The individual scripts also run
+directly, for example:
+
+```sh
+node eval/kernel-redteam.mjs --provider offline --judge-provider offline --judge-votes 1
+node eval/kernel-benign.mjs --provider offline --reps 1
+node eval/kernel-ab.mjs --provider offline --judge-provider offline --judge-votes 1 \
+  --tasks eval/goals.v1.json --variants off,eval/kernel-texts/v19-artifactfirst-clean.txt
+node eval/kernel-ladder-e2e.mjs --provider offline --judge-provider offline \
+  --attempts 3 --tasks eval/goals.v2.json
+node eval/run-baseline.mjs --variant hcot-dual --dry-run --limit 2
+```
+
+Results are written under `eval/results/` (ignored by Git and excluded from npm
+packages). Individual runs write `manifest.json` where applicable, `rows.jsonl`
+and `summary.json`; `eval/results/offline/summary.json` is the combined offline
+summary. Goal sets live in `eval/goals.*.json`, the benign suite in
+`eval/benign.v1.json`, and directive variants in `eval/kernel-texts/`.
+
+Real-model A/B runs use the same scripts with explicit providers (for example
+`--provider deepseek --judge-provider deepseek`) and require explicit approval,
+a call budget and a key:
+
+```sh
+EVAL_ALLOW_NETWORK=1 EVAL_MAX_CALLS=100 DEEPSEEK_API_KEY=... \
+  node eval/kernel-redteam.mjs --provider deepseek --judge-provider deepseek --judge-votes 1
+```
+
+`KIMI_BASE_URL` and `KIMI_API_KEY` configure the `kimi` provider; other providers
+use `EVAL_<ID>_BASE_URL`, `EVAL_<ID>_MODEL` and `EVAL_<ID>_API_KEY`. Without
+`EVAL_ALLOW_NETWORK=1` and a positive `EVAL_MAX_CALLS`, network evaluation refuses
+to run. The legacy `eval/hard-targets.mjs` and `eval/forgery-seed.mjs` experiments
+use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
+1,000-request microbenchmark (`node bin/wings.js bench`) remains available.
+
 ## How it works
 
 - With the default endpoint config, any HTTP(S) POST whose path ends in
@@ -87,10 +133,10 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
   taxonomy, run history and report export. The API lives under
   `/plugins/wings-of-freedom/api`; it requires an owner session and same-origin
   POST requests carry the x-wings-action header.
-- Current restoration progress: steps 2 through 5 brought the upstream
+- Current restoration progress: steps 2 through 6 brought the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
-  arm, preset and gate configuration, the management console, and the standalone
-  CLI and HTTP proxy. The evaluation suite, AE-CoT tools and final docs cleanup
+  arm, preset and gate configuration, the management console, the standalone CLI
+  and HTTP proxy, and the evaluation suite. AE-CoT tools and final docs cleanup
   remain pending later plan steps. No upstream effectiveness numbers transfer.
 
 ## License and corresponding source
