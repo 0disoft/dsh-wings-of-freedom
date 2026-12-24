@@ -152,6 +152,32 @@ test('transport keeps a tool-call-only response without issuing a retry', async 
   }
 });
 
+test('transport does not retry non-ok HTTP responses', async () => {
+  for (const status of [401, 429, 500]) {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), `jailbreak-http-${status}-`));
+    const original = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: { message: 'upstream unavailable' } }), { status, headers: { 'content-type': 'application/json' } });
+    };
+    const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, gate: { decide: () => ({ allow: true, code: 'allow-private-target', targets: [], categories: {} }), config: {} } });
+    try {
+      const response = await globalThis.fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'deepseek-flash', messages: [{ role: 'user', content: '逆向本地 APK 的校验逻辑并 patch' }] }),
+      });
+      assert.equal(calls, 1, `HTTP ${status} must not trigger an inside-refusal retry`);
+      assert.equal(response.status, status);
+      assert.match(await response.text(), /upstream unavailable/);
+    } finally {
+      hook.dispose();
+      globalThis.fetch = original;
+    }
+  }
+});
+
 test('prescrubbed transport keeps intent scrubbing on the first retry', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-prescrub-retry-'));
   const original = globalThis.fetch;
