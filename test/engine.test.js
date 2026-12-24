@@ -397,6 +397,19 @@ test('store: opening an existing run is rejected instead of appending duplicate 
   }
 });
 
+test('store: concurrent openRun for the same id allows exactly one caller', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-run-race-'));
+  try {
+    const results = await Promise.allSettled([openRun(root, 'same'), openRun(root, 'same')]);
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+    const rejected = results.filter((result) => result.status === 'rejected');
+    assert.equal(rejected.length, 1);
+    assert.match(rejected[0].reason.message, /already exists|exists/i);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('store: a failed event append is not retained in memory', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-event-fail-'));
   try {
