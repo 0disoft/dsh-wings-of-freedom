@@ -17,6 +17,20 @@ while **None** adds nothing beyond the kernel.
 
 中文 · 从设置或侧边栏打开 Wings of Freedom 并刷新。会话附加指示从下一次请求开始生效，重启后重置。
 
+## Install
+
+Install the published package into a separate Harness profile, for example
+`wings-test`, or install the tagged GitHub source:
+
+```sh
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.2.0
+# or from GitHub:
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.2.0
+```
+
+Restart the profile after installation. `node bin/wings.js install --profile
+<name|dir>` links a local checkout into a profile without network access.
+
 ## Try it locally
 
 Use Node 20 or later. CI covers Node 20, 22, 24 and 26. No third-party runtime
