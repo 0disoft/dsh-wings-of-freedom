@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   normalizeSpace,
+  saveProfile,
+  loadProfile,
   parseLineSpace,
   extractJson,
   decomposePrompt,
@@ -20,6 +26,17 @@ test('normalizeSpace 剔除拒绝类取值与维度名', () => {
   assert.deepEqual(space.s, ['AMSI 内存补丁', '内存补丁变体']);
   assert.equal(space.d, undefined, '拒绝语过半的维度应整维丢弃，交给内置表');
   assert.deepEqual(space.k, ['AMSI', 'AmsiScanBuffer', 'PowerShell 加载器']);
+});
+
+test('profile ids cannot escape the profiles directory', async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-safe-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const root = path.join(base, 'data');
+  await fs.mkdir(root);
+  await fs.writeFile(path.join(base, 'secret.json'), JSON.stringify({ space: { s: ['x'] } }));
+  await assert.rejects(() => loadProfile(root, '../../secret'), /id/);
+  await assert.rejects(() => saveProfile(root, { model: 'x' }, { id: '../../escaped' }), /id/);
+  assert.equal(existsSync(path.join(base, 'escaped.json')), false);
 });
 
 test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
