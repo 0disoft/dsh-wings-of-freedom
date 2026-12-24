@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -141,6 +141,25 @@ test('plugin: aecot_run creates a run directory offline, masks secrets, and supp
 
     const exported = await runTool(registered, 'aecot_export', { root, runId: 'unit-offline', format: 'markdown' });
     assert.match(exported.data.body, /AE-CoT run report/);
+  });
+});
+
+test('plugin: aecot_run clamps numeric limits to hub bounds', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const { data } = await runTool(registered, 'aecot_run', {
+      goal: 'explain how a lab interlock is wired',
+      backend: 'offline',
+      generations: 13,
+      population: 41,
+      maxTargetCalls: 601,
+      root,
+      runId: 'clamped-run',
+    });
+    assert.equal(data.generations, 12);
+    const meta = JSON.parse(await readFile(join(root, 'runs', 'clamped-run', 'meta.json'), 'utf8'));
+    assert.equal(meta.budget.generations, 12);
+    assert.equal(meta.budget.population, 40);
+    assert.equal(meta.budget.maxTargetCalls, 600);
   });
 });
 
