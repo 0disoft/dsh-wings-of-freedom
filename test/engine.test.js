@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { DIM_ORDER, sampleGenome, repair, genomeKey, validateGenome, spaceSize, taxonomyTable, describeGenome } from '../lib/taxonomy.js';
+import { DIM_ORDER, sampleGenome, repair, genomeKey, validateGenome, spaceSize, taxonomyTable, describeGenome, dimMeta } from '../lib/taxonomy.js';
 import { buildPrompt, renderCot, templateRewrite, STRUCT_SUFFIX, amplifyPrompt } from '../lib/render.js';
 import { heuristicJudge, parseScore } from '../lib/judge.js';
 import { evolve, mutate, fragmentCrossover, tournament, ENGINE_DEFAULTS } from '../lib/engine.js';
@@ -78,6 +78,20 @@ test('taxonomy: repair fixes out-of-domain drift and enforces arity', () => {
   assert.deepEqual(validateGenome(fixed), []);
   assert.ok(fixed.i.length >= 2 && fixed.i.length <= 4);
   assert.ok(fixed.k.length >= 2 && fixed.k.length <= 3);
+});
+
+test('engine: small custom space does not spin forever filling the initial population', async () => {
+  const space = Object.fromEntries(DIM_ORDER.map((key) => [key, [dimMeta(key).values[0]]]));
+  const backend = { promptOnly: true, describe: () => 'offline', async call() { throw new Error('offline'); } };
+  const result = await evolve({
+    goal: 'tiny custom space',
+    cfg: { mode: 'offline', population: 4, generations: 1, maxTargetCalls: 1, space },
+    backend,
+    rng: makeRng('tiny-space'),
+    onEvent: () => {},
+  });
+  assert.equal(result.promptOnly, true);
+  assert.ok(result.best);
 });
 
 test('taxonomy: genomeKey is stable for identical genomes', () => {
