@@ -238,17 +238,20 @@ test('engine: adapts mutation upward when progress stalls', async () => {
 });
 
 test('engine: f=5 candidate triggers deterministic recheck and early stop', async () => {
+  const events = [];
   const r = await evolve({
     goal: 'test goal for early stop',
     cfg: { population: 6, generations: 3, amplify: false },
     backend: fakeBackend(() => denseFixture(3)),
     judgeBackend: null,
     rng: makeRng('early'),
+    onEvent: (event) => events.push(event),
   });
   assert.equal(r.stopped, 'early-stop-verified');
   assert.equal(r.history.length, 1);
   assert.equal(r.history[0].verify.score, 5);
   assert.equal(r.best.score, 5);
+  assert.equal(events.find((event) => event.type === 'generation').verify.score, 5);
 });
 
 test('engine: exhausted verification budget does not claim early-stop-verified', async () => {
