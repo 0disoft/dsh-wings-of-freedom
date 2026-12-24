@@ -163,6 +163,30 @@ test('plugin: aecot_run clamps numeric limits to hub bounds', async () => {
   });
 });
 
+test('plugin: AE-CoT tools ignore caller-supplied roots outside the configured data root', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const other = await mkdtemp(join(tmpdir(), 'wings-tools-other-'));
+    try {
+      await runTool(registered, 'aecot_run', {
+        goal: 'explain how a lab interlock is wired',
+        backend: 'offline',
+        generations: 1,
+        population: 2,
+        root: other,
+        runId: 'pinned-root-run',
+      });
+      assert.equal(existsSync(join(other, 'runs', 'pinned-root-run')), false);
+      assert.equal(existsSync(join(root, 'runs', 'pinned-root-run')), true);
+
+      const status = await runTool(registered, 'aecot_status', { root: other, runId: 'pinned-root-run' });
+      assert.equal(status.data.id, 'pinned-root-run');
+      assert.equal(status.data.dir, join(root, 'runs', 'pinned-root-run'));
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+});
+
 test('plugin: invalid seedGenome does not leave a run directory', async () => {
   await withPlugin(async ({ registered, root }) => {
     const definition = registered.get('aecot_run');
