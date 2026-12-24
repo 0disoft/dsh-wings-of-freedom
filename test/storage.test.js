@@ -121,6 +121,17 @@ test('openRun stamps schema version and finish updates the index', async (t) => 
   assert.equal(index.entries['schema-run'].bestScore, 4);
 });
 
+test('listRunsPage exposes the goal of an unfinished run', async (t) => {
+  const root = await tmp('wings-run-unfinished-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = await openRun(root, 'unfinished-run');
+  await store.meta({ goal: 'unfinished goal', startedAt: new Date().toISOString() });
+  const page = await listRunsPage(root, { limit: 10 });
+  const row = page.rows.find((item) => item.id === 'unfinished-run');
+  assert.equal(row.goal, 'unfinished goal');
+  assert.equal(row.bestScore, null);
+});
+
 test('pruneRuns supports dry-run, keep, age, size, and cleans index orphans', async (t) => {
   const root = await tmp('wings-prune-runs-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
