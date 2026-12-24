@@ -322,6 +322,28 @@ test('engine: concurrency uses bounded lanes without exceeding the target budget
   assert.ok(result.best);
 });
 
+test('engine: concurrent evaluation with cached elites respects the remaining target budget', async () => {
+  let backendCalls = 0;
+  const backend = {
+    promptOnly: false,
+    describe: () => 'cached-elite fixture',
+    async call() {
+      backendCalls += 1;
+      return { text: 'x'.repeat(1000) };
+    },
+  };
+  const result = await evolve({
+    goal: 'test concurrency budget with cached elites',
+    cfg: { population: 4, generations: 2, maxTargetCalls: 7, concurrency: 2, amplify: false, judge: 'heuristic', judgeStrategy: 'heuristic', structureVariants: false },
+    backend,
+    rng: makeRng('cached-elite-budget'),
+    onEvent: () => {},
+  });
+  assert.equal(result.history.length, 2);
+  assert.equal(result.stopped, 'generations');
+  assert.ok(backendCalls <= 7, `backend calls ${backendCalls} must stay within maxTargetCalls`);
+});
+
 test('engine: operators respect structure (crossover/mutate/tournament)', () => {
   const rng = makeRng('ops');
   const a = sampleGenome(rng);
