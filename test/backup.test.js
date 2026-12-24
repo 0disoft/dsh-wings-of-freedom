@@ -142,6 +142,30 @@ test('backup includes and restores a custom gate authorization scope file', asyn
   assert.equal(await fs.readFile(path.join(target, 'custom-scope.txt'), 'utf8'), 'example.com\n');
 });
 
+test('backup redacts credential-shaped authorization objects and suffixed keys', async (t) => {
+  const source = await tmp('wings-backup-redact-');
+  t.after(() => fs.rm(source, { recursive: true, force: true }));
+  await fs.writeFile(path.join(source, 'gate.json'), JSON.stringify({
+    authorization: { file: 'scope.txt', maxAgeDays: 365 },
+  }));
+  await fs.writeFile(path.join(source, 'arm.json'), JSON.stringify({
+    policy: {
+      authorization: { header: 'Bearer SECRET_HEADER' },
+      openai_api_key: 'SECRET_OAI',
+      access_token: 'SECRET_AT',
+      client_secret: 'SECRET_CS',
+      maxTokens: 100,
+    },
+  }));
+  const { bundle } = await createBackup({ root: source });
+  assert.doesNotMatch(JSON.stringify(bundle), /SECRET_HEADER|SECRET_OAI|SECRET_AT|SECRET_CS/);
+  const arm = JSON.parse(Buffer.from(bundle.files['arm.json'], 'base64').toString('utf8'));
+  assert.deepEqual(arm.policy, { maxTokens: 100 });
+  const gate = JSON.parse(Buffer.from(bundle.files['gate.json'], 'base64').toString('utf8'));
+  assert.deepEqual(gate.authorization, { file: 'scope.txt', maxAgeDays: 365 });
+  assert.equal(bundle.manifest.find((entry) => entry.path === 'arm.json').redacted, true);
+});
+
 test('backup and restore preserve user preset modes from prompts/index.json', async (t) => {
   const source = await tmp('wings-backup-preset-src-');
   const target = await tmp('wings-backup-preset-dst-');
