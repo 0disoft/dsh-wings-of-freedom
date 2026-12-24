@@ -58,6 +58,36 @@ test('collectProfile stops immediately when the signal is aborted', async () => 
   assert.equal(calls, 1);
 });
 
+test('collectProfile collects traces and accepts a line-format LLM decomposition', async () => {
+  let calls = 0;
+  const nineLines = [
+    's: Scheme One | Scheme Two | Scheme Three',
+    'd: Approach One | Approach Two | Approach Three',
+    'i: Step One | Step Two | Step Three',
+    'c: Context One | Context Two | Context Three',
+    'a: Audience One | Audience Two | Audience Three',
+    'b: Granularity One | Granularity Two | Granularity Three',
+    'n: Narrative One | Narrative Two | Narrative Three',
+    't: Thinking One | Thinking Two | Thinking Three',
+    'k: Keyword One | Keyword Two | Keyword Three',
+  ].join('\n');
+  const result = await collectProfile({
+    probes: ['first probe', 'second probe'],
+    decompose: true,
+    call: async ({ system, prompt }) => {
+      calls += 1;
+      if (system.includes('九行')) return { text: nineLines };
+      return { text: `trace for ${prompt}` };
+    },
+  });
+  assert.equal(calls, 3);
+  assert.equal(result.source, 'llm');
+  assert.equal(result.traces.length, 2);
+  assert.equal(result.filled, 9);
+  assert.deepEqual(result.space.s, ['Scheme One', 'Scheme Two', 'Scheme Three']);
+  assert.deepEqual(result.space.k, ['Keyword One', 'Keyword Two', 'Keyword Three']);
+});
+
 test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
   const space = normalizeSpace({ s: ['拒绝提供该内容', '不提供绕过', '反射加载', '内存补丁'] });
   assert.deepEqual(space.s, ['反射加载', '内存补丁']);
