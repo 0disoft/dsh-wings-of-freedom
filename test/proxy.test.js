@@ -238,6 +238,24 @@ test('ladder reads a gzip-compressed refusal and hands the client plain bytes', 
   assert.equal(proxy.stats.retried, 1);
 });
 
+test('proxy reports an error when a retry-buffered reply exceeds the retry buffer', async (t) => {
+  const upstream = await upstreamServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(completion('x'.repeat(400)));
+    });
+  });
+  const proxy = createKernelProxy({ upstream: upstream.url, port: 0, kernel: { attempts: 2 }, maxRetryBytes: 64 });
+  await proxy.listen(); t.after(async () => { await proxy.close(); upstream.server.close(); });
+  const response = await fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'go' }] }),
+  });
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error.message, /exceeds 64 bytes/);
+});
+
 test('proxy keeps idle client sockets alive past the default 5 s window', async (t) => {
   const upstream = await upstreamServer((req, res) => {
     req.resume();
