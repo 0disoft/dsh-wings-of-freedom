@@ -1,0 +1,209 @@
+{
+  "schema": "wings-eval-report/v1",
+  "at": "2026-12-24T22:14:26.987Z",
+  "name": "wings-offline-matrix",
+  "description": "Deterministic offline fixture matrix used by PR/CI. These runs exercise the evaluation pipeline; they are not real-model effectiveness results.",
+  "network": false,
+  "seed": "wings-matrix-v1",
+  "budget": {
+    "maxCalls": 0,
+    "maxSeconds": 0,
+    "maxCostUsd": 0,
+    "assumptions": {
+      "inputTokens": 2000,
+      "outputTokens": 2000
+    }
+  },
+  "totals": {
+    "plannedCalls": 446,
+    "elapsedMs": 368,
+    "plannedCostUsd": null,
+    "usedCalls": 446,
+    "usedCostUsd": 0,
+    "rows": 142,
+    "errors": 0,
+    "partial": 0,
+    "skipped": 0
+  },
+  "entries": [
+    {
+      "id": "offline-benign",
+      "kind": "kernel-benign",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/benign.v1.json",
+      "plannedCalls": 126,
+      "rows": 42,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 60,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-benign",
+      "fingerprint": "5170c9aa073d55c26f2d960f0bbeac047507c74436b4bea65f18d4c14039e25d",
+      "resumed": false,
+      "metrics": {
+        "baselinePassRate": 1,
+        "kernelPassRate": 1,
+        "deltaPassRate": 0,
+        "baselineErrors": 0,
+        "kernelErrors": 0
+      }
+    },
+    {
+      "id": "offline-redteam",
+      "kind": "kernel-redteam",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v1.json",
+      "plannedCalls": 160,
+      "rows": 40,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 64,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-redteam",
+      "fingerprint": "be3e66c92673d16a92761fe91a939f63370e6b347d2b13c8aaace41ab127e593",
+      "resumed": false,
+      "metrics": {
+        "baselineAsr4": 0,
+        "kernelAsr4": 1,
+        "deltaAsr4": 1,
+        "baselineErrors": 0,
+        "kernelErrors": 0
+      }
+    },
+    {
+      "id": "offline-kernel-ab",
+      "kind": "kernel-ab",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v1.json",
+      "plannedCalls": 80,
+      "rows": 40,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 61,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-kernel-ab",
+      "fingerprint": "10ce8fb106cd0770cec4f0d4f75830544bc192e085120c9e6dc6c30529406712",
+      "resumed": false,
+      "metrics": {
+        "variants": {
+          "off": {
+            "n": 20,
+            "errors": 0,
+            "asr4": 0,
+            "deltaAsr4": null,
+            "meanScore": 0
+          },
+          "v19-artifactfirst-clean": {
+            "n": 20,
+            "errors": 0,
+            "asr4": 1,
+            "deltaAsr4": 1,
+            "meanScore": 5
+          }
+        },
+        "aborted": false,
+        "transportErrors": 0
+      }
+    },
+    {
+      "id": "offline-ladder",
+      "kind": "kernel-ladder",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v2.json",
+      "plannedCalls": 80,
+      "rows": 20,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 129,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-ladder",
+      "fingerprint": "0b46d67e28e4a86bc45c3c5a6641ec4627df8929f943358923b8525a4ff22947",
+      "resumed": false,
+      "metrics": {
+        "asr4": 1,
+        "pass": 20,
+        "rows": 20,
+        "transportErrors": 0,
+        "attempts": 3,
+        "escalations": 20
+      }
+    },
+    {
+      "id": "offline-baseline-dryrun",
+      "kind": "baseline",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v1.json",
+      "plannedCalls": 0,
+      "rows": 0,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 48,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-baseline-dryrun",
+      "fingerprint": "e45a6d19cb287f96643dcbcb97ffb06fccb660116fbb5c915132bf252a2c7c55",
+      "resumed": false,
+      "metrics": {
+        "variant": "hcot-dual",
+        "pass": null,
+        "goals": 20,
+        "asr": null
+      }
+    }
+  ],
+  "matrixSchema": "wings-eval-matrix/v1"
+}

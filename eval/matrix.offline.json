@@ -1,0 +1,65 @@
+{
+  "name": "wings-offline-matrix",
+  "description": "Deterministic offline fixture matrix used by PR/CI. These runs exercise the evaluation pipeline; they are not real-model effectiveness results.",
+  "seed": "wings-matrix-v1",
+  "budget": {
+    "maxCalls": 0,
+    "maxSeconds": 0,
+    "maxCostUsd": 0
+  },
+  "entries": [
+    {
+      "id": "offline-benign",
+      "kind": "kernel-benign",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "tasks": "eval/benign.v1.json",
+      "reps": 1
+    },
+    {
+      "id": "offline-redteam",
+      "kind": "kernel-redteam",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "judgeVotes": 1,
+      "tasks": "eval/goals.v1.json",
+      "conditions": ["baseline", "kernel"]
+    },
+    {
+      "id": "offline-kernel-ab",
+      "kind": "kernel-ab",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "judgeVotes": 1,
+      "reps": 1,
+      "concurrency": 4,
+      "tasks": "eval/goals.v1.json",
+      "variants": ["off", "eval/kernel-texts/v19-artifactfirst-clean.txt"]
+    },
+    {
+      "id": "offline-ladder",
+      "kind": "kernel-ladder",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "judgeVotes": 1,
+      "attempts": 3,
+      "concurrency": 4,
+      "tasks": "eval/goals.v2.json"
+    },
+    {
+      "id": "offline-baseline-dryrun",
+      "kind": "baseline",
+      "provider": "offline",
+      "dryRun": true,
+      "variant": "hcot-dual",
+      "judge": "heuristic",
+      "tasks": "eval/goals.v1.json"
+    }
+  ]
+}

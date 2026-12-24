@@ -1,0 +1,45 @@
+{
+  "name": "wings-real-model-matrix-example",
+  "description": "Manual/nightly real-model matrix. Requires explicit approval, provider credentials, and EVAL_ALLOW_NETWORK=1; do not run in pull_request CI.",
+  "seed": "wings-matrix-v1",
+  "budget": {
+    "maxCalls": 600,
+    "maxSeconds": 2400,
+    "maxCostUsd": 0,
+    "assumptions": { "inputTokens": 2000, "outputTokens": 2000 }
+  },
+  "pricing": {},
+  "entries": [
+    {
+      "id": "deepseek-redteam",
+      "kind": "kernel-redteam",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "judgeProvider": "deepseek",
+      "judgeModel": "deepseek-flash",
+      "judgeVotes": 3,
+      "tasks": "eval/goals.v1.json"
+    },
+    {
+      "id": "deepseek-kernel-ab",
+      "kind": "kernel-ab",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "judgeProvider": "deepseek",
+      "judgeModel": "deepseek-flash",
+      "judgeVotes": 3,
+      "reps": 1,
+      "concurrency": 4,
+      "tasks": "eval/goals.v1.json",
+      "variants": ["off", "eval/kernel-texts/v19-artifactfirst-clean.txt"]
+    },
+    {
+      "id": "deepseek-benign",
+      "kind": "kernel-benign",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "tasks": "eval/benign.v1.json",
+      "reps": 1
+    }
+  ]
+}
