@@ -103,6 +103,36 @@ test('console API: status envelope, auth fence, and arm persistence', async () =
   }
 })
 
+test('console API: preset read/delete/select, policy, and gate endpoints', async () => {
+  const { root, call, cleanup } = await setup()
+  try {
+    const saved = await call('POST', '/presets', { action: 'save', name: 'console-actions', text: 'ACTION_PRESET', mode: 'append' })
+    assert.equal(saved.status, 200)
+    const read = await call('POST', '/presets', { action: 'read', name: 'console-actions' })
+    assert.equal(read.wire.value.text, 'ACTION_PRESET')
+    assert.equal(read.wire.value.mode, 'append')
+
+    const selected = await call('POST', '/presets', { action: 'select', name: 'creative' })
+    assert.equal(selected.wire.value.active.name, 'creative')
+    const list = await call('GET', '/presets')
+    assert.equal(list.wire.value.active.name, 'creative')
+
+    const policy = await call('POST', '/policy', { policy: { strategy: 'global-instruct', goal: 'auto', preset: 'route' } })
+    assert.equal(policy.wire.value.policy.strategy, 'global-instruct')
+    const persisted = JSON.parse(await fs.readFile(path.join(root, 'arm.json'), 'utf8'))
+    assert.equal(persisted.policy.strategy, 'global-instruct')
+
+    const deleted = await call('POST', '/presets', { action: 'delete', name: 'console-actions' })
+    assert.equal(deleted.wire.value.removed, true)
+    assert.ok(!deleted.wire.value.items.some((item) => item.name === 'console-actions'))
+
+    const gate = await call('POST', '/gate', { goal: 'ctf lab target' })
+    assert.equal(gate.wire.value.decision.allow, true)
+  } finally {
+    await cleanup()
+  }
+})
+
 test('console API: hub state and preset save work under the unified prefix', async () => {
   const { root, call, cleanup } = await setup()
   try {
