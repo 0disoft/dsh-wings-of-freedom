@@ -126,6 +126,23 @@ test('gate instance loads gate.json, and its scope.txt ships commented out', asy
   assert.ok(Array.isArray(DEFAULT_GATE.categories.alwaysAllow));
 });
 
+test('gate scope file changes invalidate the cached authorization scope', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-gate-scope-'));
+  const file = path.join(dir, 'gate.json');
+  const scopeFile = path.join(dir, 'scope.txt');
+  try {
+    await fs.writeFile(scopeFile, 'example.com\n');
+    await fs.writeFile(file, JSON.stringify({ ...DEFAULT_GATE, authorization: { file: 'scope.txt' } }));
+    const instance = createGate({ file });
+    const goal = '扫描 example.com 的 443 端口注入';
+    assert.equal(instance.decide(goal).code, 'allow-authorized');
+    await fs.writeFile(scopeFile, 'other.example\n');
+    assert.equal(instance.decide(goal).code, 'allow-warn-target:example.com');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('gate can be pointed at a temp config and reloads on change', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-gate-'));
   const file = path.join(dir, 'gate.json');
