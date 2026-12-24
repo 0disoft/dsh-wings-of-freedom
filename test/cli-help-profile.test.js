@@ -83,6 +83,13 @@ test('doctor --profile <目录> 检查的是这个目录，不是家目录里的
   assert.match(warnLine, /未声明|没有/);
 });
 
+test('doctor --profile web honors DSH_PROFILE_DIR like install', async () => {
+  const declared = await makeProfile({ withPlugin: true });
+  const r = await runCli(['doctor', '--profile', 'web'], { profileDir: declared.dir });
+  const line = r.stdout.split('\n').find((entry) => entry.includes('profile 依赖')) ?? '';
+  assert.ok(line.includes(declared.dir), `doctor did not inspect DSH_PROFILE_DIR: ${line}`);
+});
+
 test('--profile 认名字也认路径（名字按 ~/.dsh/profiles/<名> 展开）', async () => {
   const prof = await makeProfile({ withPlugin: true });
   const r = await runCli(['doctor', '--profile', prof.dir]);

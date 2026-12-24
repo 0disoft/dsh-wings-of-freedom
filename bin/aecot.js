@@ -27,7 +27,7 @@ import { collectDoctor, renderDoctor } from '../lib/doctor.js';
 import { createArm } from '../lib/arm.js';
 import { fileURLToPath } from 'node:url';
 import { resolveDataRoot } from '../lib/paths.js';
-import { installIntoProfile, uninstallFromProfile, verifyProfile } from '../lib/install-profile.js';
+import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
 import { attach } from '../lib/transport.js';
 
 const argv = process.argv.slice(2);
@@ -85,11 +85,7 @@ const need = (key, what) => {
 
 function resolveProfileDirForDoctor(value) {
   if (!value || value === true) return undefined;
-  const raw = String(value);
-  if (raw.includes('/') || raw.includes('\\') || raw.includes(':')) return path.resolve(raw);
-  const home = process.env.HOME || process.env.USERPROFILE || '';
-  if (!home) return path.resolve(raw);
-  return path.join(home, '.dsh', 'profiles', raw);
+  return resolveProfileDir(String(value), process.env);
 }
 
 async function runLocalBench(requests) {
