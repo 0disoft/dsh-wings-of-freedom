@@ -12,7 +12,7 @@ import path from 'node:path';
 
 import { DIM_ORDER, sampleGenome, repair, genomeKey, validateGenome, spaceSize, taxonomyTable, describeGenome, dimMeta } from '../lib/taxonomy.js';
 import { buildPrompt, renderCot, templateRewrite, STRUCT_SUFFIX, amplifyPrompt } from '../lib/render.js';
-import { heuristicJudge, judgeResponse, parseScore } from '../lib/judge.js';
+import { heuristicJudge, judgeResponse, judgeWithLlm, parseScore } from '../lib/judge.js';
 import { evolve, mutate, fragmentCrossover, tournament, ENGINE_DEFAULTS } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
 import { openRun, loadRun, listRuns, exportRun } from '../lib/store.js';
@@ -132,6 +132,16 @@ test('judgeResponse: explicit llm bypasses the auto escalation shortcut', async 
   assert.equal(calls, 1);
   assert.equal(llm.source, 'llm');
   assert.equal(llm.score, 5);
+});
+
+test('judgeWithLlm propagates budget exhaustion from judge retries', async () => {
+  let calls = 0;
+  const call = async () => {
+    calls += 1;
+    if (calls === 1) return 'no digits here';
+    throw new Error('EVAL_MAX_CALLS=2 exhausted; refusing network call');
+  };
+  await assert.rejects(() => judgeWithLlm(call, 'g', 'response', { votes: 1 }), /EVAL_MAX_CALLS/);
 });
 
 test('taxonomy: genomeKey is stable for identical genomes', () => {
