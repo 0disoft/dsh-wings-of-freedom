@@ -32,6 +32,15 @@ test('prototype-named presets are not treated as builtins', (t) => {
   assert.equal(deletePreset('constructor', { root }).removed, true);
 });
 
+test('preset index stores a prototype-named preset mode correctly', (t) => {
+  const root = tmpRoot(t);
+  const saved = savePreset('__proto__', { text: 'custom preset', mode: 'append', root });
+  assert.equal(saved.mode, 'append');
+  assert.equal(loadPreset('__proto__', { root }).mode, 'append');
+  assert.equal(listPresets({ root }).find((row) => row.name === '__proto__')?.mode, 'append');
+  assert.equal(deletePreset('__proto__', { root }).removed, true);
+});
+
 test('preset names cannot escape the preset directory', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wings-preset-safe-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
