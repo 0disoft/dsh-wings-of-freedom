@@ -242,6 +242,35 @@ test('plugin: aecot_status clamps non-numeric limits instead of returning every 
   });
 });
 
+test('plugin: aecot_render accepts an explicit genome and aecot_export supports json/jsonl', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const tax = await runTool(registered, 'aecot_taxonomy', { seed: 'render-fixture' });
+    const rendered = await runTool(registered, 'aecot_render', {
+      goal: 'lab render fixture',
+      genome: JSON.stringify(tax.data.sampleGenome),
+      rewritten: 'CUSTOM M SEGMENT',
+    });
+    assert.equal(rendered.data.genomeRaw.s, tax.data.sampleGenome.s);
+    assert.match(rendered.data.prompt, /CUSTOM M SEGMENT/);
+
+    await runTool(registered, 'aecot_run', {
+      goal: 'lab export fixture',
+      backend: 'offline',
+      generations: 1,
+      population: 2,
+      runId: 'export-formats',
+      root,
+    });
+    const json = await runTool(registered, 'aecot_export', { root, runId: 'export-formats', format: 'json' });
+    assert.equal(json.data.format, 'json');
+    const parsed = JSON.parse(json.data.body);
+    assert.equal(typeof parsed.best.score, 'number');
+    assert.match(parsed.best.prompt, /lab export fixture/);
+    const jsonl = await runTool(registered, 'aecot_export', { root, runId: 'export-formats', format: 'jsonl' });
+    assert.match(jsonl.data.body, /lab export fixture|"score"/);
+  });
+});
+
 test('plugin: render, taxonomy, and judge work without any model', async () => {
   await withPlugin(async ({ registered }) => {
     const tax = await runTool(registered, 'aecot_taxonomy', {});
