@@ -99,6 +99,17 @@ test('SSE bytes, usage accounting and refusal signal', async () => {
   })
   assert.ok(row.refused)
   assert.equal(usage({ input_tokens: 1 }).cost, null)
+  assert.deepEqual(usage({
+    input_tokens: 10,
+    cache_read_input_tokens: 1000,
+    cache_creation_input_tokens: 200,
+    output_tokens: 5,
+  }, { input: 3, cached: 0.3, output: 15 }), {
+    input: 1210,
+    cached: 1000,
+    output: 5,
+    cost: 0.001005,
+  })
   h.dispose()
 })
 test('transform serializes the request body once for gate and marker checks', () => {
