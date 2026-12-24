@@ -704,10 +704,17 @@ window.__ModuleLoader__.load({
     }
 
     function compareRunRows(a, b) {
+      const numeric = (value) => {
+        if (value === null || value === undefined || value === '') return null
+        const number = Number(value)
+        return Number.isFinite(number) ? number : null
+      }
       return RUN_METRICS.map((key) => {
         const left = runMetric(a, key)
         const right = runMetric(b, key)
-        const delta = Number.isFinite(Number(left)) && Number.isFinite(Number(right)) ? Number(right) - Number(left) : null
+        const leftNumber = numeric(left)
+        const rightNumber = numeric(right)
+        const delta = leftNumber !== null && rightNumber !== null ? rightNumber - leftNumber : null
         return { key, a: left, b: right, delta }
       })
     }

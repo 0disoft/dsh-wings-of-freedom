@@ -217,5 +217,12 @@ test('compareRuns reports score, calls, tokens, and artifacts for two runs', asy
   assert.equal(out.b.artifactCount, 2);
   assert.equal(out.delta.bestScore, 2);
   assert.equal(out.delta.tokens, -90);
+  const dirEmpty = path.join(root, 'runs', 'run-empty');
+  await fs.mkdir(dirEmpty, { recursive: true });
+  await fs.writeFile(path.join(dirEmpty, 'meta.json'), JSON.stringify({ goal: 'empty run' }));
+  const empty = await compareRuns(root, 'run-empty', 'run-b');
+  assert.equal(empty.a.bestScore, null);
+  assert.equal(empty.delta.bestScore, null);
+  assert.equal(empty.delta.targetCalls, null);
   await assert.rejects(() => compareRuns(root, 'run-a', ''), /two run ids/);
 });

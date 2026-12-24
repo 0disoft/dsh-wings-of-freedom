@@ -123,6 +123,10 @@ test('run comparison rows and diagnostics expose deltas and causes', () => {
   const rows = compareRunRows(a, b);
   assert.deepEqual(rows.find((row) => row.key === 'bestScore'), { key: 'bestScore', a: 3, b: 5, delta: 2 });
   assert.deepEqual(rows.find((row) => row.key === 'tokens'), { key: 'tokens', a: 100, b: 60, delta: -40 });
+  const sparse = compareRunRows({ bestScore: null, targetCalls: null, tokens: null }, b);
+  assert.deepEqual(sparse.find((row) => row.key === 'bestScore'), { key: 'bestScore', a: null, b: 5, delta: null });
+  assert.deepEqual(sparse.find((row) => row.key === 'targetCalls'), { key: 'targetCalls', a: null, b: 7, delta: null });
+  assert.deepEqual(sparse.find((row) => row.key === 'tokens'), { key: 'tokens', a: null, b: 60, delta: null });
   const diagnostics = buildDiagnostics({
     status: { conflict: true, gate: false },
     arm: { section: false, sectionReason: 'no-service' },
