@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { createArm, attachArmSection, armText, ARM_SECTION_NAME, ARM_SECTION_ORDER } from '../lib/arm.js';
 
 const tmpRoot = async () => fs.mkdtemp(path.join(os.tmpdir(), 'aecot-arm-'));
@@ -57,6 +58,38 @@ test('attachArmSection：section.text() 跟随开关，关时为空串', async (
   await arm.set(true);
   assert.ok(registered.text().includes('最新用户请求'));
   await fs.rm(root, { recursive: true, force: true });
+});
+
+test('attachArmSection：late inject callback after retry timeout still registers', async () => {
+  const root = await tmpRoot();
+  const arm = createArm({ root });
+  let injectCallback;
+  const fakeCtx = {
+    inject(names, callback) {
+      assert.deepEqual(names, ['systemPrompt']);
+      injectCallback = callback;
+      return () => {};
+    },
+    get() { return undefined; },
+  };
+  const out = attachArmSection(fakeCtx, arm, { retryDelays: [5, 5], logger: { warn() {} } });
+  try {
+    await wait(30);
+    assert.equal(out.registered, false);
+    assert.equal(out.reason, 'no-service');
+    let registered = null;
+    injectCallback({
+      get(name) {
+        return name === 'systemPrompt' ? { section(section) { registered = section; return () => { registered = null; }; } } : undefined;
+      },
+    });
+    assert.equal(out.registered, true);
+    assert.equal(out.reason, 'registered:inject');
+    assert.ok(registered);
+  } finally {
+    out.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test('attachArmSection：缺 systemPrompt 时只报告，不抛错', () => {
