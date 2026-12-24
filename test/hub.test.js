@@ -166,6 +166,19 @@ test('hub.start 校验目标长度与并发互斥', async () => {
   await waitFor(async () => (await hub.progress()).status !== 'running');
 });
 
+test('hub.start propagates the caller abort signal into the run', async () => {
+  const root = await tmpRoot('abort-signal');
+  const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
+  const controller = new AbortController();
+  controller.abort();
+  await hub.start({ goal: 'aborted before start fixture', backend: 'offline', runId: 'aborted-run', root }, { signal: controller.signal });
+  const done = await waitFor(async () => {
+    const progress = await hub.progress();
+    return progress && progress.status !== 'running' ? progress : null;
+  });
+  assert.equal(done.status, 'stopped');
+});
+
 test('hub.start rechecks the running slot after loading a profile', async () => {
   const root = await tmpRoot('race-profile');
   await fs.mkdir(path.join(root, 'profiles'), { recursive: true });
