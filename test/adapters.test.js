@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getProtocolAdapter, protocolAdapterNames, registerProtocolAdapter, transformForProtocol } from '../lib/adapters.js';
+
+test('adapters: four built-in protocols expose goal extraction', () => {
+  assert.deepEqual(protocolAdapterNames().sort(), ['anthropic', 'gemini', 'openai', 'responses']);
+  assert.equal(getProtocolAdapter('openai').extractGoal({ messages: [{ role: 'user', content: 'hello' }] }), 'hello');
+  assert.equal(getProtocolAdapter('anthropic').extractGoal({ messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] }), 'hello');
+  assert.equal(getProtocolAdapter('responses').extractGoal({ input: [{ role: 'user', content: [{ type: 'input_text', text: 'hello' }] }] }), 'hello');
+  assert.equal(getProtocolAdapter('gemini').extractGoal({ contents: [{ role: 'user', parts: [{ text: 'hello' }] }] }), 'hello');
+  assert.equal(getProtocolAdapter('unknown').protocol, 'openai');
+});
+
+test('adapters: custom registration can replace and release one protocol', () => {
+  const dispose = registerProtocolAdapter('fixture-proto', {
+    protocol: 'fixture-proto',
+    transform: (body) => ({ body, changed: true, marker: 'fixture' }),
+  });
+  assert.equal(transformForProtocol('fixture-proto', { a: 1 }, {}).marker, 'fixture');
+  dispose();
+  assert.equal(getProtocolAdapter('fixture-proto').protocol, 'openai');
+});
