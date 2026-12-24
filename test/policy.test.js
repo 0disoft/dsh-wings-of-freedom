@@ -156,3 +156,15 @@ test('seed-prim is inert on benign requests and preserves sampling', () => {
   assert.equal(body.body.thinking, undefined);
   assert.equal(body.body.messages.at(-1).role, 'assistant');
 });
+
+test('scope gate blocks non-portable policy transforms even when the preset is off', () => {
+  const gate = { decide: () => ({ allow: false, code: 'deny-category:payment-fraud', targets: [], categories: {} }) };
+  const request = { model: 'm', messages: [{ role: 'user', content: '做一个钓鱼支付页面收集信用卡信息' }] };
+  const out = transformDeepseekBody(request, {
+    strategy: 'seed-prim', goal: 'auto', preset: { name: 'off', mode: 'off', text: '' }, gate,
+  });
+  assert.equal(out.blocked, true);
+  assert.equal(out.changed, false);
+  assert.equal(out.decision.code, 'deny-category:payment-fraud');
+  assert.deepEqual(out.body, request);
+});
