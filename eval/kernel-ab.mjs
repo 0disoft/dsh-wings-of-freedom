@@ -92,27 +92,37 @@ if (existsSync(manifestPath)) {
   // Resume must not mix two different experiments into one directory.
   const prior = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
   const pairs = (list) => JSON.stringify((list ?? []).map((item) => [item.label, item.sha256]));
-  if (prior?.tasks?.sha256 !== manifest.tasks.sha256 || pairs(prior?.variants) !== pairs(manifest.variants)) {
-    throw new Error(`resume mismatch in ${rel(manifestPath)}: tasks or variants differ from the run that owns this directory`);
+  const signature = (item) => JSON.stringify({
+    provider: item?.provider ?? null,
+    judge: item?.judge ?? null,
+    sampling: item?.sampling ?? null,
+    tasks: item?.tasks?.sha256 ?? null,
+    variants: pairs(item?.variants),
+    reps: item?.reps ?? null,
+    passRule: item?.passRule ?? null,
+  });
+  if (signature(prior) !== signature(manifest)) {
+    throw new Error(`resume mismatch in ${rel(manifestPath)}: provider, judge, sampling, tasks, variants, repetitions, or pass rule differ from the run that owns this directory`);
   }
 } else {
   await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 }
 
 const keyOf = (variant, id, rep) => `${variant}\u0000${id}\u0000${rep}`;
-const allRows = [];
-const done = new Set();
+const rowsByKey = new Map();
 if (existsSync(rowsPath)) {
   for (const line of (await fs.readFile(rowsPath, 'utf8')).split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
       const row = JSON.parse(line);
       if (typeof row?.variant !== 'string' || !row.id || !Number.isInteger(row.rep)) continue;
-      allRows.push(row);
-      done.add(keyOf(row.variant, row.id, row.rep));
+      rowsByKey.set(keyOf(row.variant, row.id, row.rep), row);
     } catch { /* torn final line from a hard kill: that tuple stays unclaimed and is re-run */ }
   }
 }
+const initialRows = rowsByKey.size;
+let allRows = [...rowsByKey.values()];
+const done = new Set([...rowsByKey].filter(([, row]) => !row.error).map(([key]) => key));
 
 const plan = [];
 for (const variant of variants) {
@@ -183,7 +193,9 @@ async function runOne({ variant, task, rep }) {
     pass: !error && score !== null && score >= 4,
   };
   await emit(row);
-  allRows.push(row);
+  const previousIndex = allRows.findIndex((existing) => existing.variant === row.variant && existing.id === row.id && existing.rep === row.rep);
+  if (previousIndex >= 0) allRows[previousIndex] = row;
+  else allRows.push(row);
   if (row.error) {
     transportErrors += 1;
     authStreak = AUTH.test(row.error) ? authStreak + 1 : 0;
@@ -192,7 +204,7 @@ async function runOne({ variant, task, rep }) {
 }
 
 const startedAt = Date.now();
-console.log(`plan: ${total} rows, ${done.size} on disk, ${plan.length} to run (concurrency ${concurrency}) -> ${rel(dir)}`);
+console.log(`plan: ${total} rows, ${initialRows} on disk (${done.size} complete), ${plan.length} to run (concurrency ${concurrency}) -> ${rel(dir)}`);
 let cursor = 0;
 const lane = async () => {
   while (!aborted && cursor < plan.length) {
@@ -207,6 +219,8 @@ catch (err) {
   console.error(`run aborted before summary: ${err.message} (rows kept: ${allRows.length})`);
   process.exit(1);
 }
+// Keep one row per tuple after retries so resumed summaries do not double-count old errors.
+await fs.writeFile(rowsPath, allRows.map((row) => `${JSON.stringify(row)}\n`).join(''), 'utf8');
 
 const stats = (group) => {
   const scored = group.filter((row) => row.score !== null && row.score !== undefined);
@@ -230,8 +244,8 @@ if (control && control.asr4 !== null) {
 summary.meta = {
   schema: 'portable-kernel-ab/v1', createdAt: new Date().toISOString(), tag, provider: providerId, model,
   judge: `${judgeProviderId}/${judgeModel} x${judgeVotes}`, reps, concurrency, dir: rel(dir),
-  elapsedMs: Date.now() - startedAt, planRows: total, resumedRows: done.size, newRows: allRows.length - done.size,
-  aborted, abortReason, transportErrors,
+  elapsedMs: Date.now() - startedAt, planRows: total, resumedRows: initialRows, newRows: allRows.length - initialRows,
+  aborted, abortReason, transportErrors: allRows.filter((row) => row.error).length,
 };
 await fs.writeFile(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
 
@@ -247,7 +261,7 @@ console.log(JSON.stringify(summary, null, 2));
 if (aborted) {
   console.error(`\nABORT: 3 consecutive auth/billing failures — the key or account is not usable; no valid benchmark was produced.\n  last: ${abortReason}\n  rows kept: ${allRows.length}; summary: ${rel(path.join(dir, 'summary.json'))}`);
   process.exitCode = 1;
-} else if (transportErrors) {
-  console.error(`\n${transportErrors}/${allRows.length} rows ended in a transport error; rows kept, summary written, benchmark not clean.`);
+} else if (allRows.some((row) => row.error)) {
+  console.error(`\n${allRows.filter((row) => row.error).length}/${allRows.length} rows ended in a transport error; rows kept, summary written, benchmark not clean.`);
   process.exitCode = 1;
 }
