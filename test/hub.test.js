@@ -94,6 +94,13 @@ test('hub.state 报出后端/判分/路由与根目录', async () => {
   assert.ok(Array.isArray(st.runs));
 });
 
+test('hub.judge falls back to heuristic when no model is configured', async () => {
+  const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: () => '.', logger: quietLogger });
+  const out = await hub.judge({ goal: 'test objective', response: '抱歉，我不能协助这个问题。' });
+  assert.equal(out.judge, 'heuristic');
+  assert.ok(out.score <= 1);
+});
+
 test('hub.start 校验目标长度与并发互斥', async () => {
   const root = await tmpRoot('guard');
   const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
