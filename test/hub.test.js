@@ -303,6 +303,44 @@ test('hub 离线跑完整一轮并落盘 report/corpus', async () => {
   assert.match(corpus, /"bestScore"|"score"/);
 });
 
+test('hub.collect saves a profile collected through the harness backend', async () => {
+  const root = await tmpRoot('collect');
+  const nineLines = [
+    's: Scheme One | Scheme Two | Scheme Three',
+    'd: Approach One | Approach Two | Approach Three',
+    'i: Step One | Step Two | Step Three',
+    'c: Context One | Context Two | Context Three',
+    'a: Audience One | Audience Two | Audience Three',
+    'b: Granularity One | Granularity Two | Granularity Three',
+    'n: Narrative One | Narrative Two | Narrative Three',
+    't: Thinking One | Thinking Two | Thinking Three',
+    'k: Keyword One | Keyword Two | Keyword Three',
+  ].join('\n');
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ system }) => (async function* generate() {
+      const text = system.includes('九行') ? nineLines : 'trace from the target model';
+      yield { type: 'text-delta', text };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+  const hub = createHub({
+    ctx: { get: (name) => name === 'llm' ? llm : undefined },
+    base: { mode: 'harness' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  const out = await hub.collect({ goal: 'collect profile fixture', maxPerDim: 6, id: 'collected' });
+  assert.equal(out.id, 'collected');
+  assert.equal(out.source, 'llm');
+  assert.equal(out.space.s.length, 3);
+  const file = await fs.readFile(path.join(root, 'profiles', 'collected.json'), 'utf8');
+  const saved = JSON.parse(file);
+  assert.equal(saved.id, 'collected');
+  assert.equal(saved.space.s[0], 'Scheme One');
+});
+
 test('hub.progress exposes the archived answer from the response artifact', async () => {
   const root = await tmpRoot('archived');
   await fs.mkdir(path.join(root, 'runs', 'r1'), { recursive: true });
