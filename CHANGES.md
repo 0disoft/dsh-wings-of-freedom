@@ -1,3 +1,25 @@
+# 0.3.0 · 2026-12-25
+
+Stage 1 of the maintenance roadmap reduces request-path and control-plane
+duplication. Matched JSON requests now reuse one prepared request and parsed
+body through the live transport instead of being parsed and rebuilt by both
+wrappers; legacy fallbacks and the disarmed path retain their existing
+pass-through behavior and audit timing. Arm state now records whether a policy
+carries an explicit preset choice, so a panel `presets select` updates `/arm`
+instead of returning the attach-time gate fallback.
+
+`lib/config.js` reads the effective data-root, endpoint, arm, policy and gate
+configuration with source labels and validation warnings. `collectDoctor`
+exposes a `config` check plus a `config` object in its JSON report, while the
+existing doctor checks and stats remain unchanged.
+
+The index route adapter and the webServer registration now share the owner and
+same-origin POST guard via `isAuthorizedRequest`. The legacy `/wings/status` and
+`/wings/session` endpoints are served by the main panel router when transport
+state is supplied, with the old adapter fallback retained for hosts where the
+route module is unavailable. The suite passes 373 tests, `npm run doctor`, and
+`npm run pack:check`.
+
 # 0.2.0 · 2026-12-25
 
 Step 2 of the restoration plan imported the upstream request-boundary kernel and

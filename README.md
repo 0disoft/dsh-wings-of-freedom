@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.2.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.3.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.2.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.3.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -177,6 +177,13 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   upstream test files alongside the fork's regression tests. CI runs on Node 20,
   22, 24 and 26 and checks the package contents and size. No upstream effectiveness
   numbers transfer.
+- Version 0.3.0 builds on the restoration by reusing one prepared parse/rebuild
+  path for matched requests, tracking explicit arm preset choices so panel
+  selection updates `/arm`, reporting effective configuration provenance and
+  validation warnings through `dsh-wings doctor`, and sharing one owner and
+  same-origin guard across the panel route adapters. The legacy
+  `/wings/status` and `/wings/session` endpoints now route through the main
+  panel handler when transport state is available.
 
 ## License and corresponding source
 
@@ -187,6 +194,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.2.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.3.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.
