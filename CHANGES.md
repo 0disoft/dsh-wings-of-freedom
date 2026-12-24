@@ -1,3 +1,23 @@
+# 0.4.0 · 2026-12-25
+
+Stage 2 of the roadmap adds optional bounded concurrency without changing the
+default sequential execution. `lib/scheduler.js` provides an ordered worker pool
+used by engine population evaluation, profile probe collection, and hub route
+screening. Engine evaluation only fans out when the remaining target-call budget
+covers every uncached population item, so budget tests and low-budget runs keep
+their stop behavior. The `/ab` tool and CLI accept a `concurrency` option.
+
+The chat/completions and Anthropic body transforms moved from `lib/live.js` into
+`lib/transforms.js`; `lib/live.js` re-exports them for compatibility. The four
+built-in protocols now dispatch through `lib/adapters.js`, with a small internal
+registry and goal-extraction helpers for Responses and Gemini.
+
+Harness provider and model listings are shared through `harnessProviders` and
+`harnessModels` in `lib/backends.js`, cached briefly per llm service. Route
+resolution, panel state, and screening reuse the catalog while preserving each
+caller's error handling. The suite passes 381 tests, `npm run doctor`, and
+`npm run pack:check`.
+
 # 0.3.0 · 2026-12-25
 
 Stage 1 of the maintenance roadmap reduces request-path and control-plane

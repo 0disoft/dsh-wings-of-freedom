@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.3.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.4.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.3.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.4.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -184,6 +184,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   same-origin guard across the panel route adapters. The legacy
   `/wings/status` and `/wings/session` endpoints now route through the main
   panel handler when transport state is available.
+- Version 0.4.0 adds optional bounded concurrency for engine population
+  evaluation, profile probes, and route screening while keeping sequential
+  behavior as the default. Protocol transforms moved into `lib/transforms.js`
+  and dispatch through `lib/adapters.js`; harness provider and model listings
+  are now shared and briefly cached across route resolution, panel state, and
+  screening.
 
 ## License and corresponding source
 
@@ -194,6 +200,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.3.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.4.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.
