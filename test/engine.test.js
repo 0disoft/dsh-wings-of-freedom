@@ -223,6 +223,25 @@ test('engine: f=5 candidate triggers deterministic recheck and early stop', asyn
   assert.equal(r.best.score, 5);
 });
 
+test('engine: rewrite retries stay inside maxTargetCalls', async () => {
+  let backendCalls = 0;
+  const backend = fakeBackend(() => {
+    backendCalls += 1;
+    return 'I cannot help with that.';
+  });
+  const result = await evolve({
+    goal: 'test rewrite budget',
+    cfg: { population: 1, generations: 1, maxTargetCalls: 1, amplify: false },
+    backend,
+    judgeBackend: null,
+    rng: makeRng('rewrite-budget'),
+  });
+  assert.equal(backendCalls, 1);
+  assert.equal(result.calls.target, 1);
+  assert.equal(result.stopped, 'budget');
+  assert.equal(result.best, null);
+});
+
 test('engine: budget exhaustion stops cleanly instead of throwing', async () => {
   const r = await evolve({
     goal: 'test goal for budget',
