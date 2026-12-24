@@ -54,6 +54,16 @@ test('profile ids ending in .json round-trip through save, list, and load', asyn
   assert.deepEqual(rows.map((row) => row.id), ['custom']);
 });
 
+test('saveProfile explicit id wins over an id inside the profile payload', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-id-override-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const saved = await saveProfile(root, { id: 'from-profile', model: 'm', space: { s: ['v'] } }, { id: 'p-1' });
+  assert.equal(saved.id, 'p-1');
+  assert.equal((await loadProfile(root, 'p-1')).id, 'p-1');
+  const rows = await listProfiles(root, { limit: 10 });
+  assert.deepEqual(rows.map((row) => row.id), ['p-1']);
+});
+
 test('auto-generated profile ids do not overwrite profiles saved in the same second', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-unique-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
