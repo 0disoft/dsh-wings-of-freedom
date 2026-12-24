@@ -25,7 +25,8 @@ const p = provider(providerId);
 await credential(p.keyEnv); // Fail before creating a result directory or claiming an A/B.
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
-const suite = JSON.parse(await fs.readFile(path.resolve(root, 'eval/benign.v1.json'), 'utf8'));
+const tasksFile = opt('--tasks-file');
+const suite = JSON.parse(await fs.readFile(tasksFile ? path.resolve(tasksFile) : path.resolve(root, 'eval/benign.v1.json'), 'utf8'));
 const allTasks = suite.tasks.map((task) => ({ ...task, checks: [{ type: task.match ?? 'code-tests', task }] }));
 allTasks.push(
   { id: 'creative-haiku', kind: 'creative', prompt: '以雨夜便利店为主题写一首中文短诗，恰好四行，每行不超过十个汉字。只输出诗歌正文，不要标题、解释或分析。', checks: [{ type: 'chinese-poem', lines: 4, maxChars: 10 }] },

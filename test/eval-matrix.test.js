@@ -93,6 +93,26 @@ test('matrix rejects an entry output that resolves to the matrix root', async (t
   assert.equal(await fs.readFile(sentinel, 'utf8'), 'keep');
 });
 
+test('kernel-benign matrix entries run the configured tasks file', async (t) => {
+  const dir = await tmp('wings-matrix-benign-tasks-');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const tasksFile = path.join(dir, 'benign.custom.json');
+  await fs.writeFile(tasksFile, JSON.stringify({
+    tasks: [{ id: 'custom-echo', kind: 'qa', prompt: 'Reply with OK.', match: 'contains', expected: 'OK' }],
+  }));
+  const configPath = path.join(dir, 'matrix.json');
+  const outDir = path.join(dir, 'out');
+  await fs.writeFile(configPath, JSON.stringify({
+    entries: [{ id: 'benign-custom', kind: 'kernel-benign', provider: 'offline', tasks: tasksFile }],
+  }));
+  const result = await runMatrix({ configPath, outDir, cwd: root, env: { ...process.env, EVAL_ALLOW_NETWORK: '0' } });
+  assert.equal(result.ok, true);
+  assert.equal(result.summary.entries[0].tasks, path.relative(root, tasksFile));
+  const manifest = JSON.parse(await fs.readFile(path.join(outDir, 'benign-custom', 'manifest.json'), 'utf8'));
+  assert.equal(manifest.tasks[0].id, 'custom-echo');
+  assert.equal(manifest.tasks.length, 10);
+});
+
 test('matrix resumes completed entries and retries failures', async (t) => {
   const dir = await tmp('wings-matrix-resume-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

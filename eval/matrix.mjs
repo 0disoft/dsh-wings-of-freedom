@@ -75,6 +75,7 @@ function buildArgs(entry, outDir, input, { configDir, cwd }) {
     pushArg(args, '--conditions', entry.conditions.join(','));
     if (entry.textFile) pushArg(args, '--text-file', resolveInput(entry.textFile, { configDir, cwd }));
   } else if (entry.kind === 'kernel-benign') {
+    pushArg(args, '--tasks-file', input);
     pushArg(args, '--reps', entry.reps);
     pushArg(args, '--temperature', entry.temperature);
     pushArg(args, '--max-tokens', entry.maxTokens);
