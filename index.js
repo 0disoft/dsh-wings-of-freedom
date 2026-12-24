@@ -3,6 +3,9 @@ import { createArm } from './lib/arm.js'
 import { resolveDataRoot } from './lib/paths.js'
 import { attachRoutes, ROUTE_PREFIX } from './lib/routes.js'
 import { registerAecotTools } from './lib/aecot-tools.js'
+import { registerAbCommand } from './lib/command.js'
+
+export { parseAbArgs, runAb } from './lib/command.js'
 
 export const name = 'wings-of-freedom'
 export const path = ROUTE_PREFIX
@@ -102,6 +105,11 @@ export function apply(ctx, config = {}) {
     })
   } catch (error) {
     ctx.logger?.warn?.(`[wings] console routes unavailable: ${error?.message ?? error}`)
+  }
+  try {
+    registerAbCommand(ctx, routes?.hub)
+  } catch (error) {
+    ctx.logger?.warn?.(`[wings] /ab command unavailable: ${error?.message ?? error}`)
   }
   ctx.effect(() => handle.dispose)
   const registerTools = (host) => {
