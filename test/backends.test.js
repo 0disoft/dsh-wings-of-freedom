@@ -49,6 +49,38 @@ test('backend labels redact credentials and query strings from endpoint URLs', a
   assert.equal(ollama.describe(), 'ollama http://127.0.0.1:11434 q');
 });
 
+test('harness backend aborts a stalled stream after the configured timeout', async () => {
+  let seenSignal = null;
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ signal }) => {
+      seenSignal = signal;
+      return (async function* generate() {
+        if (!signal) {
+          yield { type: 'finish', reason: { kind: 'stop' } };
+          return;
+        }
+        await new Promise((resolve) => {
+          if (signal.aborted) resolve();
+          else signal.addEventListener('abort', resolve, { once: true });
+        });
+        throw signal.reason ?? new Error('aborted');
+      })();
+    },
+  };
+  const backend = await createBackend({
+    ctx: { get: (name) => name === 'llm' ? llm : undefined },
+    cfg: { mode: 'harness', timeoutMs: 25 },
+  });
+  await assert.rejects(
+    () => backend.call({ prompt: 'hello' }),
+    (error) => error?.name === 'TimeoutError' || /timeout|aborted/i.test(String(error?.message ?? error)),
+  );
+  assert.ok(seenSignal, 'harness stream must receive a signal');
+  assert.equal(seenSignal.aborted, true);
+});
+
 test('harness backend still returns text and successful finish', async () => {
   const backend = await createBackend({
     ctx: harnessCtx([
