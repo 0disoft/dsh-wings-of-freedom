@@ -65,6 +65,30 @@ test('endpoint config narrows hosts, supports wildcards, and can be disabled', (
   assert.equal(matchEndpoint('https://api.x.com/chat/completions', { skipHosts: ['api.x.com'] }), null);
 });
 
+test('live transport passes invalid JSON Request input through without reusing a consumed body', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-json-'));
+  const seen = [];
+  const host = {
+    fetch: async (request) => {
+      seen.push(await request.text());
+      return new Response('{}');
+    },
+  };
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, { root, target: host, auditLogs: false });
+  try {
+    const response = await host.fetch(new Request('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      body: 'not json',
+      headers: { 'content-type': 'application/json' },
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(seen, ['not json']);
+  } finally {
+    await hook.dispose?.();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('live transport leaves disarmed requests byte-identical and restores fetch', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-'));
   const original = globalThis.fetch;
