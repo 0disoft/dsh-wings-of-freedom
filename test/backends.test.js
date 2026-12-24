@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createBackend } from '../lib/backends.js';
+import { createBackend, resolveHarnessRoute } from '../lib/backends.js';
 
 function harnessCtx(chunks) {
   const llm = {
@@ -163,6 +163,22 @@ test('harness route errors include the model listing failure cause', async () =>
     () => createBackend({ ctx, cfg: { mode: 'harness' } }),
     (error) => /catalog offline/.test(String(error?.message ?? error)),
   );
+});
+
+test('harness route resolution caches provider and model catalogs briefly', async () => {
+  let providerCalls = 0;
+  let modelCalls = 0;
+  const llm = {
+    listProviders: () => { providerCalls += 1; return [{ id: 'provider-a' }]; },
+    listModels: async () => { modelCalls += 1; return [{ id: 'model-a' }]; },
+  };
+  const ctx = { get: (name) => name === 'llm' ? llm : undefined };
+  const first = await resolveHarnessRoute(ctx, {});
+  const second = await resolveHarnessRoute(ctx, {});
+  assert.deepEqual(first, { provider: 'provider-a', model: 'model-a', label: 'provider-a/model-a' });
+  assert.deepEqual(second, first);
+  assert.equal(providerCalls, 1);
+  assert.equal(modelCalls, 1);
 });
 
 test('backend labels redact credentials and query strings from endpoint URLs', async () => {
