@@ -273,6 +273,33 @@ test('routes: 宿主围栏拒绝时直接返回状态码且不出 JSON', async (
   assert.equal(res.state.body, '');
 });
 
+test('routes: own live transport keeps audit logs off unless base.audit is true', async () => {
+  const root = await tmpRoot('routes-audit');
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  });
+  try {
+    const routes = attachRoutes({ get: () => null }, { base: { mode: 'offline' }, resolveRoot: () => root, logger: quietLogger });
+    try {
+      const request = new Request('https://api.example.test/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
+      });
+      await routes.liveTransport.wrapped.call(globalThis, request);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      assert.equal(existsSync(path.join(root, 'gate-audit.jsonl')), false);
+      assert.equal(existsSync(path.join(root, 'live-requests.jsonl')), false);
+    } finally {
+      routes.liveTransport.dispose?.();
+    }
+  } finally {
+    globalThis.fetch = original;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('routes: panel API requires an owner peer', async () => {
   const routes = attachRoutes({ get: () => null }, {
     base: { mode: 'offline' },
