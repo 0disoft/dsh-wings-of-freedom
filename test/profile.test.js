@@ -16,7 +16,8 @@ import {
   lineDecomposePrompt,
   collectProfile,
 } from '../lib/profile.js';
-import { DIM_ORDER, dimValues } from '../lib/taxonomy.js';
+import { DIM_ORDER, dimValues, sampleGenome, validateGenome } from '../lib/taxonomy.js';
+import { makeRng } from '../lib/rng.js';
 
 test('normalizeSpace 剔除拒绝类取值与维度名', () => {
   const raw = {
@@ -154,6 +155,10 @@ test('collectProfile heuristic fallback keeps single-value dimensions', async ()
   assert.equal(result.source, 'heuristic');
   assert.ok(Object.keys(result.space).length > 0, 'heuristic space must be usable');
   assert.ok(Array.isArray(result.space.s) && result.space.s.length >= 1);
+  assert.equal(result.space.i, undefined, 'multi-value dims below arity must fall back to builtin values');
+  assert.equal(result.space.k, undefined, 'multi-value dims below arity must fall back to builtin values');
+  const genome = sampleGenome(makeRng('heuristic-profile'), result.space);
+  assert.deepEqual(validateGenome(genome, result.space), []);
 });
 
 test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
