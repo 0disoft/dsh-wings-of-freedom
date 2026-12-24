@@ -30,6 +30,18 @@ visibility, fetch-conflict detection and session extra hints. The arm switch,
 preset editor and AE-CoT console all use the shared arm and live transport.
 Prompt and audit logs remain opt-in.
 
+Step 5 restored the standalone CLI and HTTP proxy. The package exposes
+`dsh-wings` and `wings-kernel`; `dsh-wings` keeps the full upstream CLI surface
+plus the existing `doctor`, `bench` and `gate` aliases, while `wings-kernel`
+provides `proxy` and `transform`. The proxy keeps SSE, gzip/deflate/br decoding,
+attempt budgets, keep-alive handling and refusal retries. Profile install and
+doctor now target `@0disoft/dsh-wings-of-freedom`, share `resolveProfileDir`, and
+honor `DSH_PROFILE_DIR` consistently. A follow-up bug pass fixed small-space
+sampling hangs, retry-buffer data loss, concurrent AE-CoT starts, live request
+fallback, Responses/Gemini gate checks, thinking-passback retries, CLI profile
+resolution, archive answers and Research form state, with regression tests for
+the fixed paths.
+
 # 0.1.0 · 2026-12-24
 
 0disoft created an independent distribution from selected files of

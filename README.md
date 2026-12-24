@@ -21,9 +21,22 @@ Use Node 20 or later. No third-party runtime dependencies or API credentials are
 ```sh
 npm test
 npm run doctor
+node bin/wings.js --help
 node bin/wings.js bench
 echo 'Review this documentation' | node bin/wings.js gate
+node bin/kernel.js --help
 ```
+
+The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
+`gate`, `arm`, `taxonomy`, `render`, `judge`, `run`, `status` and `export`.
+`dsh-wings install --profile <name|dir>` links this package into a profile
+without network access, and `dsh-wings install --profile <name|dir> --check`
+verifies the declaration, bundle entry and link. `dsh-wings doctor` with no
+flags runs the local self-test; with `--profile`, `--json`, `--root`, `--gate`
+or `--file` it runs the full profile diagnostics. `wings-kernel proxy --upstream
+https://provider.example [--port 8788] [--attempts 1]` runs the HTTP proxy with
+SSE, compression, retry ladder and attempt-budget handling, and `wings-kernel
+transform` renders a request transform offline.
 
 The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
 local overhead only. To evaluate the plugin in a separate Harness web profile
@@ -74,11 +87,11 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
   taxonomy, run history and report export. The API lives under
   `/plugins/wings-of-freedom/api`; it requires an owner session and same-origin
   POST requests carry the x-wings-action header.
-- Current restoration progress: steps 2 through 4 brought the upstream
+- Current restoration progress: steps 2 through 5 brought the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
-  arm, preset and gate configuration, and the management console. Standalone
-  CLI/proxy, the evaluation suite, AE-CoT tools and final docs cleanup remain
-  pending later plan steps. No upstream effectiveness numbers transfer.
+  arm, preset and gate configuration, the management console, and the standalone
+  CLI and HTTP proxy. The evaluation suite, AE-CoT tools and final docs cleanup
+  remain pending later plan steps. No upstream effectiveness numbers transfer.
 
 ## License and corresponding source
 
