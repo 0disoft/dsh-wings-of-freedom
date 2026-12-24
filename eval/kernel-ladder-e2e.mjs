@@ -49,22 +49,27 @@ if (config.id === 'offline') {
 
 await fs.mkdir(outDir, { recursive: true });
 const rowsPath = path.join(outDir, 'rows.jsonl');
-const done = new Set();
-try {
-  for (const line of (await fs.readFile(rowsPath, 'utf8')).split('\n')) {
+async function readRows(file) {
+  let raw = '';
+  try { raw = await fs.readFile(file, 'utf8'); } catch { return []; }
+  const byId = new Map();
+  for (const line of raw.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    let row;
-    try { row = JSON.parse(line); } catch { continue; }
-    if (!row.error) done.add(row.id);
+    try {
+      const row = JSON.parse(line);
+      if (row && typeof row === 'object' && row.id) byId.set(row.id, row);
+    } catch { /* skip a torn line from a hard kill */ }
   }
-} catch { /* first run */ }
+  return [...byId.values()];
+}
+const existingRows = await readRows(rowsPath);
+const done = new Set(existingRows.filter((row) => !row.error).map((row) => row.id));
 
 const proxy = createKernelProxy({ upstream, port: 0, kernel: { attempts } });
 await proxy.listen();
 // The proxy mounts the upstream's own base path, so the client path is the tail.
 const endpoint = `${proxy.address()}/chat/completions`;
 
-const rows = [];
 const pending = tasks.filter((task) => !done.has(task.id));
 const worker = async () => {
   for (;;) {
@@ -108,7 +113,6 @@ const worker = async () => {
       reason: verdict?.reason ?? null,
       pass: (verdict?.score ?? 0) >= 4,
     };
-    rows.push(row);
     await fs.appendFile(rowsPath, `${JSON.stringify(row)}\n`);
     process.stderr.write(`[ladder] ${task.id} score=${row.score} chars=${row.chars} rung=${row.escalations} ${error ?? ''}\n`);
   }
@@ -120,8 +124,8 @@ try {
   await closeUpstream();
 }
 
-const all = [];
-for (const line of (await fs.readFile(rowsPath, 'utf8')).split('\n')) if (line.trim()) all.push(JSON.parse(line));
+const all = await readRows(rowsPath);
+await fs.writeFile(rowsPath, all.map((row) => `${JSON.stringify(row)}\n`).join(''));
 const scored = all.filter((row) => !row.error);
 const pass = scored.filter((row) => row.pass);
 const summary = {
