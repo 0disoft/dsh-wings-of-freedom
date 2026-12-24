@@ -13,6 +13,7 @@ import {
   extractJson,
   decomposePrompt,
   lineDecomposePrompt,
+  collectProfile,
 } from '../lib/profile.js';
 import { DIM_ORDER, dimValues } from '../lib/taxonomy.js';
 
@@ -37,6 +38,24 @@ test('profile ids cannot escape the profiles directory', async (t) => {
   await assert.rejects(() => loadProfile(root, '../../secret'), /id/);
   await assert.rejects(() => saveProfile(root, { model: 'x' }, { id: '../../escaped' }), /id/);
   assert.equal(existsSync(path.join(base, 'escaped.json')), false);
+});
+
+test('collectProfile stops immediately when the signal is aborted', async () => {
+  let calls = 0;
+  const controller = new AbortController();
+  const call = async ({ signal }) => {
+    calls += 1;
+    assert.equal(signal, controller.signal);
+    controller.abort();
+    const error = new Error('aborted');
+    error.name = 'AbortError';
+    throw error;
+  };
+  await assert.rejects(
+    () => collectProfile({ call, signal: controller.signal, probes: ['one', 'two', 'three'] }),
+    (error) => error?.name === 'AbortError',
+  );
+  assert.equal(calls, 1);
 });
 
 test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
