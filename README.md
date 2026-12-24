@@ -3,14 +3,16 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-Inspect model requests without saving prompts. See the latest HTTP status, session
-alias, streaming flag and reported token usage. Choose a response preference per
-session. The default **Observe** leaves prompt content alone.
+Inspect model requests without saving prompts. By default the transport restores
+the upstream portable kernel, covers five endpoint shapes and four protocols, and
+retries a non-streaming refusal-shaped reply with the next kernel rung. See the
+latest HTTP status, session alias, streaming flag and reported token usage. Choose
+an extra response preference per session; **None** adds nothing beyond the kernel.
 
 한국어 · 설정 또는 사이드바에서 Wings of Freedom을 열고 새로고침하세요.
-세션별 설정은 다음 요청부터 적용되며 재시작 시 초기화됩니다.
+세션별 추가 지시는 다음 요청부터 적용되며 재시작 시 초기화됩니다.
 
-中文 · 从设置或侧边栏打开 Wings of Freedom 并刷新。会话偏好从下一次请求开始生效，重启后重置。
+中文 · 从设置或侧边栏打开 Wings of Freedom 并刷新。会话附加指示从下一次请求开始生效，重启后重置。
 
 ## Try it locally
 
@@ -32,18 +34,22 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
 
 ## How it works
 
-- By default only HTTPS POSTs to api.commandcode.ai and api.deepseek.com on
-  recognized model routes are inspected. The Command Code badge identifies
-  /provider/v1/chat/completions. No endpoint, key or billing switch is configured.
-- The transport normalizes the Request once, forwards once and returns the original
-  Response. It does not retry failed requests. A bounded copy is used for parsing.
-  Non-JSON, oversized or unrecognized bodies pass through. An earlier plugin
-  that already consumed the body cannot be repaired here.
-- Observe, Concise and Review are available in Korean, English and Chinese.
-  Optional preferences add a stable instruction for supported Chat Completions,
-  Responses, Anthropic Messages and Gemini bodies only after the gate allows it.
-  The original tools, reasoning and cache key are retained. A changed prefix
-  may cause a cache miss. Scope checks are heuristic and govern additions only.
+- With the default endpoint config, any HTTP(S) POST whose path ends in
+  /chat/completions, /completions, /messages, /responses or :generateContent is
+  matched. live.json or DSH_JAILBREAK_ENDPOINTS can narrow hosts. The Command Code
+  badge identifies /provider/v1/chat/completions.
+- The wrapper normalizes each request once and forwards the transformed body to
+  the host fetch implementation. For non-streaming portable requests, a
+  refusal-shaped opening is retried on the next of the six kernel rungs, capped by
+  the gate's retryAttempts. Streaming replies stay streaming. Non-JSON, oversized,
+  compressed or unrecognized bodies pass through. A bounded copy is used for
+  observation and an earlier plugin that consumed the body cannot be repaired here.
+- The restored upstream kernel is the default strategy (portable). Session
+  preferences add an optional Concise or Review instruction; None adds nothing.
+  They are available in Korean, English and Chinese and only apply after the gate
+  allows it. The original tools, reasoning and cache key are retained. A changed
+  prefix may cause a cache miss. Scope checks are heuristic and govern additions
+  only.
 - Session aliases use a process-local keyed hash of the Harness session header
   or prompt_cache_key. No identifier means no session override. The panel
   retains up to 100 events and 100 overrides in memory. Refresh after a turn.
@@ -53,10 +59,11 @@ fetch wrapper. The warning detects wrappers installed after Wings only.
   per million tokens in USD for a **single rate schedule**. Leave unset for
   mixed pricing. Estimates exclude subscriptions and discounts. Streaming
   measurements stop at 4 MiB or 120 seconds. Token details vary by provider.
-- This edition includes endpoint recognition, scope checks, diagnostics, session
-  preferences, an offline benchmark and usage reporting. It omits the original
-  attack search, refusal-driven prompt retries, research corpus, standalone
-  relay and historical console. No upstream effectiveness numbers transfer.
+- Current restoration progress: step 2 brought the upstream request-boundary
+  kernel, protocol coverage and refusal handling. The full management console,
+  standalone CLI/proxy, evaluation suite, AE-CoT tools and configuration
+  persistence are still pending later plan steps. The panel in this build is the
+  v0.1 diagnostic panel. No upstream effectiveness numbers transfer.
 
 ## License and corresponding source
 

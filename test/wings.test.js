@@ -29,7 +29,7 @@ test('consumed Request regression, unchanged POST, non-JSON, PUT and no double s
       return new Response('ok')
     },
   }
-  const h = attach(host)
+  const h = attach(host, { armed: false })
   for (const raw of [' {} ', 'not json', JSON.stringify(body)])
     await host.fetch(req(null, raw))
   await host.fetch(new Request(url, { method: 'PUT', body: 'put' }))
@@ -46,7 +46,7 @@ test('session isolation, tool preservation, cache identity and duplicate prevent
       return new Response('ok')
     },
   }
-  const h = attach(host)
+  const h = attach(host, { armed: false })
   await host.fetch(req('private-one'))
   const row = h.status().events[0]
   assert.ok(row.commandCode)
