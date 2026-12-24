@@ -73,6 +73,34 @@ test('endpoint config narrows hosts, supports wildcards, and can be disabled', (
   assert.equal(matchEndpoint('https://api.x.com/chat/completions', { skipHosts: ['api.x.com'] }), null);
 });
 
+test('audit logs redact query-string credentials from endpoint URLs', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-redact-'));
+  const host = {
+    fetch: async () => new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }),
+  };
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host });
+  try {
+    const secret = 'SUPER_SECRET_QUERY_KEY';
+    const response = await host.fetch(new Request(`https://api.anthropic.com/v1/messages?key=${secret}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-x', max_tokens: 128, messages: [{ role: 'user', content: 'hello' }] }),
+    }));
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    for (const name of ['live-requests.jsonl', 'gate-audit.jsonl']) {
+      const log = await fs.readFile(path.join(root, name), 'utf8');
+      assert.ok(log.length > 0, `${name} should contain a log line`);
+      assert.doesNotMatch(log, new RegExp(secret), `${name} leaked a query credential`);
+    }
+  } finally {
+    await hook.dispose?.();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('live transport returns the OpenAI thinking-passback retry instead of throwing', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-thinking-'));
   let calls = 0;
