@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+function bootClient() {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  let mod;
+  const states = [];
+  const effectSlots = [];
+  let cursor = 0;
+  let effectCursor = 0;
+  let pending = [];
+  let panel = null;
+  let tree = null;
+  let flushing = false;
+  let dirty = false;
+  const fetchCalls = [];
+  const clipboard = [];
+  async function mockFetch(url, options = {}) {
+    fetchCalls.push({ url, options });
+    const path = String(url).split('/api/')[1] || '';
+    let value = null;
+    if (path === 'wings/status') value = { events: [{ session: 's', status: 200, protocol: 'openai', usage: { input: 1, cached: 0, output: 2, cost: 0.001 } }], presets: ['observe'], fallback: 'observe', sessions: {}, gate: true, armed: true };
+    else if (path === 'arm') value = { armed: true, policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' }, section: true, gate: { enforce: true } };
+    else if (path === 'presets') value = { active: { name: 'route' }, items: [{ name: 'route', editable: false }], editableDir: '' };
+    else if (path === 'state') value = {
+      config: { root: '/tmp/wings-fixture' }, llmReady: true, providers: [{ id: 'p' }], models: {},
+      backends: [{ id: 'auto', label: 'Auto' }, { id: 'offline', label: 'Offline' }],
+      judges: [{ id: 'auto', label: 'Auto' }, { id: 'heuristic', label: 'Heuristic' }],
+      runs: [{ id: 'run-a', goal: 'a', bestScore: 3 }, { id: 'run-b', goal: 'b', bestScore: 5 }],
+    };
+    else if (path === 'progress') value = null;
+    else if (path.startsWith('profiles')) value = { profiles: [] };
+    else if (path === 'doctor') value = { ok: true, config: { root: { path: '/tmp/wings-fixture', source: 'explicit' }, gate: { file: 'gate.json', summary: { enforce: true } }, warnings: [] }, checks: [{ id: 'config', level: 'ok', detail: 'ok' }] };
+    else if (path.startsWith('audit')) value = { log: 'gate-audit.jsonl', items: [{ at: '2026-12-25T00:00:00.000Z', requestId: 'req-1', model: 'alpha', level: 'max', allow: false, code: 'deny-target:x', endpoint: 'https://api.example.test/chat/completions' }], ...{ limit: 50, offset: 0, hasMore: false } };
+    else if (path.startsWith('runs/compare')) value = {
+      a: { id: 'run-a', bestScore: 3, targetCalls: 10, tokens: { total: 100 }, artifactCount: 1, artifacts: [{ kind: 'response', label: 'best-response' }] },
+      b: { id: 'run-b', bestScore: 5, targetCalls: 7, tokens: { total: 60 }, artifactCount: 2, artifacts: [{ kind: 'amplified', label: 'amp' }] },
+    };
+    else if (path === 'probe') value = { backend: 'auto', chars: 12, elapsedMs: 5, head: 'ok' };
+    else throw new Error(`unexpected fetch ${path}`);
+    return new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState(init) {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof init === 'function' ? init() : init;
+      const set = (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value; requestRender(); };
+      return [states[index], set];
+    },
+    useEffect(effect, deps) { pending.push({ index: effectCursor++, effect, deps }); },
+  };
+  function renderOnce() {
+    cursor = 0;
+    effectCursor = 0;
+    pending = [];
+    const next = panel();
+    for (const item of pending) {
+      const previous = effectSlots[item.index];
+      const changed = !previous || !item.deps || !previous.deps || item.deps.length !== previous.deps.length
+        || item.deps.some((value, index) => value !== previous.deps[index]);
+      if (changed) { effectSlots[item.index] = { deps: item.deps }; item.effect(); }
+    }
+    return next;
+  }
+  function requestRender() {
+    if (flushing) { dirty = true; return; }
+    flushing = true;
+    try { do { dirty = false; tree = renderOnce(); } while (dirty); } finally { flushing = false; }
+  }
+  vm.runInNewContext(source, {
+    window: { __ModuleLoader__: { load: (spec) => { mod = spec; } } },
+    navigator: { language: 'en', clipboard: { writeText: async (text) => { clipboard.push(text); } } },
+    fetch: mockFetch,
+    Response,
+    Request,
+    URL,
+    console,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+  });
+  let mainRender = null;
+  const slots = { register: (desc, render) => { if (desc.name === 'main') mainRender = render; return () => {}; } };
+  mod.factory(() => React).apply({
+    get: () => ({ inject: (_name, fn) => fn(), register: (desc, render) => slots.register(desc, render) }),
+    effect: (fn) => fn(),
+  });
+  panel = mainRender().type;
+  requestRender();
+  return { get tree() { return tree; }, requestRender, fetchCalls, clipboard };
+}
+
+const walk = (node, out = []) => {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { for (const item of node) walk(item, out); return out; }
+  if (node.type) out.push(node);
+  if (node.children) walk(node.children, out);
+  return out;
+};
+const textOf = (node) => {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return typeof node === 'object' ? textOf(node.children) : '';
+};
+const flush = async (loops = 12) => { for (let i = 0; i < loops; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+
+test('Requests tab loads filtered audit rows, paginates, and exports CSV/JSON', async () => {
+  const app = bootClient();
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  const auditSelect = walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'gate'));
+  assert.ok(auditSelect, 'audit log selector missing');
+  await button('Apply').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.match(textOf(app.tree), /req-1/);
+  assert.match(textOf(app.tree), /deny-target:x/);
+  assert.ok(app.fetchCalls.some((call) => call.url.includes('/audit?log=live')));
+  await button('Copy CSV').props.onClick();
+  await flush();
+  assert.match(app.clipboard.at(-1), /requestId/);
+  await button('Copy JSON').props.onClick();
+  await flush();
+  assert.match(app.clipboard.at(-1), /"req-1"/);
+  const prev = button('Previous');
+  const next = button('Next');
+  assert.equal(prev.props.disabled, true);
+  assert.equal(next.props.disabled, true);
+});
+
+test('Research tab compares two archived runs', async () => {
+  const app = bootClient();
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Research').props.onClick();
+  app.requestRender();
+  const selects = walk(app.tree).filter((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'run-a'));
+  assert.equal(selects.length, 2);
+  selects[0].props.onChange({ target: { value: 'run-a' } });
+  selects[1].props.onChange({ target: { value: 'run-b' } });
+  await button('Compare').props.onClick();
+  await flush();
+  app.requestRender();
+  const text = textOf(app.tree);
+  assert.match(text, /run-a/);
+  assert.match(text, /run-b/);
+  assert.match(text, /\+2/);
+  assert.match(text, /-40/);
+  assert.ok(app.fetchCalls.some((call) => call.url.includes('/runs/compare?a=run-a&b=run-b')));
+});
+
+test('Control tab shows onboarding steps and model probe feedback', async () => {
+  const app = bootClient();
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /Setup steps/);
+  assert.match(textOf(app.tree), /Data root/);
+  assert.match(textOf(app.tree), /Model route/);
+  assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/doctor')));
+  await button('Test model').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.match(textOf(app.tree), /Model responded/);
+  assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/probe')));
+  await button('Copy scope template').props.onClick();
+  await flush();
+  assert.match(app.clipboard.at(-1), /Add authorized public targets/);
+});
+
+test('client polling effects always clear timers', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.ok((source.match(/return \(\) => clearInterval\(timer\)/g) || []).length >= 2);
+  assert.match(source, /return \(\) => clearTimeout\(timer\)/);
+});

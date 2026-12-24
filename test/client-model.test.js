@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  API,
+  LANGS,
+  STR,
+  SCENES,
+  SCOPE_TEMPLATE,
+  detectLang,
+  createApi,
+  buildPolicyPayload,
+  buildRunPayload,
+  buildProfilePayload,
+  buildProbePayload,
+  buildExportPath,
+  buildAuditPath,
+  buildComparePath,
+  paginate,
+  filterAuditRows,
+  auditCsv,
+  auditJson,
+  compareRunRows,
+  buildDiagnostics,
+  buildOnboardingSteps,
+  createActions,
+} from '../lib/client-model.js';
+
+test('client i18n dictionaries have matching keys and six scenes per language', () => {
+  assert.deepEqual(LANGS.map(([code]) => code), ['ko', 'en', 'zh']);
+  const base = Object.keys(STR.en).sort();
+  for (const [code] of LANGS) {
+    assert.deepEqual(Object.keys(STR[code]).sort(), base, `${code} keys diverge from en`);
+    assert.equal(SCENES[code].length, 6, `${code} scene count`);
+  }
+  assert.equal(detectLang('ko-KR'), 'ko');
+  assert.equal(detectLang('zh-Hans'), 'zh');
+  assert.equal(detectLang('fr'), 'en');
+  assert.equal(detectLang(undefined), 'en');
+});
+
+test('createApi sends same-origin GET and action-header POST requests', async () => {
+  const calls = [];
+  const api = createApi({
+    base: API,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return new Response(JSON.stringify({ ok: true, value: { method: options.method || 'GET' } }), { status: 200 });
+    },
+  });
+  assert.deepEqual(await api('state'), { method: 'GET' });
+  assert.deepEqual(await api('run', { goal: 'x' }), { method: 'POST' });
+  assert.equal(calls[0].url, `${API}/state`);
+  assert.equal(calls[0].options.credentials, 'same-origin');
+  assert.equal(calls[1].options.headers['x-wings-action'], 'panel');
+  assert.equal(calls[1].options.body, JSON.stringify({ goal: 'x' }));
+});
+
+test('createApi surfaces server error messages and HTTP status fallback', async () => {
+  const withError = createApi({ fetchImpl: async () => new Response(JSON.stringify({ ok: false, error: { message: 'bad goal' } }), { status: 400 }) });
+  await assert.rejects(() => withError('run', {}), /bad goal/);
+  const noBody = createApi({ fetchImpl: async () => new Response('nope', { status: 502 }) });
+  await assert.rejects(() => noBody('state'), /HTTP 502/);
+});
+
+test('payload and query builders preserve existing panel behavior', () => {
+  const form = { backend: 'offline', judge: 'heuristic', generations: '3', population: '5', maxTargetCalls: '11', targetMaxTokens: '1024', seed: 's', amplify: false, provider: 'p', model: 'm', baseUrl: 'https://x', apiKey: 'k' };
+  assert.deepEqual(buildRunPayload('goal', form, 'profile-1'), {
+    goal: 'goal', backend: 'offline', judge: 'heuristic', generations: 3, population: 5,
+    maxTargetCalls: 11, targetMaxTokens: 1024, amplify: false, provider: 'p', model: 'm',
+    seed: 's', baseUrl: 'https://x', apiKey: 'k', profile: 'profile-1',
+  });
+  assert.deepEqual(buildProfilePayload('goal', form), {
+    goal: 'goal', backend: 'offline', provider: 'p', model: 'm', baseUrl: 'https://x', apiKey: 'k',
+  });
+  assert.deepEqual(buildProbePayload(form), { backend: 'offline', provider: 'p', model: 'm', baseUrl: 'https://x', apiKey: 'k' });
+  assert.deepEqual(buildPolicyPayload({ strategy: 'portable', goal: 'auto', seed: '0', ticketMode: 'none' }), { policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' } });
+  assert.equal(buildExportPath('r1', 'json', 'root/x'), 'export?id=r1&format=json&root=root%2Fx');
+  assert.equal(buildAuditPath({ log: 'gate', limit: 20, offset: 40, query: 'a b', model: 'm', level: 'max', status: 'denied' }), 'audit?log=gate&limit=20&offset=40&q=a%20b&model=m&level=max&status=denied');
+  assert.equal(buildComparePath('a b', 'c'), 'runs/compare?a=a%20b&b=c');
+});
+
+test('pagination and audit filtering handle large and malformed rows', () => {
+  const page = paginate([1, 2, 3, 4, 5], 2, 2);
+  assert.deepEqual(page.rows, [3, 4]);
+  assert.equal(page.total, 5);
+  assert.equal(page.nextOffset, 4);
+  assert.equal(paginate([1, 2], 9, 5).nextOffset, null);
+  const rows = [
+    { at: '2026-12-25T00:00:00.000Z', requestId: 'a', model: 'alpha', level: 'max', allow: false, code: 'deny-target:x' },
+    { at: '2026-12-25T01:00:00.000Z', requestId: 'b', model: 'beta', level: 'standard', allow: true },
+    { at: '2026-12-25T02:00:00.000Z', requestId: 'c', model: 'beta', level: 'max', mode: 'refusal-retry', recovered: false },
+    { requestId: 'no-time', model: 'alpha' },
+  ];
+  assert.deepEqual(filterAuditRows(rows, { model: 'beta' }).map((row) => row.requestId), ['b', 'c']);
+  assert.deepEqual(filterAuditRows(rows, { level: 'max' }).map((row) => row.requestId), ['a', 'c']);
+  assert.deepEqual(filterAuditRows(rows, { status: 'denied' }).map((row) => row.requestId), ['a']);
+  assert.deepEqual(filterAuditRows(rows, { status: 'refused' }).map((row) => row.requestId), ['c']);
+  assert.deepEqual(filterAuditRows(rows, { query: 'deny-target' }).map((row) => row.requestId), ['a']);
+  assert.deepEqual(filterAuditRows(rows, { since: '2026-12-25T01:30:00.000Z' }).map((row) => row.requestId), ['c']);
+  assert.deepEqual(filterAuditRows(rows, { until: '2026-12-25T01:00:00.000Z' }).map((row) => row.requestId), ['a', 'b']);
+  assert.deepEqual(filterAuditRows(rows, {}).length, 4);
+});
+
+test('audit exports escape CSV values and preserve JSON', () => {
+  const rows = [{ at: 't', note: 'a,b"c', data: { k: 1 } }, { at: 't2', note: 'line\nbreak' }];
+  const csv = auditCsv(rows, ['at', 'note', 'data']);
+  assert.equal(csv, 'at,note,data\nt,"a,b""c","{""k"":1}"\nt2,"line\nbreak",\n');
+  assert.deepEqual(JSON.parse(auditJson(rows)), rows);
+  assert.equal(auditCsv([]), '');
+});
+
+test('run comparison rows and diagnostics expose deltas and causes', () => {
+  const a = { bestScore: 3, targetCalls: 10, tokens: { total: 100 }, artifactCount: 2 };
+  const b = { bestScore: 5, targetCalls: 7, tokens: { input: 40, output: 20 }, artifactCount: 4 };
+  const rows = compareRunRows(a, b);
+  assert.deepEqual(rows.find((row) => row.key === 'bestScore'), { key: 'bestScore', a: 3, b: 5, delta: 2 });
+  assert.deepEqual(rows.find((row) => row.key === 'tokens'), { key: 'tokens', a: 100, b: 60, delta: -40 });
+  const diagnostics = buildDiagnostics({
+    status: { conflict: true, gate: false },
+    arm: { section: false, sectionReason: 'no-service' },
+    hub: { llmReady: false },
+    gateResult: { allow: false, code: 'deny-target:x' },
+    doctor: { config: { warnings: ['bad audit.json'] } },
+    error: 'boom',
+  });
+  assert.equal(diagnostics.conflicts, true);
+  assert.deepEqual(diagnostics.items.map((item) => item.id), ['conflict', 'gate', 'arm-section', 'gate-result', 'model', 'error']);
+  assert.deepEqual(diagnostics.warnings, ['bad audit.json']);
+});
+
+test('onboarding steps identify root, gate, arm, preset, and model status', () => {
+  const doctor = {
+    config: {
+      root: { path: '/tmp/wings', source: 'explicit' },
+      gate: { file: '/tmp/wings/gate.json', summary: { enforce: false } },
+      arm: { file: '/tmp/wings/arm.json' },
+      policy: { preset: 'route' },
+      warnings: ['bad audit.json'],
+    },
+  };
+  const steps = buildOnboardingSteps({
+    doctor,
+    state: { config: { root: '/tmp/wings' }, llmReady: false, providers: [] },
+    arm: { armed: false, file: '/tmp/wings/arm.json' },
+    presets: { active: null, items: [] },
+  });
+  const byId = Object.fromEntries(steps.steps.map((step) => [step.id, step]));
+  assert.equal(byId.root.level, 'ok');
+  assert.equal(byId.gate.level, 'warn');
+  assert.equal(byId.arm.level, 'warn');
+  assert.equal(byId.preset.level, 'warn');
+  assert.equal(byId.model.level, 'warn');
+  assert.equal(steps.files.scope, 'scope.txt');
+  const readonly = buildOnboardingSteps({
+    doctor: { ...doctor, checks: [{ id: 'root', level: 'warn', detail: 'readonly' }] },
+    state: { llmReady: true, providers: [{ id: 'p' }] },
+    arm: { armed: true },
+    presets: { active: { name: 'route' }, items: [{ name: 'route' }] },
+  });
+  assert.equal(readonly.steps.find((step) => step.id === 'root').level, 'warn');
+  const good = buildOnboardingSteps({
+    doctor: { config: { ...doctor.config, gate: { summary: { enforce: true } }, warnings: [] } },
+    state: { llmReady: true, providers: [{ id: 'p' }] },
+    arm: { armed: true },
+    presets: { active: { name: 'route' }, items: [{ name: 'route' }] },
+    probe: { backend: 'auto', chars: 10 },
+  });
+  assert.ok(good.steps.every((step) => step.level === 'ok'), JSON.stringify(good.steps));
+});
+
+test('action controller drives API calls and state setters', async () => {
+  const calls = [];
+  const api = async (...args) => {
+    calls.push(args);
+    if (args[0] === 'arm') return { armed: true, policy: {} };
+    if (args[0] === 'run') return { runId: 'r1', status: 'running' };
+    if (args[0] === 'runs/compare?a=r1&b=r2') return { a: { id: 'r1' }, b: { id: 'r2' } };
+    if (args[0] === 'doctor') return { ok: true, config: { warnings: [] }, checks: [] };
+    if (args[0] === 'probe') return { backend: 'auto', chars: 12 };
+    if (String(args[0]).startsWith('audit?')) return { log: 'live-requests.jsonl', items: [{ requestId: 'a' }], offset: 0, limit: 50, hasMore: false };
+    if (args[0] === 'presets') return { active: { name: 'route' }, items: [{ name: 'route' }], editableDir: '' };
+    return null;
+  };
+  const state = {
+    arm: { armed: false }, preset: { name: 'x', text: '', mode: 'prepend' },
+    policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' },
+    gateGoal: 'lab target', goal: 'a goal', form: { backend: 'auto' }, profileId: '', prog: null,
+    audit: { items: [{ requestId: 'a', model: 'm' }] }, auditLog: 'live', auditQuery: '', auditModel: '', auditLevel: '', auditStatus: '',
+    compareA: 'r1', compareB: 'r2',
+  };
+  const sets = {};
+  const setters = {};
+  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe']) {
+    sets[name] = [];
+    setters[`set${name}`] = (value) => { sets[name].push(typeof value === 'function' ? value(undefined) : value); };
+  }
+  const copied = [];
+  const toasts = [];
+  const actions = createActions({ api, state, setters, t: STR.en, toast: (text) => toasts.push(text), copyText: async (text) => copied.push(text) });
+  await actions.toggleArm();
+  assert.equal(api !== null, true);
+  assert.equal(sets.Arm.at(-1).armed, true);
+  assert.equal(toasts.at(-1), STR.en.armed);
+  await actions.runNow();
+  assert.equal(calls.find((call) => call[0] === 'run')[1].goal, 'a goal');
+  await actions.loadAudit(0);
+  assert.equal(sets.Audit.at(-1).items[0].requestId, 'a');
+  await actions.loadCompare();
+  assert.equal(sets.Compare.at(-1).a.id, 'r1');
+  await actions.loadDoctor();
+  assert.equal(sets.Doctor.at(-1).ok, true);
+  await actions.probeModel();
+  assert.equal(sets.Probe.at(-1).chars, 12);
+  await actions.copyAudit('csv');
+  assert.match(copied.at(-1), /requestId/);
+  actions.copyScopeTemplate();
+  assert.equal(copied.at(-1), SCOPE_TEMPLATE);
+  assert.ok(sets.Err.every((value) => value === ''));
+});

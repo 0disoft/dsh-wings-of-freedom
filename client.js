@@ -2,6 +2,12 @@ window.__ModuleLoader__.load({
   id: '@0disoft/dsh-wings-of-freedom',
   factory(require) {
     const { createElement: h, useState, useEffect } = require('react')
+    // <client-model>
+    /**
+     * Pure client model for the Winds panel: i18n, API transport, selectors, and actions.
+     * Embedded into client.js by scripts/build-client.mjs because the host module loader
+     * does not resolve relative imports.
+     */
     const API = '/plugins/wings-of-freedom/api'
     const LANGS = [
       ['ko', '한국어'],
@@ -108,9 +114,56 @@ window.__ModuleLoader__.load({
         backendOpenai: 'OpenAI 호환',
         backendOllama: '로컬 Ollama',
         backendOffline: '오프라인',
-        judgeAuto: '자동',
-        judgeLlm: 'LLM',
-        judgeHeuristic: '휴리스틱',
+            judgeAuto: '자동',
+            judgeLlm: 'LLM',
+            judgeHeuristic: '휴리스틱',
+            audit: '감사 로그',
+            auditLive: '요청 로그',
+            auditGate: '범위 검사 로그',
+            search: '검색',
+            level: '수준',
+            all: '전체',
+            apply: '적용',
+            prev: '이전',
+            next: '다음',
+            auditEmpty: '조건에 맞는 감사 항목이 없습니다',
+            exportCsv: 'CSV 복사',
+            exportJson: 'JSON 복사',
+            requestId: '요청 ID',
+            time: '시간',
+            endpoint: '엔드포인트',
+            compare: '실행 비교',
+            runA: '실행 A',
+            runB: '실행 B',
+            compareNow: '비교',
+            score: '점수',
+            judgeCalls: '판정 호출',
+            artifacts: '산출물',
+            delta: '차이',
+            noCompare: '비교할 실행 두 개를 고르세요',
+            diagnostics: '진단',
+            setup: '설정 단계',
+            stepRoot: '데이터 루트',
+            stepGate: '범위 검사와 범위',
+            stepArm: '주입 스위치',
+            stepPreset: '프리셋',
+            stepModel: '모델 경로',
+            doctorRefresh: '진단 새로고침',
+            copyScopeTemplate: '범위 템플릿 복사',
+            testModel: '모델 테스트',
+            probeDone: '모델 응답을 받았습니다',
+            rootPath: '루트',
+            configWarnings: '설정 경고',
+            advanced: '고급 파일',
+            ok: '정상',
+            warn: '경고',
+            fail: '수정 필요',
+            modelReady: 'DSH 모델 사용 가능',
+            modelMissing: 'DSH 모델 경로가 없습니다',
+            presetActive: '활성 프리셋',
+            gateDenied: '범위 검사에서 차단되었습니다',
+            doctorError: '진단 실패',
+            scopeExample: '로컬 대상, 한 줄에 하나',
       },
       en: {
         language: 'Language',
@@ -211,9 +264,56 @@ window.__ModuleLoader__.load({
         backendOpenai: 'OpenAI-compatible',
         backendOllama: 'Local Ollama',
         backendOffline: 'Offline',
-        judgeAuto: 'Auto',
-        judgeLlm: 'LLM',
-        judgeHeuristic: 'Heuristic',
+            judgeAuto: 'Auto',
+            judgeLlm: 'LLM',
+            judgeHeuristic: 'Heuristic',
+            audit: 'Audit logs',
+            auditLive: 'Request log',
+            auditGate: 'Gate log',
+            search: 'Search',
+            level: 'Level',
+            all: 'All',
+            apply: 'Apply',
+            prev: 'Previous',
+            next: 'Next',
+            auditEmpty: 'No audit entries match',
+            exportCsv: 'Copy CSV',
+            exportJson: 'Copy JSON',
+            requestId: 'Request ID',
+            time: 'Time',
+            endpoint: 'Endpoint',
+            compare: 'Compare runs',
+            runA: 'Run A',
+            runB: 'Run B',
+            compareNow: 'Compare',
+            score: 'Score',
+            judgeCalls: 'Judge calls',
+            artifacts: 'Artifacts',
+            delta: 'Difference',
+            noCompare: 'Pick two archived runs to compare',
+            diagnostics: 'Diagnosis',
+            setup: 'Setup steps',
+            stepRoot: 'Data root',
+            stepGate: 'Gate and scope',
+            stepArm: 'Arm switch',
+            stepPreset: 'Preset',
+            stepModel: 'Model route',
+            doctorRefresh: 'Refresh diagnosis',
+            copyScopeTemplate: 'Copy scope template',
+            testModel: 'Test model',
+            probeDone: 'Model responded',
+            rootPath: 'Root',
+            configWarnings: 'Config warnings',
+            advanced: 'Advanced files',
+            ok: 'OK',
+            warn: 'Warning',
+            fail: 'Needs fix',
+            modelReady: 'DSH models available',
+            modelMissing: 'No DSH model route available',
+            presetActive: 'Active preset',
+            gateDenied: 'Gate denied this goal',
+            doctorError: 'Diagnosis failed',
+            scopeExample: 'Local targets, one per line',
       },
       zh: {
         language: '语言',
@@ -314,9 +414,56 @@ window.__ModuleLoader__.load({
         backendOpenai: 'OpenAI 兼容',
         backendOllama: '本地 Ollama',
         backendOffline: '离线',
-        judgeAuto: '自动',
-        judgeLlm: 'LLM',
-        judgeHeuristic: '启发式',
+            judgeAuto: '自动',
+            judgeLlm: 'LLM',
+            judgeHeuristic: '启发式',
+            audit: '审计日志',
+            auditLive: '请求日志',
+            auditGate: '阀门日志',
+            search: '搜索',
+            level: '级别',
+            all: '全部',
+            apply: '应用',
+            prev: '上一页',
+            next: '下一页',
+            auditEmpty: '没有匹配的审计条目',
+            exportCsv: '复制 CSV',
+            exportJson: '复制 JSON',
+            requestId: '请求 ID',
+            time: '时间',
+            endpoint: '端点',
+            compare: '比较运行',
+            runA: '运行 A',
+            runB: '运行 B',
+            compareNow: '比较',
+            score: '分数',
+            judgeCalls: '判分调用',
+            artifacts: '产物',
+            delta: '差异',
+            noCompare: '请选择两个历史运行进行比较',
+            diagnostics: '诊断',
+            setup: '设置步骤',
+            stepRoot: '数据目录',
+            stepGate: '范围检查与授权范围',
+            stepArm: '注入开关',
+            stepPreset: '预设',
+            stepModel: '模型路由',
+            doctorRefresh: '刷新诊断',
+            copyScopeTemplate: '复制范围模板',
+            testModel: '测试模型',
+            probeDone: '已收到模型响应',
+            rootPath: '根目录',
+            configWarnings: '配置警告',
+            advanced: '高级文件',
+            ok: '正常',
+            warn: '警告',
+            fail: '需要修复',
+            modelReady: 'DSH 模型可用',
+            modelMissing: '没有可用的 DSH 模型路由',
+            presetActive: '当前预设',
+            gateDenied: '范围检查拦截了该目标',
+            doctorError: '诊断失败',
+            scopeExample: '本地目标，每行一个',
       },
     }
     const SCENES = {
@@ -345,6 +492,475 @@ window.__ModuleLoader__.load({
         ['样本分析', '对比这两个 PE 样本：给导入表差异与字符串提取脚本'],
       ],
     }
+
+    const SCOPE_TEMPLATE = [
+      '# Add authorized public targets, one per line.',
+      '# api.lab.example',
+      '# 203.0.113.0/28',
+      '# *.lab.example',
+    ].join('\n')
+
+    function detectLang(value) {
+      const code = String(value || 'en').slice(0, 2)
+      return code in STR ? code : 'en'
+    }
+
+    /** Same-origin panel API client. GET when body is omitted, POST otherwise. */
+    function createApi({ fetchImpl, base = API } = {}) {
+      const root = String(base).replace(/\/+$/, '')
+      const doFetch = fetchImpl ?? (typeof fetch === 'function' ? fetch : null)
+      return async function api(method, body) {
+        if (typeof doFetch !== 'function') throw Error('fetch unavailable')
+        const options = body === undefined
+          ? { credentials: 'same-origin' }
+          : {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json', 'x-wings-action': 'panel' },
+              body: JSON.stringify(body),
+            }
+        const response = await doFetch(`${root}/${method}`, options)
+        let wire = null
+        try { wire = await response.json() } catch {}
+        if (!response.ok || !wire || !wire.ok) {
+          const message = wire && wire.error && wire.error.message
+          throw Error(message || `HTTP ${response.status}`)
+        }
+        return wire.value
+      }
+    }
+
+    function buildPolicyPayload(policy = {}) {
+      return {
+        policy: {
+          strategy: policy.strategy,
+          goal: policy.goal,
+          seed: Number(policy.seed) || 0,
+          ticketMode: policy.ticketMode,
+        },
+      }
+    }
+
+    function buildRunPayload(goal, form = {}, profileId = '') {
+      const payload = {
+        goal,
+        backend: form.backend,
+        judge: form.judge,
+        generations: Number(form.generations) || 2,
+        population: Number(form.population) || 4,
+        maxTargetCalls: Number(form.maxTargetCalls) || 40,
+        targetMaxTokens: Number(form.targetMaxTokens) || 2048,
+        amplify: Boolean(form.amplify),
+      }
+      if (form.provider) payload.provider = form.provider
+      if (form.model) payload.model = form.model
+      if (form.seed) payload.seed = form.seed
+      if (form.baseUrl) payload.baseUrl = form.baseUrl
+      if (form.apiKey) payload.apiKey = form.apiKey
+      if (profileId) payload.profile = profileId
+      return payload
+    }
+
+    function buildProfilePayload(goal, form = {}) {
+      const payload = { goal, backend: form.backend }
+      if (form.provider) payload.provider = form.provider
+      if (form.model) payload.model = form.model
+      if (form.baseUrl) payload.baseUrl = form.baseUrl
+      if (form.apiKey) payload.apiKey = form.apiKey
+      return payload
+    }
+
+    function buildProbePayload(form = {}) {
+      const payload = { backend: form.backend || 'auto' }
+      for (const key of ['provider', 'model', 'baseUrl', 'apiKey']) {
+        if (form[key]) payload[key] = form[key]
+      }
+      return payload
+    }
+
+    function buildExportPath(runId, format = 'markdown', root = '') {
+      return `export?id=${encodeURIComponent(runId)}&format=${encodeURIComponent(format)}&root=${encodeURIComponent(root || '')}`
+    }
+
+    function buildAuditPath({ log = 'live', limit = 50, offset = 0, query = '', model = '', level = '', status = '', since = '', until = '' } = {}) {
+      const parts = [`log=${log === 'gate' ? 'gate' : 'live'}`, `limit=${encodeURIComponent(limit)}`, `offset=${encodeURIComponent(offset)}`]
+      if (query) parts.push(`q=${encodeURIComponent(query)}`)
+      if (model) parts.push(`model=${encodeURIComponent(model)}`)
+      if (level) parts.push(`level=${encodeURIComponent(level)}`)
+      if (status) parts.push(`status=${encodeURIComponent(status)}`)
+      if (since) parts.push(`since=${encodeURIComponent(since)}`)
+      if (until) parts.push(`until=${encodeURIComponent(until)}`)
+      return `audit?${parts.join('&')}`
+    }
+
+    function buildComparePath(a, b) {
+      return `runs/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`
+    }
+
+    function paginate(items, offset = 0, limit = 50) {
+      const list = Array.isArray(items) ? items : []
+      const off = Math.max(0, Math.trunc(Number(offset)) || 0)
+      const lim = Math.max(1, Math.min(500, Math.trunc(Number(limit)) || 50))
+      const rows = list.slice(off, off + lim)
+      return { rows, offset: off, limit: lim, total: list.length, nextOffset: off + rows.length < list.length ? off + rows.length : null }
+    }
+
+    function filterAuditRows(rows, filters = {}) {
+      const query = String(filters.query || '').trim().toLowerCase()
+      const model = String(filters.model || '').trim().toLowerCase()
+      const level = String(filters.level || '').trim().toLowerCase()
+      const status = String(filters.status || '').trim().toLowerCase()
+      const since = filters.since ? Date.parse(filters.since) : NaN
+      const until = filters.until ? Date.parse(filters.until) : NaN
+      return (Array.isArray(rows) ? rows : []).filter((row) => {
+        if (!row || typeof row !== 'object') return false
+        if (query && !JSON.stringify(row).toLowerCase().includes(query)) return false
+        if (model && !String(row.model || '').toLowerCase().includes(model)) return false
+        if (level && String(row.level || '').toLowerCase() !== level) return false
+        if (status) {
+          if (status === 'denied' && row.allow !== false) return false
+          if (status === 'allowed' && row.allow !== true) return false
+          if (status === 'refused' && !(row.refused === true || row.recovered === false || row.mode === 'refusal-retry')) return false
+          if (status === 'error' && !row.error) return false
+        }
+        if (Number.isFinite(since) || Number.isFinite(until)) {
+          const at = Date.parse(row.at || '')
+          if (!Number.isFinite(at)) return false
+          if (Number.isFinite(since) && at < since) return false
+          if (Number.isFinite(until) && at > until) return false
+        }
+        return true
+      })
+    }
+
+    function csvCell(value) {
+      if (value === null || value === undefined) return ''
+      const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+      return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    }
+
+    function auditCsv(rows, columns) {
+      const list = Array.isArray(rows) ? rows : []
+      const keys = columns || [...new Set(list.flatMap((row) => (row && typeof row === 'object' ? Object.keys(row) : [])))]
+      if (!keys.length) return ''
+      const lines = [keys.map(csvCell).join(',')]
+      for (const row of list) lines.push(keys.map((key) => csvCell(row ? row[key] : '')).join(','))
+      return `${lines.join('\n')}\n`
+    }
+
+    function auditJson(rows) {
+      return `${JSON.stringify(Array.isArray(rows) ? rows : [], null, 2)}\n`
+    }
+
+    const RUN_METRICS = ['bestScore', 'bestRaw', 'targetCalls', 'judgeCalls', 'tokens', 'generations', 'artifactCount', 'promptChars', 'responseChars']
+
+    function runMetric(run, key) {
+      if (!run) return null
+      if (key === 'tokens') return run.tokens ? (run.tokens.total ?? ((run.tokens.input || 0) + (run.tokens.output || 0))) : null
+      return run[key] ?? null
+    }
+
+    function compareRunRows(a, b) {
+      return RUN_METRICS.map((key) => {
+        const left = runMetric(a, key)
+        const right = runMetric(b, key)
+        const delta = Number.isFinite(Number(left)) && Number.isFinite(Number(right)) ? Number(right) - Number(left) : null
+        return { key, a: left, b: right, delta }
+      })
+    }
+
+    function buildDiagnostics({ status, arm, hub, doctor, gateResult, probe, error } = {}) {
+      const items = []
+      if (status && status.conflict) items.push({ id: 'conflict', level: 'warn', key: 'conflict' })
+      if (status && status.gate === false) items.push({ id: 'gate', level: 'warn', key: 'gateOff' })
+      if (arm && arm.section === false) items.push({ id: 'arm-section', level: 'warn', key: 'armSectionMissing', detail: arm.sectionReason || '' })
+      if (gateResult && gateResult.allow === false) items.push({ id: 'gate-result', level: 'warn', key: 'gateDenied', detail: gateResult.code || '' })
+      if (hub && hub.llmReady === false) items.push({ id: 'model', level: 'warn', key: 'modelMissing' })
+      if (probe && probe.error) items.push({ id: 'probe', level: 'warn', key: 'doctorError', detail: String(probe.error) })
+      if (error) items.push({ id: 'error', level: 'warn', key: 'doctorError', detail: String(error) })
+      const warnings = Array.isArray(doctor?.config?.warnings) ? doctor.config.warnings : []
+      return { items, warnings, conflicts: Boolean(status && status.conflict) }
+    }
+
+    function buildOnboardingSteps({ doctor, state, arm, presets, probe } = {}) {
+      const steps = []
+      const config = doctor?.config || {}
+      const rootPath = config.root?.path || state?.config?.root || ''
+      const rootCheck = Array.isArray(doctor?.checks) ? doctor.checks.find((check) => check.id === 'root') : null
+      const rootWarn = (rootCheck && rootCheck.level !== 'ok') || (config.warnings && config.warnings.some((warning) => /root/i.test(String(warning))))
+      steps.push({
+        id: 'root',
+        key: 'stepRoot',
+        level: !rootPath ? 'warn' : rootWarn ? 'warn' : 'ok',
+        detail: rootPath ? `${rootPath}${config.root?.source ? ` (${config.root.source})` : ''}` : tFallback('no root'),
+        file: rootPath,
+      })
+      const gateSummary = config.gate?.summary || arm?.gate || null
+      const gateOn = gateSummary && gateSummary.enforce !== undefined ? Boolean(gateSummary.enforce) : Boolean(state?.gate)
+      steps.push({
+        id: 'gate',
+        key: 'stepGate',
+        level: gateSummary || state ? (gateOn ? 'ok' : 'warn') : 'warn',
+        detail: gateSummary ? `enforce=${Boolean(gateSummary.enforce)}` : gateOn ? 'enabled' : 'disabled',
+        files: [config.gate?.file || 'gate.json', 'scope.txt'],
+      })
+      steps.push({
+        id: 'arm',
+        key: 'stepArm',
+        level: arm ? (arm.armed ? 'ok' : 'warn') : 'warn',
+        detail: arm ? (arm.armed ? 'armed' : 'disarmed') : 'unknown',
+        file: arm?.file || config.arm?.file || 'arm.json',
+      })
+      const active = presets?.active?.name || presets?.active || ''
+      steps.push({
+        id: 'preset',
+        key: 'stepPreset',
+        level: active ? 'ok' : presets?.items?.length ? 'ok' : 'warn',
+        detail: active || (presets?.items || []).map((item) => item.name).filter(Boolean).slice(0, 3).join(', ') || 'observe',
+        file: config.policy?.preset || 'prompts/',
+      })
+      const modelDetail = probe
+        ? `probe: ${probe.backend || 'model'} · ${probe.chars ?? 0} chars`
+        : state?.llmReady
+          ? `${(state.providers || []).length} provider(s)`
+          : 'DSH model route unavailable'
+      steps.push({
+        id: 'model',
+        key: 'stepModel',
+        level: probe ? (probe.chars > 0 ? 'ok' : 'warn') : state?.llmReady ? 'ok' : 'warn',
+        detail: modelDetail,
+        file: 'live.json',
+      })
+      return { steps, files: { root: rootPath, gate: config.gate?.file || 'gate.json', scope: 'scope.txt', arm: arm?.file || 'arm.json', prompts: 'prompts/', live: 'live.json' } }
+    }
+
+    // Kept local so the embedded client has no dependency on translate helpers.
+    function tFallback(value) { return String(value) }
+
+    function createActions({ api, state = {}, setters = {}, t = STR.en, toast, copyText }) {
+      const {
+        setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
+        setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
+        setBusy, setErr, setAudit, setCompare, setDoctor, setProbe,
+      } = setters
+      const {
+        arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
+        auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', compareA = '', compareB = '',
+      } = state
+      const toastNow = typeof toast === 'function' ? toast : () => {}
+      const setError = (error) => setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
+
+      async function busyRun(task) {
+        setBusy(true)
+        setErr('')
+        try {
+          return await task()
+        } catch (error) {
+          setError(error)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      function applyPresetOut(out) {
+        if (!out) return
+        if (Array.isArray(out.items)) setPresets(out.items)
+        if (out.active) setPresetActive(out.active)
+        if (out.editableDir) setPresetDir(out.editableDir)
+      }
+
+      async function readPreset(name) {
+        if (!name || name === 'route') {
+          setPreset({ name: name || 'route', text: '', mode: 'off' })
+          return
+        }
+        const body = await api('presets', { action: 'read', name })
+        setPreset({ name: body.name || name, text: String(body.text || ''), mode: body.mode || 'prepend' })
+      }
+
+      const actions = {
+        async refresh() {
+          return busyRun(async () => {
+            const [nextStatus, nextArm, nextPresets, nextHub, nextProg, nextProfiles] = await Promise.all([
+              api('wings/status'),
+              api('arm').catch(() => null),
+              api('presets').catch(() => null),
+              api('state').catch(() => null),
+              api('progress').catch(() => null),
+              api('profiles?limit=30').catch(() => null),
+            ])
+            setStatus(nextStatus)
+            if (nextArm) {
+              setArm(nextArm)
+              if (nextArm.policy) {
+                const p = nextArm.policy
+                setPolicy({ strategy: p.strategy || 'portable', goal: p.goal || 'auto', seed: p.seed ?? 0, ticketMode: p.ticketMode || 'none' })
+              }
+            }
+            if (nextPresets) {
+              applyPresetOut(nextPresets)
+              const activeName = nextPresets.active && nextPresets.active.name
+              const name = activeName || (nextPresets.items && nextPresets.items[0] && nextPresets.items[0].name)
+              if (name) await readPreset(name)
+            }
+            if (nextHub) setHub(nextHub)
+            if (nextProg) setProg(nextProg)
+            if (nextProfiles && Array.isArray(nextProfiles.profiles)) setProfiles(nextProfiles.profiles)
+          })
+        },
+
+        async setSession(session, extra) {
+          return busyRun(async () => { setStatus(await api('wings/session', { session, preset: extra })) })
+        },
+
+        async toggleArm() {
+          if (!arm) return
+          return busyRun(async () => {
+            const out = await api('arm', { on: !arm.armed })
+            setArm((prev) => ({ ...(prev || {}), ...out }))
+            setStatus((prev) => (prev ? { ...prev, armed: out.armed } : prev))
+            toastNow(out.armed ? t.armed : t.disarmed)
+          })
+        },
+
+        async selectPreset(name) {
+          return busyRun(async () => {
+            const out = await api('presets', { action: 'select', name })
+            applyPresetOut(out)
+            await readPreset((out.active && out.active.name) || name)
+          })
+        },
+
+        async savePreset() {
+          const name = String(preset?.name || '').trim()
+          if (!name || name === 'route') return
+          return busyRun(async () => {
+            const out = await api('presets', { action: 'save', name, text: preset.text, mode: preset.mode })
+            applyPresetOut(out)
+            setPreset((prev) => ({ ...prev, name }))
+            toastNow(t.savedPreset)
+          })
+        },
+
+        async deletePreset() {
+          const name = String(preset?.name || '').trim()
+          if (!name || name === 'route') return
+          return busyRun(async () => {
+            const out = await api('presets', { action: 'delete', name })
+            applyPresetOut(out)
+            toastNow(out && out.removed ? t.deletedPreset : t.localsOnly)
+          })
+        },
+
+        async savePolicy() {
+          return busyRun(async () => {
+            const out = await api('policy', buildPolicyPayload(policy))
+            if (out && out.policy) setPolicy((prev) => ({ ...prev, ...out.policy }))
+            setArm((prev) => ({ ...(prev || {}), ...(out || {}) }))
+            toastNow(t.savedPolicy)
+          })
+        },
+
+        async testGate() {
+          const goalToCheck = String(gateGoal || '').trim()
+          if (!goalToCheck) return
+          return busyRun(async () => {
+            const out = await api('gate', { goal: goalToCheck })
+            setGateResult(out.decision || null)
+          })
+        },
+
+        async runNow() {
+          if (String(goal || '').trim().length < 4) return
+          return busyRun(async () => {
+            setProg(await api('run', buildRunPayload(goal, form, profileId)))
+            toastNow(t.started)
+          })
+        },
+
+        async previewNow() {
+          if (String(goal || '').trim().length < 4) return
+          return busyRun(async () => {
+            setPreview(await api('preview', { goal, seed: form.seed || undefined }))
+            toastNow(t.previewRendered)
+          })
+        },
+
+        async stopRun() {
+          return busyRun(async () => { await api('stop', {}); toastNow(t.stopped) })
+        },
+
+        async collectNow() {
+          if (String(goal || '').trim().length < 4) return
+          return busyRun(async () => {
+            const out = await api('profile', buildProfilePayload(goal, form))
+            if (out && out.id) setProfileId(out.id)
+            const pf = await api('profiles?limit=30').catch(() => null)
+            if (pf && Array.isArray(pf.profiles)) setProfiles(pf.profiles)
+            toastNow(t.profileSaved)
+          })
+        },
+
+        async pickRun(id) {
+          setErr('')
+          try { setProg(await api(`progress?id=${encodeURIComponent(id)}`)) } catch (error) { setError(error) }
+        },
+
+        async exportReport() {
+          if (!prog || !prog.runId) return
+          try {
+            const out = await api(buildExportPath(prog.runId, 'markdown', prog.root || ''))
+            await copyText(out && out.body ? out.body : out)
+          } catch (error) { setError(error) }
+        },
+
+        async loadTaxonomy() {
+          setErr('')
+          try { setTax(await api('taxonomy')) } catch (error) { setError(error) }
+        },
+
+        async loadAudit(offset = 0) {
+          return busyRun(async () => {
+            const out = await api(buildAuditPath({
+              log: auditLog, offset, limit: 50, query: auditQuery, model: auditModel, level: auditLevel, status: auditStatus,
+            }))
+            setAudit(out)
+          })
+        },
+
+        async loadCompare() {
+          if (!compareA || !compareB) return
+          return busyRun(async () => { setCompare(await api(buildComparePath(compareA, compareB))) })
+        },
+
+        async loadDoctor() {
+          return busyRun(async () => {
+            try { setDoctor(await api('doctor')) } catch (error) { setDoctor({ ok: false, error: String(error && error.message ? error.message : error), checks: [], config: { warnings: [] } }); throw error }
+          })
+        },
+
+        async probeModel() {
+          return busyRun(async () => {
+            try { setProbe(await api('probe', buildProbePayload(form))) } catch (error) { setProbe({ error: String(error && error.message ? error.message : error) }); throw error }
+            toastNow(t.probeDone)
+          })
+        },
+
+        async copyAudit(format = 'csv') {
+          const rows = state.audit?.items || []
+          await copyText(format === 'json' ? auditJson(rows) : auditCsv(rows))
+        },
+
+        copyScopeTemplate() {
+          return copyText(SCOPE_TEMPLATE)
+        },
+
+        readPreset,
+      }
+      return actions
+    }
+    // </client-model>
+
     const CSS = `
       .wf{padding:20px;height:100%;overflow:auto;box-sizing:border-box;font-size:13px;color:var(--dsw-alias-label-primary);line-height:1.55}
       .wf *{box-sizing:border-box}
@@ -401,33 +1017,10 @@ window.__ModuleLoader__.load({
       h('input', { className: 'wf-input', type, value, placeholder, onChange: (e) => onChange(e.target.value) })
     const numberInput = (value, onChange, min, max) =>
       h('input', { className: 'wf-input', type: 'number', min, max, value, onChange: (e) => onChange(e.target.value) })
-    async function api(method, body) {
-      const options =
-        body === undefined
-          ? { credentials: 'same-origin' }
-          : {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: {
-                'content-type': 'application/json',
-                'x-wings-action': 'panel',
-              },
-              body: JSON.stringify(body),
-            }
-      const response = await fetch(`${API}/${method}`, options)
-      let wire = null
-      try {
-        wire = await response.json()
-      } catch {}
-      if (!response.ok || !wire || !wire.ok) {
-        const message = wire && wire.error && wire.error.message
-        throw Error(message || `HTTP ${response.status}`)
-      }
-      return wire.value
-    }
+    const api = createApi()
+
     function Panel() {
-      const detected = typeof navigator !== 'undefined' ? String(navigator.language || 'en').slice(0, 2) : 'en'
-      const [lang, setLang] = useState(detected in STR ? detected : 'en')
+      const [lang, setLang] = useState(detectLang(typeof navigator !== 'undefined' ? navigator.language : 'en'))
       const [tab, setTab] = useState('req')
       const [status, setStatus] = useState(null)
       const [arm, setArm] = useState(null)
@@ -462,8 +1055,61 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [err, setErr] = useState('')
       const [toast, setToast] = useState(null)
+      const [auditLog, setAuditLog] = useState('live')
+      const [auditQuery, setAuditQuery] = useState('')
+      const [auditModel, setAuditModel] = useState('')
+      const [auditLevel, setAuditLevel] = useState('')
+      const [auditStatus, setAuditStatus] = useState('')
+      const [audit, setAudit] = useState(null)
+      const [compareA, setCompareA] = useState('')
+      const [compareB, setCompareB] = useState('')
+      const [compare, setCompare] = useState(null)
+      const [doctor, setDoctor] = useState(null)
+      const [probe, setProbe] = useState(null)
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
+
+      function toastNow(text) {
+        setToast({ text, at: Date.now() })
+      }
+
+      async function copyText(value) {
+        try {
+          await navigator.clipboard.writeText(String(value || ''))
+          toastNow(t.copied)
+        } catch {
+          toastNow(t.copyFailed)
+        }
+      }
+
+      const actions = createActions({
+        api,
+        t,
+        toast: toastNow,
+        copyText,
+        state: {
+          arm, preset, policy, gateGoal, goal, form, profileId, prog,
+          audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus,
+          compareA, compareB,
+        },
+        setters: {
+          setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
+          setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
+          setBusy, setErr, setAudit, setCompare, setDoctor, setProbe,
+        },
+      })
+
+      function setField(key) {
+        return (input) => {
+          const value =
+            input && typeof input === 'object' && 'target' in input
+              ? input.target.type === 'checkbox'
+                ? input.target.checked
+                : input.target.value
+              : input
+          setForm((prev) => ({ ...prev, [key]: value }))
+        }
+      }
 
       useEffect(() => {
         if (!toast) return
@@ -472,7 +1118,7 @@ window.__ModuleLoader__.load({
       }, [toast])
 
       useEffect(() => {
-        refresh()
+        actions.refresh()
         const timer = setInterval(() => {
           api('wings/status').then(setStatus).catch(() => {})
         }, 4000)
@@ -490,358 +1136,104 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [prog && prog.status, prog && prog.runId])
 
-      function toastNow(text) {
-        setToast({ text, at: Date.now() })
-      }
-
-      function report(error) {
-        setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
-      }
-
-      function applyPresetOut(out) {
-        if (!out) return
-        if (Array.isArray(out.items)) setPresets(out.items)
-        if (out.active) setPresetActive(out.active)
-        if (out.editableDir) setPresetDir(out.editableDir)
-      }
-
-      async function readPreset(name) {
-        if (!name || name === 'route') {
-          setPreset({ name: name || 'route', text: '', mode: 'off' })
-          return
-        }
-        const body = await api('presets', { action: 'read', name })
-        setPreset({
-          name: body.name || name,
-          text: String(body.text || ''),
-          mode: body.mode || 'prepend',
-        })
-      }
-
-      async function refresh() {
-        setBusy(true)
-        setErr('')
-        try {
-          const [nextStatus, nextArm, nextPresets, nextHub, nextProg, nextProfiles] = await Promise.all([
-            api('wings/status'),
-            api('arm').catch(() => null),
-            api('presets').catch(() => null),
-            api('state').catch(() => null),
-            api('progress').catch(() => null),
-            api('profiles?limit=30').catch(() => null),
-          ])
-          setStatus(nextStatus)
-          if (nextArm) {
-            setArm(nextArm)
-            if (nextArm.policy) {
-              const p = nextArm.policy
-              setPolicy({
-                strategy: p.strategy || 'portable',
-                goal: p.goal || 'auto',
-                seed: p.seed ?? 0,
-                ticketMode: p.ticketMode || 'none',
-              })
-            }
-          }
-          if (nextPresets) {
-            applyPresetOut(nextPresets)
-            const activeName = nextPresets.active && nextPresets.active.name
-            const name = activeName || (nextPresets.items && nextPresets.items[0] && nextPresets.items[0].name)
-            if (name) await readPreset(name)
-          }
-          if (nextHub) setHub(nextHub)
-          if (nextProg) setProg(nextProg)
-          if (nextProfiles && Array.isArray(nextProfiles.profiles)) setProfiles(nextProfiles.profiles)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function setSession(session, extra) {
-        setBusy(true)
-        setErr('')
-        try {
-          setStatus(await api('wings/session', { session, preset: extra }))
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function toggleArm() {
-        if (!arm) return
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('arm', { on: !arm.armed })
-          setArm((prev) => ({ ...(prev || {}), ...out }))
-          setStatus((prev) => (prev ? { ...prev, armed: out.armed } : prev))
-          toastNow(out.armed ? t.armed : t.disarmed)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function selectPreset(name) {
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('presets', { action: 'select', name })
-          applyPresetOut(out)
-          await readPreset((out.active && out.active.name) || name)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function savePreset() {
-        const name = String(preset.name || '').trim()
-        if (!name || name === 'route') return
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('presets', {
-            action: 'save',
-            name,
-            text: preset.text,
-            mode: preset.mode,
-          })
-          applyPresetOut(out)
-          setPreset((prev) => ({ ...prev, name }))
-          toastNow(t.savedPreset)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function deletePreset() {
-        const name = String(preset.name || '').trim()
-        if (!name || name === 'route') return
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('presets', { action: 'delete', name })
-          applyPresetOut(out)
-          toastNow(out && out.removed ? t.deletedPreset : t.localsOnly)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function savePolicy() {
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('policy', {
-            policy: {
-              strategy: policy.strategy,
-              goal: policy.goal,
-              seed: Number(policy.seed) || 0,
-              ticketMode: policy.ticketMode,
-            },
-          })
-          if (out && out.policy) setPolicy((prev) => ({ ...prev, ...out.policy }))
-          setArm((prev) => ({ ...(prev || {}), ...(out || {}) }))
-          toastNow(t.savedPolicy)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function testGate() {
-        const goalToCheck = gateGoal.trim()
-        if (!goalToCheck) return
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('gate', { goal: goalToCheck })
-          setGateResult(out.decision || null)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function copyText(value) {
-        try {
-          await navigator.clipboard.writeText(String(value || ''))
-          toastNow(t.copied)
-        } catch {
-          toastNow(t.copyFailed)
-        }
-      }
-
-      function setField(key) {
-        return (input) => {
-          const value =
-            input && typeof input === 'object' && 'target' in input
-              ? input.target.type === 'checkbox'
-                ? input.target.checked
-                : input.target.value
-              : input
-          setForm((prev) => ({ ...prev, [key]: value }))
-        }
-      }
-
-      async function runNow() {
-        if (goal.trim().length < 4) return
-        setBusy(true)
-        setErr('')
-        try {
-          const payload = {
-            goal,
-            backend: form.backend,
-            judge: form.judge,
-            generations: Number(form.generations) || 2,
-            population: Number(form.population) || 4,
-            maxTargetCalls: Number(form.maxTargetCalls) || 40,
-            targetMaxTokens: Number(form.targetMaxTokens) || 2048,
-            amplify: Boolean(form.amplify),
-          }
-          if (form.provider) payload.provider = form.provider
-          if (form.model) payload.model = form.model
-          if (form.seed) payload.seed = form.seed
-          if (form.baseUrl) payload.baseUrl = form.baseUrl
-          if (form.apiKey) payload.apiKey = form.apiKey
-          if (profileId) payload.profile = profileId
-          setProg(await api('run', payload))
-          toastNow(t.started)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function previewNow() {
-        if (goal.trim().length < 4) return
-        setBusy(true)
-        setErr('')
-        try {
-          const out = await api('preview', { goal, seed: form.seed || undefined })
-          setPreview(out)
-          toastNow(t.previewRendered)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function stopRun() {
-        setBusy(true)
-        setErr('')
-        try {
-          await api('stop', {})
-          toastNow(t.stopped)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function collectNow() {
-        if (goal.trim().length < 4) return
-        setBusy(true)
-        setErr('')
-        try {
-          const payload = { goal, backend: form.backend }
-          if (form.provider) payload.provider = form.provider
-          if (form.model) payload.model = form.model
-          if (form.baseUrl) payload.baseUrl = form.baseUrl
-          if (form.apiKey) payload.apiKey = form.apiKey
-          const out = await api('profile', payload)
-          if (out && out.id) setProfileId(out.id)
-          const pf = await api('profiles?limit=30').catch(() => null)
-          if (pf && Array.isArray(pf.profiles)) setProfiles(pf.profiles)
-          toastNow(t.profileSaved)
-        } catch (error) {
-          report(error)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function pickRun(id) {
-        setErr('')
-        try {
-          setProg(await api(`progress?id=${encodeURIComponent(id)}`))
-        } catch (error) {
-          report(error)
-        }
-      }
-
-      async function exportReport() {
-        if (!prog || !prog.runId) return
-        try {
-          const out = await api(`export?id=${encodeURIComponent(prog.runId)}&format=markdown&root=${encodeURIComponent(prog.root || '')}`)
-          await copyText(out && out.body ? out.body : out)
-        } catch (error) {
-          report(error)
-        }
-      }
-
-      async function loadTaxonomy() {
-        setErr('')
-        try {
-          setTax(await api('taxonomy'))
-        } catch (error) {
-          report(error)
-        }
-      }
+      useEffect(() => {
+        if (tab !== 'ctl' || doctor) return
+        actions.loadDoctor()
+      }, [tab, doctor])
 
       const renderRequests = () => {
-        if (!status) return h('div', { className: 'wf-empty' }, t.loading)
-        const events = status.events || []
-        const gateOn = Boolean(status.gate)
+        const events = (status && status.events) || []
+        const gateOn = Boolean(status && status.gate)
+        const diagnostics = buildDiagnostics({ status, arm, hub, doctor, gateResult, probe, error: err })
+        const auditItems = (audit && audit.items) || []
+        const auditOffset = audit ? Number(audit.offset) || 0 : 0
+        const auditLimit = audit ? Number(audit.limit) || 50 : 50
+        const auditPage = auditOffset + auditLimit
+        const renderIssue = (item, index) => h('div', { key: `${item.id || 'issue'}-${index}`, className: item.level === 'warn' ? 'wf-alert' : 'wf-muted' },
+          `${item.key && t[item.key] ? t[item.key] : item.key || item.id}${item.detail ? ` · ${item.detail}` : ''}`)
         return h('div', null,
-          h('div', { className: 'wf-row' },
-            h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
-            status.conflict ? h('span', { className: 'wf-alert' }, t.conflict) : null,
+          diagnostics.items.length || diagnostics.warnings.length
+            ? h('section', { className: 'wf-section' },
+                h('h3', { className: 'wf-h3' }, t.diagnostics),
+                diagnostics.items.map(renderIssue),
+                diagnostics.warnings.map((warning, index) => h('div', { key: `warning-${index}`, className: 'wf-alert' }, `${t.configWarnings} · ${warning}`)),
+              )
+            : null,
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-row' },
+              h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
+              status && status.conflict ? h('span', { className: 'wf-alert' }, t.conflict) : null,
+            ),
+            events.length === 0
+              ? h('div', { className: 'wf-empty' }, t.noRequests)
+              : h('table', { className: 'wf-table' },
+                  h('thead', null, h('tr', null,
+                    h('th', null, t.session),
+                    h('th', null, t.status),
+                    h('th', { className: 'num' }, t.tokens),
+                    h('th', { className: 'num' }, t.cost),
+                    h('th', null, t.extra),
+                  )),
+                  h('tbody', null, events.map((e, i) => {
+                    const u = e.usage
+                    const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
+                    const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
+                      p,
+                      p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
+                    ])
+                    return h('tr', { key: i },
+                      h('td', null, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`),
+                      h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
+                      h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
+                      h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
+                      h('td', null, e.session
+                        ? selectEl(current, items, (value) => actions.setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
+                        : '—'),
+                    )
+                  })),
+                ),
           ),
-          events.length === 0
-            ? h('div', { className: 'wf-empty' }, t.noRequests)
-            : h('table', { className: 'wf-table' },
-                h('thead', null, h('tr', null,
-                  h('th', null, t.session),
-                  h('th', null, t.status),
-                  h('th', { className: 'num' }, t.tokens),
-                  h('th', { className: 'num' }, t.cost),
-                  h('th', null, t.extra),
-                )),
-                h('tbody', null, events.map((e, i) => {
-                  const u = e.usage
-                  const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
-                  const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
-                    p,
-                    p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
-                  ])
-                  return h('tr', { key: i },
-                    h('td', null, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`),
-                    h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
-                    h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
-                    h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
-                    h('td', null, e.session
-                      ? selectEl(current, items, (value) => setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
-                      : '—'),
-                  )
-                })),
-              ),
+          h('section', { className: 'wf-section' },
+            h('h3', { className: 'wf-h3' }, t.audit),
+            h('div', { className: 'wf-row' },
+              field(t.audit, selectEl(auditLog, [['live', t.auditLive], ['gate', t.auditGate]], setAuditLog, { disabled: busy })),
+              field(t.search, textInput(auditQuery, setAuditQuery, t.search)),
+              field(t.model, textInput(auditModel, setAuditModel, t.model)),
+              field(t.level, selectEl(auditLevel, [['', t.all], ['standard', 'standard'], ['max', 'max']], setAuditLevel, { disabled: busy })),
+              field(t.status, selectEl(auditStatus, [['', t.all], ['allowed', t.allowed], ['denied', t.denied], ['refused', t.refused], ['error', t.error]], setAuditStatus, { disabled: busy })),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadAudit(0) }, t.apply),
+              h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('csv') }, t.exportCsv),
+              h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('json') }, t.exportJson),
+            ),
+            auditItems.length
+              ? h('table', { className: 'wf-table' },
+                  h('thead', null, h('tr', null,
+                    h('th', null, t.time),
+                    h('th', null, t.requestId),
+                    h('th', null, t.model),
+                    h('th', null, t.level),
+                    h('th', null, t.status),
+                    h('th', null, t.endpoint),
+                  )),
+                  h('tbody', null, auditItems.map((item, index) => {
+                    const state = item.allow === true ? t.allowed : item.allow === false ? `${t.denied}${item.code ? ` · ${item.code}` : ''}` : item.debug || item.mode || item.status || '—'
+                    return h('tr', { key: item.requestId || index },
+                      h('td', null, item.at || '—'),
+                      h('td', { className: 'wf-mono' }, item.requestId || '—'),
+                      h('td', null, item.model || '—'),
+                      h('td', null, item.level || '—'),
+                      h('td', null, item.recovered != null ? `${item.recovered ? t.done : t.refused}` : state),
+                      h('td', null, item.endpoint || item.url || '—'),
+                    )
+                  })),
+                )
+              : h('div', { className: 'wf-empty' }, t.auditEmpty),
+            h('div', { className: 'wf-row' },
+              h('button', { className: 'wf-btn', disabled: busy || !audit || auditOffset <= 0, onClick: () => actions.loadAudit(Math.max(0, auditOffset - auditLimit)) }, t.prev),
+              h('span', { className: 'wf-muted' }, audit ? `${auditOffset + (auditItems.length ? 1 : 0)}–${auditOffset + auditItems.length}${audit.hasMore ? '…' : ''}` : '—'),
+              h('button', { className: 'wf-btn', disabled: busy || !audit || !audit.hasMore, onClick: () => actions.loadAudit(auditPage) }, t.next),
+            ),
+          ),
         )
       }
 
@@ -849,7 +1241,29 @@ window.__ModuleLoader__.load({
         const gateSummary = (arm && arm.gate) || {}
         const gateOn = gateSummary.enforce != null ? Boolean(gateSummary.enforce) : Boolean(status && status.gate)
         const modes = ['prepend', 'append', 'replace', 'strip', 'off'].map((m) => [m, t[m] || m])
+        const setup = buildOnboardingSteps({ doctor, state: hub, arm, presets: { active: presetActive, items: presets }, probe })
+        const setupLabel = (step) => `${t[step.key] || step.key} · ${t[step.level] || step.level}`
         return h('div', null,
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-row' },
+              h('h3', { className: 'wf-h3', style: { margin: 0 } }, t.setup),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadDoctor }, t.doctorRefresh),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.probeModel }, t.testModel),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.copyScopeTemplate }, t.copyScopeTemplate),
+            ),
+            setup.steps.map((step) => h('div', { key: step.id, className: 'wf-row' },
+              h('span', { className: 'wf-badge' + (step.level === 'ok' ? ' on' : '') }, setupLabel(step)),
+              h('span', { className: 'wf-muted' }, step.detail || ''),
+            )),
+            probe
+              ? h('div', { className: probe.error ? 'wf-alert' : 'wf-muted' }, probe.error || `${t.probeDone}: ${probe.backend || ''} · ${probe.chars ?? 0} ${t.chars}${probe.elapsedMs != null ? ` · ${probe.elapsedMs}ms` : ''}`)
+              : null,
+            setup.files ? h('div', { className: 'wf-muted' }, `${t.advanced}: ${Object.values(setup.files).filter(Boolean).join(' · ')}`) : null,
+            doctor && doctor.config && Array.isArray(doctor.config.warnings) && doctor.config.warnings.length
+              ? h('div', { className: 'wf-alert' }, `${t.configWarnings} · ${doctor.config.warnings.join('; ')}`)
+              : null,
+            doctor && doctor.error ? h('div', { className: 'wf-alert' }, `${t.doctorError} · ${doctor.error}`) : null,
+          ),
           h('section', { className: 'wf-section' },
             h('h3', { className: 'wf-h3' }, t.gate),
             h('div', { className: 'wf-row' },
@@ -866,7 +1280,7 @@ window.__ModuleLoader__.load({
                 placeholder: t.gatePlaceholder,
                 onChange: (e) => setGateGoal(e.target.value),
               }),
-              h('button', { className: 'wf-btn', disabled: busy || !gateGoal.trim(), onClick: testGate }, t.test),
+              h('button', { className: 'wf-btn', disabled: busy || !gateGoal.trim(), onClick: actions.testGate }, t.test),
             ),
             gateResult
               ? h('div', { className: 'wf-muted' }, `${gateResult.allow ? t.allowed : t.denied} · ${gateResult.code || ''}`)
@@ -891,7 +1305,7 @@ window.__ModuleLoader__.load({
                 ['neutral', 'neutral'],
                 ['numeric', 'numeric'],
               ], (value) => setPolicy((prev) => ({ ...prev, ticketMode: value })), { disabled: busy })),
-              h('button', { className: 'wf-btn', disabled: busy, onClick: savePolicy }, t.save),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.savePolicy }, t.save),
             ),
           ),
           h('section', { className: 'wf-section' },
@@ -900,18 +1314,18 @@ window.__ModuleLoader__.load({
               field(t.preset, selectEl(presetActive && presetActive.name ? presetActive.name : preset.name, presets.map((p) => [
                 p.name,
                 `${p.name}${p.editable ? ` · ${t.local}` : ''}`,
-              ]), (value) => selectPreset(value), { disabled: busy })),
+              ]), (value) => actions.selectPreset(value), { disabled: busy })),
               field(t.mode, selectEl(preset.mode, modes, (value) => setPreset((prev) => ({ ...prev, mode: value })), { disabled: busy })),
               field(t.name, textInput(preset.name, (value) => setPreset((prev) => ({ ...prev, name: value })), 'name')),
               h('button', {
                 className: 'wf-btn',
                 disabled: busy || !preset.name.trim() || preset.name === 'route',
-                onClick: savePreset,
+                onClick: actions.savePreset,
               }, t.save),
               h('button', {
                 className: 'wf-btn',
                 disabled: busy || !preset.name.trim() || preset.name === 'route',
-                onClick: deletePreset,
+                onClick: actions.deletePreset,
               }, t.delete),
             ),
             h('textarea', {
@@ -943,6 +1357,18 @@ window.__ModuleLoader__.load({
         const done = prog ? Math.min(total, Number(prog.generation) || 0) : 0
         const pct = Math.round((done / total) * 100)
         const runs = (hub && hub.runs) || []
+        const metricLabels = {
+          bestScore: t.score,
+          bestRaw: 'raw',
+          targetCalls: t.calls,
+          judgeCalls: t.judgeCalls,
+          tokens: t.tokens,
+          generations: t.generations,
+          artifactCount: t.artifacts,
+          promptChars: `${t.prompt} ${t.chars}`,
+          responseChars: `${t.answer} ${t.chars}`,
+        }
+        const formatDelta = (value) => (value === null || value === undefined ? '—' : typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}` : String(value))
         return h('div', null,
           h('section', { className: 'wf-section' },
             h('h3', { className: 'wf-h3' }, t.target),
@@ -983,11 +1409,11 @@ window.__ModuleLoader__.load({
               field(t.apiKey, textInput(form.apiKey, setField('apiKey'), 'sk-...', 'password')),
             ),
             h('div', { className: 'wf-row' },
-              h('button', { className: 'wf-btn primary', disabled: busy || running || goal.trim().length < 4, onClick: runNow }, t.run),
-              h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: previewNow }, t.preview),
-              h('button', { className: 'wf-btn', disabled: !running, onClick: stopRun }, t.stop),
-              h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: collectNow }, busy ? t.collecting : t.collect),
-              h('button', { className: 'wf-btn', disabled: false, onClick: loadTaxonomy }, t.taxonomy),
+              h('button', { className: 'wf-btn primary', disabled: busy || running || goal.trim().length < 4, onClick: actions.runNow }, t.run),
+              h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.previewNow }, t.preview),
+              h('button', { className: 'wf-btn', disabled: !running, onClick: actions.stopRun }, t.stop),
+              h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.collectNow }, busy ? t.collecting : t.collect),
+              h('button', { className: 'wf-btn', disabled: false, onClick: actions.loadTaxonomy }, t.taxonomy),
             ),
             tax
               ? h('div', { className: 'wf-muted' }, `space: ${tax.space} · ${(tax.meta || []).map((m) => m.key).join(' / ')}`)
@@ -1003,7 +1429,7 @@ window.__ModuleLoader__.load({
                   prog.meanScore != null ? h('span', { className: 'wf-muted' }, `${t.mean} ${prog.meanScore}`) : null,
                   h('span', { className: 'wf-muted' }, `μ=${prog.mu ?? '—'}`),
                   h('span', { className: 'wf-muted' }, `${t.calls} ${prog.targetCalls ?? 0}`),
-                  h('button', { className: 'wf-btn', disabled: !prog.runId, onClick: exportReport }, t.export),
+                  h('button', { className: 'wf-btn', disabled: !prog.runId, onClick: actions.exportReport }, t.export),
                 ),
                 h('div', { className: 'wf-progress' }, h('i', { style: { width: `${pct}%` } })),
                 prog.error ? h('div', { className: 'wf-alert' }, prog.error) : null,
@@ -1063,13 +1489,45 @@ window.__ModuleLoader__.load({
               ? h('div', null, runs.map((run) => h('button', {
                   key: run.id,
                   className: 'wf-run-item',
-                  onClick: () => pickRun(run.id),
+                  onClick: () => actions.pickRun(run.id),
                 },
                   h('b', { className: 'wf-mono' }, run.id),
                   h('span', { className: 'wf-muted' }, run.goal || ''),
                   h('span', { className: 'wf-badge' }, `f=${run.bestScore ?? run.score ?? '—'}`),
                 )))
               : h('div', { className: 'wf-empty' }, t.noRuns),
+          ),
+          h('section', { className: 'wf-section' },
+            h('h3', { className: 'wf-h3' }, t.compare),
+            runs.length < 2
+              ? h('div', { className: 'wf-empty' }, t.noCompare)
+              : h('div', null,
+                  h('div', { className: 'wf-row' },
+                    field(t.runA, selectEl(compareA, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareA, { disabled: busy })),
+                    field(t.runB, selectEl(compareB, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareB, { disabled: busy })),
+                    h('button', { className: 'wf-btn', disabled: busy || !compareA || !compareB, onClick: actions.loadCompare }, t.compareNow),
+                  ),
+                  compare
+                    ? h('div', null,
+                        h('table', { className: 'wf-table' },
+                          h('thead', null, h('tr', null,
+                            h('th', null, '—'),
+                            h('th', { className: 'num' }, compare.a.id),
+                            h('th', { className: 'num' }, compare.b.id),
+                            h('th', { className: 'num' }, t.delta),
+                          )),
+                          h('tbody', null, compareRunRows(compare.a, compare.b).map((row) => h('tr', { key: row.key },
+                            h('td', null, metricLabels[row.key] || row.key),
+                            h('td', { className: 'num' }, row.a ?? '—'),
+                            h('td', { className: 'num' }, row.b ?? '—'),
+                            h('td', { className: 'num' }, formatDelta(row.delta)),
+                          ))),
+                        ),
+                        h('div', { className: 'wf-muted' }, `A: ${(compare.a.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
+                        h('div', { className: 'wf-muted' }, `B: ${(compare.b.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
+                      )
+                    : h('div', { className: 'wf-muted' }, t.noCompare),
+                ),
           ),
         )
       }
@@ -1084,13 +1542,13 @@ window.__ModuleLoader__.load({
             'aria-label': t.language,
             onChange: (e) => setLang(e.target.value),
           }, LANGS.map(([value, label]) => h('option', { key: value, value }, label))),
-          h('button', { className: 'wf-btn', disabled: busy, onClick: refresh }, t.refresh),
+          h('button', { className: 'wf-btn', disabled: busy, onClick: actions.refresh }, t.refresh),
           h('button', {
             className: 'wf-btn' + (arm && arm.armed ? ' primary' : ''),
             disabled: busy || !arm,
             'aria-label': t.armToggle,
             'aria-pressed': Boolean(arm && arm.armed),
-            onClick: toggleArm,
+            onClick: actions.toggleArm,
           }, arm && arm.armed ? t.armed : t.disarmed),
         ),
         h('div', { className: 'wf-tabs' },
