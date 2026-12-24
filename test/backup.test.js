@@ -120,6 +120,28 @@ test('backup preserves gate authorization settings', async (t) => {
   assert.equal(bundle.manifest.find((entry) => entry.path === 'gate.json').redacted, undefined);
 });
 
+test('backup includes and restores a custom gate authorization scope file', async (t) => {
+  const source = await tmp('wings-backup-scope-src-');
+  const target = await tmp('wings-backup-scope-dst-');
+  t.after(async () => {
+    await fs.rm(source, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true });
+  });
+  await fs.writeFile(path.join(source, 'gate.json'), JSON.stringify({
+    enforce: true,
+    authorization: { file: 'custom-scope.txt', maxAgeDays: 30 },
+  }));
+  await fs.writeFile(path.join(source, 'custom-scope.txt'), 'example.com\n');
+  const { bundle, warnings } = await createBackup({ root: source });
+  assert.deepEqual(warnings, []);
+  assert.ok(bundle.manifest.some((entry) => entry.path === 'custom-scope.txt'));
+  const out = path.join(await tmp('wings-backup-scope-file-'), 'backup.json');
+  t.after(() => fs.rm(path.dirname(out), { recursive: true, force: true }));
+  await writeBackup(out, bundle);
+  await restoreBackup({ root: target, file: out });
+  assert.equal(await fs.readFile(path.join(target, 'custom-scope.txt'), 'utf8'), 'example.com\n');
+});
+
 test('backup and restore preserve user preset modes from prompts/index.json', async (t) => {
   const source = await tmp('wings-backup-preset-src-');
   const target = await tmp('wings-backup-preset-dst-');
