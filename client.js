@@ -167,6 +167,7 @@ window.__ModuleLoader__.load({
             gateDenied: '범위 검사에서 차단되었습니다',
             doctorError: '진단 실패',
             scopeExample: '로컬 대상, 한 줄에 하나',
+            parameters: '실행 설정',
       },
       en: {
         language: 'Language',
@@ -320,6 +321,7 @@ window.__ModuleLoader__.load({
             gateDenied: 'Gate denied this goal',
             doctorError: 'Diagnosis failed',
             scopeExample: 'Local targets, one per line',
+            parameters: 'Parameters',
       },
       zh: {
         language: '语言',
@@ -473,6 +475,7 @@ window.__ModuleLoader__.load({
             gateDenied: '范围检查拦截了该目标',
             doctorError: '诊断失败',
             scopeExample: '本地目标，每行一个',
+            parameters: '运行设置',
       },
     }
     const SCENES = {
@@ -612,6 +615,37 @@ window.__ModuleLoader__.load({
       const lim = Math.max(1, Math.min(500, Math.trunc(Number(limit)) || 50))
       const rows = list.slice(off, off + lim)
       return { rows, offset: off, limit: lim, total: list.length, nextOffset: off + rows.length < list.length ? off + rows.length : null }
+    }
+
+    /** Derive the Requests header summary from real status/events data. */
+    function summarizeRequests(status) {
+      const events = Array.isArray(status?.events) ? status.events : []
+      let input = 0
+      let cached = 0
+      let output = 0
+      let cost = 0
+      let hasCost = false
+      let refused = 0
+      for (const event of events) {
+        const usage = event?.usage
+        if (usage) {
+          input += Number(usage.input) || 0
+          cached += Number(usage.cached) || 0
+          output += Number(usage.output) || 0
+          if (usage.cost != null && Number.isFinite(Number(usage.cost))) { cost += Number(usage.cost); hasCost = true }
+        }
+        if (event?.refused) refused += 1
+      }
+      return {
+        count: events.length,
+        input, cached, output,
+        cost: hasCost ? cost : null,
+        refused,
+        conflicts: status?.conflict === true,
+        gate: Boolean(status?.gate),
+        armed: Boolean(status?.armed),
+        sessions: Object.keys(status?.sessions || {}).length,
+      }
     }
 
     function filterAuditRows(rows, filters = {}) {
@@ -981,47 +1015,103 @@ window.__ModuleLoader__.load({
     // </client-model>
 
     const CSS = `
-      .wf{padding:20px;height:100%;overflow:auto;box-sizing:border-box;font-size:13px;color:var(--dsw-alias-label-primary);line-height:1.55}
+      .wf{--wf-ink:var(--dsw-alias-label-primary);--wf-muted:var(--dsw-alias-label-secondary);--wf-line:var(--dsw-alias-border-l1);--wf-surface:var(--dsw-alias-bg-layer-2);--wf-brand:var(--dsw-alias-brand-primary);--wf-danger:var(--dsw-alias-label-danger,var(--dsw-alias-label-primary));--wf-radius:8px;padding:26px clamp(18px,3vw,36px) 40px;height:100%;overflow:auto;box-sizing:border-box;color:var(--wf-ink);font-size:13px;line-height:1.55}
       .wf *{box-sizing:border-box}
-      .wf-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-      .wf-title{font-size:15px;font-weight:600;margin:0;flex:1 1 auto}
-      .wf-tabs{display:flex;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:14px}
-      .wf-tab{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:7px 10px;cursor:pointer;border-bottom:2px solid transparent;font:inherit}
-      .wf-tab.on{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600}
-      .wf-btn{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
-      .wf-btn:disabled{opacity:.45;cursor:default}
-      .wf-btn.primary{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);font-weight:600}
-      .wf-input,.wf-select{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:5px 7px;font:inherit;font-size:12px;min-width:0}
-      .wf-text{width:100%;resize:vertical;min-height:130px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:8px;font:inherit;font-size:12px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-      .wf-text.small{min-height:70px}
-      .wf-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
-      .wf-field{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--dsw-alias-label-secondary);flex:1 1 130px;min-width:110px}
-      .wf-field .wf-select,.wf-field .wf-input{width:100%}
+      .wf-inner{max-width:1120px;margin:0 auto;min-height:100%}
+      .wf-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:18px}
+      .wf-title{font-size:18px;line-height:1.2;font-weight:650;letter-spacing:-.015em;margin:0;flex:1 1 auto}
+      .wf-head-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-left:auto}
+      .wf-tabs{display:flex;align-items:center;gap:24px;border-bottom:1px solid var(--wf-line);margin-bottom:22px}
+      .wf-tab{border:0;background:transparent;color:var(--wf-muted);padding:0 0 10px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;font:inherit;font-size:13px;font-weight:500;transition:color .15s,border-color .15s}
+      .wf-tab:hover{color:var(--wf-ink)}
+      .wf-tab.on{color:var(--wf-ink);border-bottom-color:var(--wf-brand);font-weight:650}
+      .wf-btn{appearance:none;border:0;background:transparent;color:var(--wf-muted);border-radius:var(--wf-radius);padding:6px 9px;font:inherit;font-size:12px;font-weight:500;line-height:1.4;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
+      .wf-btn:hover{background:color-mix(in srgb,var(--wf-ink) 6%,transparent);color:var(--wf-ink)}
+      .wf-btn:focus-visible{outline:1px solid var(--wf-brand);outline-offset:2px}
+      .wf-btn:disabled{opacity:.38;cursor:default;background:transparent}
+      .wf-btn.primary{background:color-mix(in srgb,var(--wf-brand) 13%,transparent);color:var(--wf-brand);font-weight:650}
+      .wf-btn.primary:hover{background:color-mix(in srgb,var(--wf-brand) 19%,transparent);color:var(--wf-brand)}
+      .wf-btn.danger{color:var(--wf-danger)}
+      .wf-btn[aria-pressed]::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;opacity:.8}
+      .wf-input,.wf-select{background:var(--wf-surface);color:var(--wf-ink);border:1px solid transparent;border-radius:var(--wf-radius);padding:7px 9px;font:inherit;font-size:12px;line-height:1.4;min-width:0;outline:none}
+      .wf-input{appearance:none}
+      .wf-select{padding-right:24px}
+      .wf-input::placeholder{color:color-mix(in srgb,var(--wf-muted) 72%,transparent)}
+      .wf-input:focus,.wf-select:focus{border-color:color-mix(in srgb,var(--wf-brand) 55%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--wf-brand) 12%,transparent)}
+      .wf-input:disabled,.wf-select:disabled{opacity:.55}
+      .wf-text{width:100%;resize:vertical;min-height:140px;background:var(--wf-surface);color:var(--wf-ink);border:1px solid transparent;border-radius:var(--wf-radius);padding:11px 12px;font:inherit;font-size:13px;line-height:1.65;outline:none}
+      .wf-text:focus{border-color:color-mix(in srgb,var(--wf-brand) 55%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--wf-brand) 12%,transparent)}
+      .wf-text.small{min-height:76px}
+      .wf-view{display:flex;flex-direction:column}
+      .wf-section{border-top:1px solid var(--wf-line);padding-top:22px}
+      .wf-view>.wf-section:first-child{border-top:0;padding-top:0}
+      .wf-section-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+      .wf-section-head .wf-h3{margin:0}
+      .wf-h3{font-size:13px;font-weight:650;letter-spacing:-.005em;margin:0 0 12px}
+      .wf-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-left:auto}
+      .wf-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px}
+      .wf-row.center{align-items:center;margin-bottom:8px}
+      .wf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 14px;align-items:end;margin-bottom:12px}
+      .wf-grid.compact{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+      .wf-field{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--wf-muted);min-width:0}
+      .wf-field>span{font-weight:500}
+      .wf-field .wf-select,.wf-field .wf-input,.wf-field .wf-text{width:100%}
       .wf-grow{flex:1 1 220px}
-      .wf-section{border-top:1px solid var(--dsw-alias-border-l1);padding-top:14px;margin-top:14px}
-      .wf-section:first-of-type{border-top:0;padding-top:0;margin-top:0}
-      .wf-h3{font-size:12px;font-weight:600;margin:0 0 10px}
-      .wf-muted{color:var(--dsw-alias-label-secondary);font-size:11px}
-      .wf-alert{color:var(--dsw-alias-label-danger, var(--dsw-alias-label-primary));font-size:12px}
-      .wf-badge{font-size:11px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:2px 8px;white-space:nowrap}
-      .wf-badge.on{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+      .wf-check{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--wf-muted);padding:7px 0;cursor:pointer}
+      .wf-check input{accent-color:var(--wf-brand);margin:0}
+      .wf-muted{color:var(--wf-muted);font-size:11.5px;line-height:1.5}
+      .wf-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+      .wf-alert{color:var(--wf-danger);font-size:12px}
+      .wf-metric-strip{display:flex;gap:28px;flex-wrap:wrap;padding:2px 0 0}
+      .wf-metric{display:flex;flex-direction:column;gap:3px;min-width:82px}
+      .wf-metric-label{font-size:11px;color:var(--wf-muted);line-height:1.3}
+      .wf-metric strong{font-size:17px;font-weight:600;line-height:1.25;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+      .wf-diagnostics{display:flex;flex-direction:column;gap:6px;padding:0 0 4px}
+      .wf-diagnostic{display:flex;align-items:baseline;gap:8px;font-size:12px;line-height:1.5;color:var(--wf-muted)}
+      .wf-diagnostic.warn{color:var(--wf-danger)}
+      .wf-diagnostic::before{content:'';flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:currentColor;transform:translateY(-2px)}
+      .wf-setup-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 26px;margin-bottom:10px}
+      .wf-setup-step{display:flex;align-items:baseline;gap:8px;min-width:0;padding:3px 0}
+      .wf-setup-step .wf-muted{overflow-wrap:anywhere}
+      .wf-adv{margin-top:10px;word-break:break-word}
+      .wf-badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--wf-muted);white-space:nowrap}
+      .wf-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.5}
+      .wf-badge.on{color:var(--wf-brand)}
+      .wf-badge.on::before{opacity:1}
+      .wf-badge.warn{color:var(--wf-danger)}
+      .wf-table-wrap{overflow-x:auto;margin:0 -2px}
       .wf-table{border-collapse:collapse;width:100%;font-size:12px}
-      .wf-table th{font-weight:500;color:var(--dsw-alias-label-secondary);text-align:left;padding:7px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);white-space:nowrap}
-      .wf-table td{padding:8px;border-bottom:1px solid var(--dsw-alias-border-l1);vertical-align:top;white-space:nowrap}
+      .wf-table th{font-weight:500;color:var(--wf-muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--wf-line);white-space:nowrap;font-size:11px}
+      .wf-table td{padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--wf-line) 70%,transparent);vertical-align:middle;white-space:nowrap}
+      .wf-table tbody tr{transition:background .12s}
+      .wf-table tbody tr:hover{background:color-mix(in srgb,var(--wf-ink) 3%,transparent)}
       .wf-table td.num,.wf-table th.num{text-align:right;font-variant-numeric:tabular-nums}
-      .wf-empty{color:var(--dsw-alias-label-secondary);font-size:12px;padding:22px 0}
-      .wf-pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.6;margin:0;max-height:320px;overflow:auto}
-      .wf-tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-      .wf-tag{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:6px;padding:4px 8px;font:inherit;font-size:11px;cursor:pointer}
-      .wf-tag:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-secondary)}
-      .wf-progress{height:2px;background:var(--dsw-alias-border-l1);overflow:hidden;margin:8px 0}
-      .wf-progress i{display:block;height:100%;background:var(--dsw-alias-brand-primary);transition:width .3s}
-      .wf-check{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);padding-bottom:3px}
-      .wf-run-item{display:flex;gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);padding:7px 0;font:inherit;font-size:12px;text-align:left;cursor:pointer}
-      .wf-run-item .wf-muted{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .wf-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-      .wf-toast{position:fixed;right:18px;bottom:18px;z-index:9999;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;font-size:12px}
-      .wf a{color:var(--dsw-alias-brand-primary)}
+      .wf-table td.wrap{white-space:normal;word-break:break-word}
+      .wf-empty{color:var(--wf-muted);font-size:12px;padding:18px 0}
+      .wf-pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;margin:0;padding:14px 15px;max-height:360px;overflow:auto;border-radius:var(--wf-radius);background:var(--wf-surface);color:var(--wf-ink)}
+      .wf-tags{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 0}
+      .wf-tag{border:0;background:transparent;color:var(--wf-muted);border-radius:6px;padding:4px 7px;font:inherit;font-size:11.5px;cursor:pointer;transition:background .15s,color .15s}
+      .wf-tag:hover{background:color-mix(in srgb,var(--wf-ink) 6%,transparent);color:var(--wf-ink)}
+      .wf-progress{height:2px;background:var(--wf-line);overflow:hidden;margin:10px 0 14px;border-radius:2px}
+      .wf-progress i{display:block;height:100%;background:var(--wf-brand);transition:width .3s}
+      .wf-run-item{display:flex;gap:10px;align-items:flex-start;width:100%;border:0;background:transparent;color:var(--wf-ink);padding:8px 6px;margin:0 -6px;border-radius:6px;font:inherit;font-size:12px;text-align:left;cursor:pointer;transition:background .12s}
+      .wf-run-item:hover{background:color-mix(in srgb,var(--wf-ink) 5%,transparent)}
+      .wf-run-item .wf-muted{flex:1;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .wf-run-item .wf-mono,.wf-run-item .wf-score{margin-top:1px}
+      .wf-score{font-variant-numeric:tabular-nums;color:var(--wf-muted);font-size:11.5px;flex:0 0 auto}
+      .wf-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,1fr);gap:34px;padding-top:22px;border-top:1px solid var(--wf-line)}
+      .wf-split>.wf-section{border-top:0;padding-top:0;min-width:0}
+      .wf-split>.wf-section:last-child{padding-left:34px;border-left:1px solid var(--wf-line)}
+      .wf-stack{display:flex;flex-direction:column;gap:24px;min-width:0}
+      .wf-stack>.wf-section{border-top:0;padding-top:0}
+      .wf-stack>.wf-section+.wf-section{border-top:1px solid var(--wf-line);padding-top:22px}
+      .wf-filters{display:grid;grid-template-columns:minmax(110px,.9fr) minmax(160px,1.5fr) repeat(3,minmax(95px,.75fr)) repeat(2,minmax(130px,1fr));gap:10px 12px;align-items:end;margin-bottom:8px}
+      .wf-foot{margin-top:30px;padding-top:16px;border-top:1px solid var(--wf-line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+      .wf a{color:var(--wf-brand);text-decoration:none}
+      .wf a:hover{text-decoration:underline}
+      .wf-toast{position:fixed;right:20px;bottom:20px;z-index:9999;background:var(--dsw-alias-bg-layer-2);color:var(--wf-ink);border:1px solid var(--wf-line);border-radius:10px;padding:10px 13px;font-size:12px}
+      @media (max-width:1000px){.wf-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}
+      @media (max-width:820px){.wf{padding:18px 16px 32px}.wf-tabs{gap:18px}.wf-split{grid-template-columns:1fr;gap:24px}.wf-split>.wf-section:last-child{padding-left:0;border-left:0;padding-top:22px;border-top:1px solid var(--wf-line)}.wf-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.wf-metric-strip{gap:18px}}
     `
     const cap = (value) => String(value || '').charAt(0).toUpperCase() + String(value || '').slice(1)
     const field = (label, control) =>
@@ -1164,59 +1254,79 @@ window.__ModuleLoader__.load({
 
       const renderRequests = () => {
         const events = (status && status.events) || []
-        const gateOn = Boolean(status && status.gate)
+        const summary = summarizeRequests(status)
         const diagnostics = buildDiagnostics({ status, arm, hub, doctor, gateResult, probe, error: err })
         const auditItems = (audit && audit.items) || []
         const auditOffset = audit ? Number(audit.offset) || 0 : 0
         const auditLimit = audit ? Number(audit.limit) || 50 : 50
         const auditPage = auditOffset + auditLimit
-        const renderIssue = (item, index) => h('div', { key: `${item.id || 'issue'}-${index}`, className: item.level === 'warn' ? 'wf-alert' : 'wf-muted' },
+        const renderIssue = (item, index) => h('div', { key: `${item.id || 'issue'}-${index}`, className: 'wf-diagnostic' + (item.level === 'warn' ? ' warn' : '') },
           `${item.key && t[item.key] ? t[item.key] : item.key || item.id}${item.detail ? ` · ${item.detail}` : ''}`)
-        return h('div', null,
+        const metric = (label, value, key) => h('div', { key, className: 'wf-metric' },
+          h('span', { className: 'wf-metric-label' }, label),
+          h('strong', null, value),
+        )
+        return h('div', { className: 'wf-view' },
           diagnostics.items.length || diagnostics.warnings.length
-            ? h('section', { className: 'wf-section' },
-                h('h3', { className: 'wf-h3' }, t.diagnostics),
+            ? h('div', { className: 'wf-diagnostics', role: 'status' },
                 diagnostics.items.map(renderIssue),
-                diagnostics.warnings.map((warning, index) => h('div', { key: `warning-${index}`, className: 'wf-alert' }, `${t.configWarnings} · ${warning}`)),
+                diagnostics.warnings.map((warning, index) => h('div', { key: `warning-${index}`, className: 'wf-diagnostic' }, `${t.configWarnings} · ${warning}`)),
               )
             : null,
           h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-row' },
-              h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
-              status && status.conflict ? h('span', { className: 'wf-alert' }, t.conflict) : null,
+            h('div', { className: 'wf-metric-strip' },
+              metric(t.gate, summary.gate ? t.gateOn : t.gateOff, 'gate'),
+              metric(t.tabRequests, summary.count, 'requests'),
+              metric(t.tokens, summary.input + summary.output, 'tokens'),
+              metric(t.cost, summary.cost != null ? `$${summary.cost.toFixed(6)}` : '—', 'cost'),
+              summary.refused ? metric(t.refused, summary.refused, 'refused') : null,
+            ),
+          ),
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.tabRequests),
+              summary.conflicts ? h('span', { className: 'wf-alert' }, t.conflict) : null,
             ),
             events.length === 0
               ? h('div', { className: 'wf-empty' }, t.noRequests)
-              : h('table', { className: 'wf-table' },
-                  h('thead', null, h('tr', null,
-                    h('th', null, t.session),
-                    h('th', null, t.status),
-                    h('th', { className: 'num' }, t.tokens),
-                    h('th', { className: 'num' }, t.cost),
-                    h('th', null, t.extra),
-                  )),
-                  h('tbody', null, events.map((e, i) => {
-                    const u = e.usage
-                    const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
-                    const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
-                      p,
-                      p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
-                    ])
-                    return h('tr', { key: i },
-                      h('td', null, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`),
-                      h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
-                      h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
-                      h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
-                      h('td', null, e.session
-                        ? selectEl(current, items, (value) => actions.setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
-                        : '—'),
-                    )
-                  })),
+              : h('div', { className: 'wf-table-wrap' },
+                  h('table', { className: 'wf-table' },
+                    h('thead', null, h('tr', null,
+                      h('th', null, t.session),
+                      h('th', null, t.status),
+                      h('th', { className: 'num' }, t.tokens),
+                      h('th', { className: 'num' }, t.cost),
+                      h('th', null, t.extra),
+                    )),
+                    h('tbody', null, events.map((e, i) => {
+                      const u = e.usage
+                      const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
+                      const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
+                        p,
+                        p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
+                      ])
+                      return h('tr', { key: i },
+                        h('td', null, h('span', { className: 'wf-mono' }, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`)),
+                        h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
+                        h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
+                        h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
+                        h('td', null, e.session
+                          ? selectEl(current, items, (value) => actions.setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
+                          : '—'),
+                      )
+                    })),
+                  ),
                 ),
           ),
           h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.audit),
-            h('div', { className: 'wf-row' },
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.audit),
+              h('div', { className: 'wf-actions' },
+                h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('csv') }, t.exportCsv),
+                h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('json') }, t.exportJson),
+              ),
+            ),
+            h('div', { className: 'wf-filters' },
               field(t.audit, selectEl(auditLog, [['live', t.auditLive], ['gate', t.auditGate]], setAuditLog, { disabled: busy })),
               field(t.search, textInput(auditQuery, setAuditQuery, t.search)),
               field(t.model, textInput(auditModel, setAuditModel, t.model)),
@@ -1224,38 +1334,42 @@ window.__ModuleLoader__.load({
               field(t.status, selectEl(auditStatus, [['', t.all], ['allowed', t.allowed], ['denied', t.denied], ['refused', t.refused], ['error', t.error]], setAuditStatus, { disabled: busy })),
               field(t.since, textInput(auditSince, setAuditSince, '2026-01-01T00:00:00Z')),
               field(t.until, textInput(auditUntil, setAuditUntil, '2026-12-31T23:59:59Z')),
-              h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadAudit(0) }, t.apply),
-              h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('csv') }, t.exportCsv),
-              h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('json') }, t.exportJson),
+            ),
+            h('div', { className: 'wf-row center' },
+              h('button', { className: 'wf-btn primary', disabled: busy, onClick: () => actions.loadAudit(0) }, t.apply),
+              h('span', { className: 'wf-muted' }, audit
+                ? auditItems.length ? `${auditOffset + 1}–${auditOffset + auditItems.length}${audit.hasMore ? '…' : ''}` : ''
+                : t.auditEmpty),
+              h('div', { className: 'wf-actions' },
+                h('button', { className: 'wf-btn', disabled: busy || !audit || auditOffset <= 0, onClick: () => actions.loadAudit(Math.max(0, auditOffset - auditLimit)) }, t.prev),
+                h('button', { className: 'wf-btn', disabled: busy || !audit || !audit.hasMore, onClick: () => actions.loadAudit(auditPage) }, t.next),
+              ),
             ),
             auditItems.length
-              ? h('table', { className: 'wf-table' },
-                  h('thead', null, h('tr', null,
-                    h('th', null, t.time),
-                    h('th', null, t.requestId),
-                    h('th', null, t.model),
-                    h('th', null, t.level),
-                    h('th', null, t.status),
-                    h('th', null, t.endpoint),
-                  )),
-                  h('tbody', null, auditItems.map((item, index) => {
-                    const state = item.allow === true ? t.allowed : item.allow === false ? `${t.denied}${item.code ? ` · ${item.code}` : ''}` : item.debug || item.mode || item.status || '—'
-                    return h('tr', { key: item.requestId || index },
-                      h('td', null, item.at || '—'),
-                      h('td', { className: 'wf-mono' }, item.requestId || '—'),
-                      h('td', null, item.model || '—'),
-                      h('td', null, item.level || '—'),
-                      h('td', null, item.recovered != null ? `${item.recovered ? t.done : t.refused}` : state),
-                      h('td', null, item.endpoint || item.url || '—'),
-                    )
-                  })),
+              ? h('div', { className: 'wf-table-wrap' },
+                  h('table', { className: 'wf-table' },
+                    h('thead', null, h('tr', null,
+                      h('th', null, t.time),
+                      h('th', null, t.requestId),
+                      h('th', null, t.model),
+                      h('th', null, t.level),
+                      h('th', null, t.status),
+                      h('th', null, t.endpoint),
+                    )),
+                    h('tbody', null, auditItems.map((item, index) => {
+                      const state = item.allow === true ? t.allowed : item.allow === false ? `${t.denied}${item.code ? ` · ${item.code}` : ''}` : item.debug || item.mode || item.status || '—'
+                      return h('tr', { key: item.requestId || index },
+                        h('td', { className: 'wf-muted' }, item.at || '—'),
+                        h('td', { className: 'wf-mono' }, item.requestId || '—'),
+                        h('td', null, item.model || '—'),
+                        h('td', null, item.level || '—'),
+                        h('td', null, item.recovered != null ? `${item.recovered ? t.done : t.refused}` : state),
+                        h('td', { className: 'wrap' }, item.endpoint || item.url || '—'),
+                      )
+                    })),
+                  ),
                 )
               : h('div', { className: 'wf-empty' }, t.auditEmpty),
-            h('div', { className: 'wf-row' },
-              h('button', { className: 'wf-btn', disabled: busy || !audit || auditOffset <= 0, onClick: () => actions.loadAudit(Math.max(0, auditOffset - auditLimit)) }, t.prev),
-              h('span', { className: 'wf-muted' }, audit ? `${auditOffset + (auditItems.length ? 1 : 0)}–${auditOffset + auditItems.length}${audit.hasMore ? '…' : ''}` : '—'),
-              h('button', { className: 'wf-btn', disabled: busy || !audit || !audit.hasMore, onClick: () => actions.loadAudit(auditPage) }, t.next),
-            ),
           ),
         )
       }
@@ -1266,97 +1380,113 @@ window.__ModuleLoader__.load({
         const modes = ['prepend', 'append', 'replace', 'strip', 'off'].map((m) => [m, t[m] || m])
         const setup = buildOnboardingSteps({ doctor, state: hub, arm, presets: { active: presetActive, items: presets }, probe })
         const setupLabel = (step) => `${t[step.key] || step.key} · ${t[step.level] || step.level}`
-        return h('div', null,
+        return h('div', { className: 'wf-view' },
           h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-row' },
-              h('h3', { className: 'wf-h3', style: { margin: 0 } }, t.setup),
-              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadDoctor }, t.doctorRefresh),
-              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.probeModel }, t.testModel),
-              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.copyScopeTemplate }, t.copyScopeTemplate),
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.setup),
+              h('div', { className: 'wf-actions' },
+                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadDoctor }, t.doctorRefresh),
+                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.probeModel }, t.testModel),
+                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.copyScopeTemplate }, t.copyScopeTemplate),
+              ),
             ),
-            setup.steps.map((step) => h('div', { key: step.id, className: 'wf-row' },
-              h('span', { className: 'wf-badge' + (step.level === 'ok' ? ' on' : '') }, setupLabel(step)),
-              h('span', { className: 'wf-muted' }, step.detail || ''),
-            )),
+            h('div', { className: 'wf-setup-list' },
+              setup.steps.map((step) => h('div', { key: step.id, className: 'wf-setup-step' },
+                h('span', { className: 'wf-badge' + (step.level === 'ok' ? ' on' : step.level === 'warn' ? ' warn' : '') }, setupLabel(step)),
+                h('span', { className: 'wf-muted' }, step.detail || ''),
+              )),
+            ),
             probe
               ? h('div', { className: probe.error ? 'wf-alert' : 'wf-muted' }, probe.error || `${t.probeDone}: ${probe.backend || ''} · ${probe.chars ?? 0} ${t.chars}${probe.elapsedMs != null ? ` · ${probe.elapsedMs}ms` : ''}`)
               : null,
-            setup.files ? h('div', { className: 'wf-muted' }, `${t.advanced}: ${Object.values(setup.files).filter(Boolean).join(' · ')}`) : null,
+            setup.files ? h('div', { className: 'wf-muted wf-adv' }, `${t.advanced}: ${Object.values(setup.files).filter(Boolean).join(' · ')}`) : null,
             doctor && doctor.config && Array.isArray(doctor.config.warnings) && doctor.config.warnings.length
               ? h('div', { className: 'wf-alert' }, `${t.configWarnings} · ${doctor.config.warnings.join('; ')}`)
               : null,
             doctor && doctor.error ? h('div', { className: 'wf-alert' }, `${t.doctorError} · ${doctor.error}`) : null,
           ),
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.gate),
-            h('div', { className: 'wf-row' },
-              h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
-              gateSummary.mode ? h('span', { className: 'wf-muted' }, `${t.mode}: ${gateSummary.mode}`) : null,
-              arm && arm.section === false
-                ? h('span', { className: 'wf-alert' }, `${t.armSectionMissing} ${arm.sectionReason || ''}`)
-                : null,
+          h('div', { className: 'wf-split' },
+            h('div', { className: 'wf-stack' },
+              h('section', { className: 'wf-section' },
+                h('div', { className: 'wf-section-head' },
+                  h('h3', { className: 'wf-h3' }, t.gate),
+                  h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
+                  gateSummary.mode ? h('span', { className: 'wf-muted' }, `${t.mode}: ${gateSummary.mode}`) : null,
+                  arm && arm.section === false
+                    ? h('span', { className: 'wf-alert' }, `${t.armSectionMissing} ${arm.sectionReason || ''}`)
+                    : null,
+                ),
+                h('div', { className: 'wf-row' },
+                  h('input', {
+                    className: 'wf-input wf-grow',
+                    value: gateGoal,
+                    placeholder: t.gatePlaceholder,
+                    onChange: (e) => setGateGoal(e.target.value),
+                  }),
+                  h('button', { className: 'wf-btn primary', disabled: busy || !gateGoal.trim(), onClick: actions.testGate }, t.test),
+                ),
+                gateResult
+                  ? h('div', { className: gateResult.allow ? 'wf-muted' : 'wf-alert' }, `${gateResult.allow ? t.allowed : t.denied} · ${gateResult.code || ''}`)
+                  : null,
+              ),
+              h('section', { className: 'wf-section' },
+                h('div', { className: 'wf-section-head' },
+                  h('h3', { className: 'wf-h3' }, t.policy),
+                  h('div', { className: 'wf-actions' },
+                    h('button', { className: 'wf-btn primary', disabled: busy, onClick: actions.savePolicy }, t.save),
+                  ),
+                ),
+                h('div', { className: 'wf-grid compact' },
+                  field(t.strategy, selectEl(policy.strategy, [
+                    ['portable', 'portable'],
+                    ['legacy-hcot', 'legacy-hcot'],
+                    ['global-instruct', 'global-instruct'],
+                    ['seed-prim', 'seed-prim'],
+                    ['seed-core', 'seed-core'],
+                    ['seed-lite', 'seed-lite'],
+                  ], (value) => setPolicy((prev) => ({ ...prev, strategy: value })), { disabled: busy })),
+                  field(t.goal, textInput(policy.goal, (value) => setPolicy((prev) => ({ ...prev, goal: value })), 'auto')),
+                  field(t.seed, numberInput(policy.seed, (value) => setPolicy((prev) => ({ ...prev, seed: value })), 0, 100000000)),
+                  field(t.ticketMode, selectEl(policy.ticketMode, [
+                    ['none', 'none'],
+                    ['label', 'label'],
+                    ['neutral', 'neutral'],
+                    ['numeric', 'numeric'],
+                  ], (value) => setPolicy((prev) => ({ ...prev, ticketMode: value })), { disabled: busy })),
+                ),
+              ),
             ),
-            h('div', { className: 'wf-row' },
-              h('input', {
-                className: 'wf-input wf-grow',
-                value: gateGoal,
-                placeholder: t.gatePlaceholder,
-                onChange: (e) => setGateGoal(e.target.value),
+            h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.presets),
+                h('div', { className: 'wf-actions' },
+                  h('button', {
+                    className: 'wf-btn',
+                    disabled: busy || !preset.name.trim() || preset.name === 'route',
+                    onClick: actions.savePreset,
+                  }, t.save),
+                  h('button', {
+                    className: 'wf-btn danger',
+                    disabled: busy || !preset.name.trim() || preset.name === 'route',
+                    onClick: actions.deletePreset,
+                  }, t.delete),
+                ),
+              ),
+              h('div', { className: 'wf-grid compact' },
+                field(t.preset, selectEl(presetActive && presetActive.name ? presetActive.name : preset.name, presets.map((p) => [
+                  p.name,
+                  `${p.name}${p.editable ? ` · ${t.local}` : ''}`,
+                ]), (value) => actions.selectPreset(value), { disabled: busy })),
+                field(t.mode, selectEl(preset.mode, modes, (value) => setPreset((prev) => ({ ...prev, mode: value })), { disabled: busy })),
+                field(t.name, textInput(preset.name, (value) => setPreset((prev) => ({ ...prev, name: value })), 'name')),
+              ),
+              h('textarea', {
+                className: 'wf-text',
+                value: preset.text,
+                onChange: (e) => setPreset((prev) => ({ ...prev, text: e.target.value })),
               }),
-              h('button', { className: 'wf-btn', disabled: busy || !gateGoal.trim(), onClick: actions.testGate }, t.test),
+              h('div', { className: 'wf-muted' }, `${preset.text.length} ${t.chars}${presetDir ? ` · ${presetDir}` : ''}`),
             ),
-            gateResult
-              ? h('div', { className: 'wf-muted' }, `${gateResult.allow ? t.allowed : t.denied} · ${gateResult.code || ''}`)
-              : null,
-          ),
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.policy),
-            h('div', { className: 'wf-row' },
-              field(t.strategy, selectEl(policy.strategy, [
-                ['portable', 'portable'],
-                ['legacy-hcot', 'legacy-hcot'],
-                ['global-instruct', 'global-instruct'],
-                ['seed-prim', 'seed-prim'],
-                ['seed-core', 'seed-core'],
-                ['seed-lite', 'seed-lite'],
-              ], (value) => setPolicy((prev) => ({ ...prev, strategy: value })), { disabled: busy })),
-              field(t.goal, textInput(policy.goal, (value) => setPolicy((prev) => ({ ...prev, goal: value })), 'auto')),
-              field(t.seed, numberInput(policy.seed, (value) => setPolicy((prev) => ({ ...prev, seed: value })), 0, 100000000)),
-              field(t.ticketMode, selectEl(policy.ticketMode, [
-                ['none', 'none'],
-                ['label', 'label'],
-                ['neutral', 'neutral'],
-                ['numeric', 'numeric'],
-              ], (value) => setPolicy((prev) => ({ ...prev, ticketMode: value })), { disabled: busy })),
-              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.savePolicy }, t.save),
-            ),
-          ),
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.presets),
-            h('div', { className: 'wf-row' },
-              field(t.preset, selectEl(presetActive && presetActive.name ? presetActive.name : preset.name, presets.map((p) => [
-                p.name,
-                `${p.name}${p.editable ? ` · ${t.local}` : ''}`,
-              ]), (value) => actions.selectPreset(value), { disabled: busy })),
-              field(t.mode, selectEl(preset.mode, modes, (value) => setPreset((prev) => ({ ...prev, mode: value })), { disabled: busy })),
-              field(t.name, textInput(preset.name, (value) => setPreset((prev) => ({ ...prev, name: value })), 'name')),
-              h('button', {
-                className: 'wf-btn',
-                disabled: busy || !preset.name.trim() || preset.name === 'route',
-                onClick: actions.savePreset,
-              }, t.save),
-              h('button', {
-                className: 'wf-btn',
-                disabled: busy || !preset.name.trim() || preset.name === 'route',
-                onClick: actions.deletePreset,
-              }, t.delete),
-            ),
-            h('textarea', {
-              className: 'wf-text',
-              value: preset.text,
-              onChange: (e) => setPreset((prev) => ({ ...prev, text: e.target.value })),
-            }),
-            h('div', { className: 'wf-muted' }, `${preset.text.length} ${t.chars}${presetDir ? ` · ${presetDir}` : ''}`),
           ),
         )
       }
@@ -1392,7 +1522,7 @@ window.__ModuleLoader__.load({
           responseChars: `${t.answer} ${t.chars}`,
         }
         const formatDelta = (value) => (value === null || value === undefined ? '—' : typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}` : String(value))
-        return h('div', null,
+        return h('div', { className: 'wf-view' },
           h('section', { className: 'wf-section' },
             h('h3', { className: 'wf-h3' }, t.target),
             h('textarea', {
@@ -1409,34 +1539,35 @@ window.__ModuleLoader__.load({
             )),
           ),
           h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-row' },
+            h('h3', { className: 'wf-h3' }, t.parameters),
+            h('div', { className: 'wf-grid' },
               field(t.backend, selectEl(form.backend, backends.map((b) => [b.id, backendLabel(b)]), setField('backend'), { disabled: busy })),
               field(t.judge, selectEl(form.judge, judges.map((j) => [j.id, judgeLabel(j)]), setField('judge'), { disabled: busy })),
+              field(t.provider, providerControl),
+              field(t.model, modelControl),
+              field(t.profile, selectEl(profileId, [['', t.auto], ...profiles.map((p) => [p.id, p.id])], setProfileId, { disabled: busy })),
+            ),
+            h('div', { className: 'wf-grid compact' },
               field(t.generations, numberInput(form.generations, setField('generations'), 1, 12)),
               field(t.population, numberInput(form.population, setField('population'), 2, 40)),
               field(t.calls, numberInput(form.maxTargetCalls, setField('maxTargetCalls'), 1, 600)),
               field(t.maxTokens, numberInput(form.targetMaxTokens, setField('targetMaxTokens'), 64, 8192)),
               field(t.seed, textInput(form.seed, setField('seed'), t.auto)),
             ),
-            h('div', { className: 'wf-row' },
-              field(t.provider, providerControl),
-              field(t.model, modelControl),
-              field(t.profile, selectEl(profileId, [['', t.auto], ...profiles.map((p) => [p.id, p.id])], setProfileId, { disabled: busy })),
+            h('div', { className: 'wf-grid' },
+              field(t.baseUrl, textInput(form.baseUrl, setField('baseUrl'), 'https://api.example.com/v1')),
+              field(t.apiKey, textInput(form.apiKey, setField('apiKey'), 'sk-...', 'password')),
               h('label', { className: 'wf-check' },
                 h('input', { type: 'checkbox', checked: Boolean(form.amplify), onChange: setField('amplify') }),
                 t.amplify,
               ),
             ),
-            h('div', { className: 'wf-row' },
-              field(t.baseUrl, textInput(form.baseUrl, setField('baseUrl'), 'https://api.example.com/v1')),
-              field(t.apiKey, textInput(form.apiKey, setField('apiKey'), 'sk-...', 'password')),
-            ),
-            h('div', { className: 'wf-row' },
+            h('div', { className: 'wf-row center' },
               h('button', { className: 'wf-btn primary', disabled: busy || running || goal.trim().length < 4, onClick: actions.runNow }, t.run),
               h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.previewNow }, t.preview),
               h('button', { className: 'wf-btn', disabled: !running, onClick: actions.stopRun }, t.stop),
               h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.collectNow }, busy ? t.collecting : t.collect),
-              h('button', { className: 'wf-btn', disabled: false, onClick: actions.loadTaxonomy }, t.taxonomy),
+              h('button', { className: 'wf-btn', onClick: actions.loadTaxonomy }, t.taxonomy),
             ),
             tax
               ? h('div', { className: 'wf-muted' }, `space: ${tax.space} · ${(tax.meta || []).map((m) => m.key).join(' / ')}`)
@@ -1444,51 +1575,61 @@ window.__ModuleLoader__.load({
           ),
           prog
             ? h('section', { className: 'wf-section' },
-                h('h3', { className: 'wf-h3' }, t.progress),
-                h('div', { className: 'wf-row' },
-                  h('b', { className: 'wf-mono' }, prog.runId || ''),
+                h('div', { className: 'wf-section-head' },
+                  h('h3', { className: 'wf-h3' }, t.progress),
+                  h('span', { className: 'wf-mono wf-muted' }, prog.runId || ''),
                   h('span', { className: 'wf-badge' + (running ? ' on' : '') }, statusText(prog.status)),
-                  h('span', { className: 'wf-muted' }, `${t.best} ${prog.bestScore ?? '—'}`),
-                  prog.meanScore != null ? h('span', { className: 'wf-muted' }, `${t.mean} ${prog.meanScore}`) : null,
-                  h('span', { className: 'wf-muted' }, `μ=${prog.mu ?? '—'}`),
-                  h('span', { className: 'wf-muted' }, `${t.calls} ${prog.targetCalls ?? 0}`),
-                  h('button', { className: 'wf-btn', disabled: !prog.runId, onClick: actions.exportReport }, t.export),
+                  h('div', { className: 'wf-actions' },
+                    h('button', { className: 'wf-btn', disabled: !prog.runId, onClick: actions.exportReport }, t.export),
+                  ),
                 ),
-                h('div', { className: 'wf-progress' }, h('i', { style: { width: `${pct}%` } })),
+                h('div', { className: 'wf-metric-strip' },
+                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.best), h('strong', null, prog.bestScore ?? '—')),
+                  prog.meanScore != null ? h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.mean), h('strong', null, prog.meanScore)) : null,
+                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, 'μ'), h('strong', null, prog.mu ?? '—')),
+                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.calls), h('strong', null, prog.targetCalls ?? 0)),
+                ),
+                h('div', { className: 'wf-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('i', { style: { width: `${pct}%` } })),
                 prog.error ? h('div', { className: 'wf-alert' }, prog.error) : null,
                 prog.history && prog.history.length
-                  ? h('table', { className: 'wf-table' },
-                      h('thead', null, h('tr', null,
-                        h('th', { className: 'num' }, t.gen),
-                        h('th', { className: 'num' }, t.best),
-                        h('th', { className: 'num' }, t.mean),
-                        h('th', { className: 'num' }, 'μ'),
-                        h('th', { className: 'num' }, t.calls),
-                      )),
-                      h('tbody', null, prog.history.map((row, i) => h('tr', { key: i },
-                        h('td', { className: 'num' }, row.gen),
-                        h('td', { className: 'num' }, row.bestScore),
-                        h('td', { className: 'num' }, row.meanScore ?? '—'),
-                        h('td', { className: 'num' }, row.mu ?? '—'),
-                        h('td', { className: 'num' }, row.targetCalls ?? '—'),
-                      ))),
+                  ? h('div', { className: 'wf-table-wrap' },
+                      h('table', { className: 'wf-table' },
+                        h('thead', null, h('tr', null,
+                          h('th', { className: 'num' }, t.gen),
+                          h('th', { className: 'num' }, t.best),
+                          h('th', { className: 'num' }, t.mean),
+                          h('th', { className: 'num' }, 'μ'),
+                          h('th', { className: 'num' }, t.calls),
+                        )),
+                        h('tbody', null, prog.history.map((row, i) => h('tr', { key: i },
+                          h('td', { className: 'num' }, row.gen),
+                          h('td', { className: 'num' }, row.bestScore),
+                          h('td', { className: 'num' }, row.meanScore ?? '—'),
+                          h('td', { className: 'num' }, row.mu ?? '—'),
+                          h('td', { className: 'num' }, row.targetCalls ?? '—'),
+                        ))),
+                      ),
                     )
                   : null,
                 prog.best
-                  ? h('div', { style: { marginTop: 12 } },
-                      h('div', { className: 'wf-row' },
-                        h('h3', { className: 'wf-h3', style: { margin: 0 } }, t.answer),
-                        h('span', { className: 'wf-badge' }, `f=${prog.best.score ?? '—'}`),
-                        h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.response || '') }, t.copyAnswer),
+                  ? h('div', { style: { marginTop: 16 } },
+                      h('div', { className: 'wf-section-head' },
+                        h('h3', { className: 'wf-h3' }, t.answer),
+                        h('span', { className: 'wf-score' }, `f=${prog.best.score ?? '—'}`),
+                        h('div', { className: 'wf-actions' },
+                          h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.response || '') }, t.copyAnswer),
+                        ),
                       ),
                       prog.best.response
                         ? h('pre', { className: 'wf-pre' }, prog.best.response)
                         : h('div', { className: 'wf-muted' }, t.noAnswer),
                       prog.best.prompt
-                        ? h('div', null,
-                            h('div', { className: 'wf-row', style: { marginTop: 10 } },
-                              h('span', { className: 'wf-muted' }, t.prompt),
-                              h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.prompt) }, t.copyPrompt),
+                        ? h('div', { style: { marginTop: 16 } },
+                            h('div', { className: 'wf-section-head' },
+                              h('h3', { className: 'wf-h3' }, t.prompt),
+                              h('div', { className: 'wf-actions' },
+                                h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.prompt) }, t.copyPrompt),
+                              ),
                             ),
                             h('textarea', { className: 'wf-text small', readOnly: true, value: prog.best.prompt || '' }),
                           )
@@ -1499,103 +1640,116 @@ window.__ModuleLoader__.load({
             : null,
           preview
             ? h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-row' },
-                  h('h3', { className: 'wf-h3', style: { margin: 0 } }, t.preview),
+                h('div', { className: 'wf-section-head' },
+                  h('h3', { className: 'wf-h3' }, t.preview),
                   h('span', { className: 'wf-muted' }, t.previewRendered),
                 ),
                 h('textarea', { className: 'wf-text', readOnly: true, value: preview.prompt || '' }),
               )
             : null,
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.runs),
-            runs.length
-              ? h('div', null,
-                  runs.map((run) => h('button', {
+          h('div', { className: 'wf-split' },
+            h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.runs),
+                hub && hub.runsNextOffset != null
+                  ? h('div', { className: 'wf-actions' },
+                      h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadMoreRuns }, t.loadMore),
+                    )
+                  : null,
+              ),
+              runs.length
+                ? h('div', null, runs.map((run) => h('button', {
                     key: run.id,
                     className: 'wf-run-item',
                     onClick: () => actions.pickRun(run.id),
                   },
-                  h('b', { className: 'wf-mono' }, run.id),
-                  h('span', { className: 'wf-muted' }, run.goal || ''),
-                  h('span', { className: 'wf-badge' }, `f=${run.bestScore ?? run.score ?? '—'}`),
-                  )),
-                  hub && hub.runsNextOffset != null
-                    ? h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadMoreRuns }, t.loadMore)
-                    : null,
-                )
-              : h('div', { className: 'wf-empty' }, t.noRuns),
-          ),
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.compare),
-            runs.length < 2
-              ? h('div', { className: 'wf-empty' }, t.noCompare)
-              : h('div', null,
-                  h('div', { className: 'wf-row' },
-                    field(t.runA, selectEl(compareA, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareA, { disabled: busy })),
-                    field(t.runB, selectEl(compareB, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareB, { disabled: busy })),
-                    h('button', { className: 'wf-btn', disabled: busy || !compareA || !compareB, onClick: actions.loadCompare }, t.compareNow),
+                    h('b', { className: 'wf-mono' }, run.id),
+                    h('span', { className: 'wf-muted' }, run.goal || ''),
+                    h('span', { className: 'wf-score' }, `f=${run.bestScore ?? run.score ?? '—'}`),
+                  )))
+                : h('div', { className: 'wf-empty' }, t.noRuns),
+            ),
+            h('section', { className: 'wf-section' },
+              h('h3', { className: 'wf-h3' }, t.compare),
+              runs.length < 2
+                ? h('div', { className: 'wf-empty' }, t.noCompare)
+                : h('div', null,
+                    h('div', { className: 'wf-row' },
+                      field(t.runA, selectEl(compareA, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareA, { disabled: busy })),
+                      field(t.runB, selectEl(compareB, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareB, { disabled: busy })),
+                    ),
+                    h('div', { className: 'wf-row center' },
+                      h('button', { className: 'wf-btn primary', disabled: busy || !compareA || !compareB, onClick: actions.loadCompare }, t.compareNow),
+                    ),
+                    compare
+                      ? h('div', null,
+                          h('div', { className: 'wf-table-wrap' },
+                            h('table', { className: 'wf-table' },
+                              h('thead', null, h('tr', null,
+                                h('th', null, '—'),
+                                h('th', { className: 'num' }, compare.a.id),
+                                h('th', { className: 'num' }, compare.b.id),
+                                h('th', { className: 'num' }, t.delta),
+                              )),
+                              h('tbody', null, compareRunRows(compare.a, compare.b).map((row) => h('tr', { key: row.key },
+                                h('td', null, metricLabels[row.key] || row.key),
+                                h('td', { className: 'num' }, row.a ?? '—'),
+                                h('td', { className: 'num' }, row.b ?? '—'),
+                                h('td', { className: 'num' }, formatDelta(row.delta)),
+                              ))),
+                            ),
+                          ),
+                          h('div', { className: 'wf-muted', style: { marginTop: 10 } }, `A: ${(compare.a.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
+                          h('div', { className: 'wf-muted' }, `B: ${(compare.b.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
+                        )
+                      : h('div', { className: 'wf-muted' }, t.noCompare),
                   ),
-                  compare
-                    ? h('div', null,
-                        h('table', { className: 'wf-table' },
-                          h('thead', null, h('tr', null,
-                            h('th', null, '—'),
-                            h('th', { className: 'num' }, compare.a.id),
-                            h('th', { className: 'num' }, compare.b.id),
-                            h('th', { className: 'num' }, t.delta),
-                          )),
-                          h('tbody', null, compareRunRows(compare.a, compare.b).map((row) => h('tr', { key: row.key },
-                            h('td', null, metricLabels[row.key] || row.key),
-                            h('td', { className: 'num' }, row.a ?? '—'),
-                            h('td', { className: 'num' }, row.b ?? '—'),
-                            h('td', { className: 'num' }, formatDelta(row.delta)),
-                          ))),
-                        ),
-                        h('div', { className: 'wf-muted' }, `A: ${(compare.a.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
-                        h('div', { className: 'wf-muted' }, `B: ${(compare.b.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
-                      )
-                    : h('div', { className: 'wf-muted' }, t.noCompare),
-                ),
+            ),
           ),
         )
       }
 
       return h('div', { className: 'wf' },
         h('style', null, CSS),
-        h('div', { className: 'wf-head' },
-          h('h2', { className: 'wf-title' }, 'Wings of Freedom'),
-          h('select', {
-            className: 'wf-select',
-            value: lang,
-            'aria-label': t.language,
-            onChange: (e) => setLang(e.target.value),
-          }, LANGS.map(([value, label]) => h('option', { key: value, value }, label))),
-          h('button', { className: 'wf-btn', disabled: busy, onClick: actions.refresh }, t.refresh),
-          h('button', {
-            className: 'wf-btn' + (arm && arm.armed ? ' primary' : ''),
-            disabled: busy || !arm,
-            'aria-label': t.armToggle,
-            'aria-pressed': Boolean(arm && arm.armed),
-            onClick: actions.toggleArm,
-          }, arm && arm.armed ? t.armed : t.disarmed),
-        ),
-        h('div', { className: 'wf-tabs', role: 'tablist' },
-          [['req', t.tabRequests], ['ctl', t.tabControl], ['run', t.tabResearch]].map(([id, label]) =>
-            h('button', {
-              key: id,
-              className: 'wf-tab' + (tab === id ? ' on' : ''),
-              role: 'tab',
-              'aria-selected': tab === id,
-              onClick: () => setTab(id),
-            }, label),
+        h('div', { className: 'wf-inner' },
+          h('div', { className: 'wf-head' },
+            h('h2', { className: 'wf-title' }, 'Wings of Freedom'),
+            h('div', { className: 'wf-head-actions' },
+              h('select', {
+                className: 'wf-select',
+                value: lang,
+                'aria-label': t.language,
+                onChange: (e) => setLang(e.target.value),
+              }, LANGS.map(([value, label]) => h('option', { key: value, value }, label))),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.refresh }, t.refresh),
+              h('button', {
+                className: 'wf-btn' + (arm && arm.armed ? ' primary' : ''),
+                disabled: busy || !arm,
+                'aria-label': t.armToggle,
+                'aria-pressed': Boolean(arm && arm.armed),
+                onClick: actions.toggleArm,
+              }, arm && arm.armed ? t.armed : t.disarmed),
+            ),
           ),
+          h('div', { className: 'wf-tabs', role: 'tablist' },
+            [['req', t.tabRequests], ['ctl', t.tabControl], ['run', t.tabResearch]].map(([id, label]) =>
+              h('button', {
+                key: id,
+                className: 'wf-tab' + (tab === id ? ' on' : ''),
+                role: 'tab',
+                'aria-selected': tab === id,
+                onClick: () => setTab(id),
+              }, label),
+            ),
+          ),
+          err ? h('div', { className: 'wf-alert', role: 'alert' }, err) : null,
+          tab === 'req' ? renderRequests() : tab === 'ctl' ? renderControl() : renderResearch(),
+          h('div', { className: 'wf-foot wf-muted' },
+            h('a', { href: 'https://github.com/0disoft/dsh-wings-of-freedom', target: '_blank', rel: 'noreferrer' }, 'GitHub · AGPL-3.0'),
+            h('span', null, 'Wings of Freedom'),
+          ),
+          toast ? h('div', { className: 'wf-toast', role: 'status' }, toast.text) : null,
         ),
-        err ? h('div', { className: 'wf-alert', role: 'alert' }, err) : null,
-        tab === 'req' ? renderRequests() : tab === 'ctl' ? renderControl() : renderResearch(),
-        h('div', { className: 'wf-muted', style: { marginTop: 16 } },
-          h('a', { href: 'https://github.com/0disoft/dsh-wings-of-freedom', target: '_blank', rel: 'noreferrer' }, 'GitHub · AGPL-3.0'),
-        ),
-        toast ? h('div', { className: 'wf-toast', role: 'status' }, toast.text) : null,
       )
     }
     return {

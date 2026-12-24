@@ -17,6 +17,7 @@ import {
   buildAuditPath,
   buildComparePath,
   paginate,
+  summarizeRequests,
   filterAuditRows,
   auditCsv,
   auditJson,
@@ -100,6 +101,12 @@ test('pagination and audit filtering handle large and malformed rows', () => {
   assert.deepEqual(filterAuditRows(rows, { since: '2026-12-25T01:30:00.000Z' }).map((row) => row.requestId), ['c']);
   assert.deepEqual(filterAuditRows(rows, { until: '2026-12-25T01:00:00.000Z' }).map((row) => row.requestId), ['a', 'b']);
   assert.deepEqual(filterAuditRows(rows, {}).length, 4);
+  const summary = summarizeRequests({
+    events: [{ usage: { input: 10, cached: 2, output: 5, cost: 0.01 } }, { refused: true }],
+    sessions: { a: 'concise' }, gate: true, armed: true, conflict: false,
+  });
+  assert.deepEqual(summary, { count: 2, input: 10, cached: 2, output: 5, cost: 0.01, refused: 1, conflicts: false, gate: true, armed: true, sessions: 1 });
+  assert.equal(summarizeRequests({ events: [] }).cost, null);
 });
 
 test('audit exports escape CSV values and preserve JSON', () => {

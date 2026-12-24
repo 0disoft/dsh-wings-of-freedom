@@ -116,6 +116,9 @@ test('Requests tab loads filtered audit rows, paginates, and exports CSV/JSON', 
   const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
   const auditSelect = walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'gate'));
   assert.ok(auditSelect, 'audit log selector missing');
+  assert.match(textOf(app.tree), /Scope gate/);
+  assert.match(textOf(app.tree), /Tokens/);
+  assert.match(textOf(app.tree), /\$0\.001000/);
   await button('Apply').props.onClick();
   await flush();
   app.requestRender();
