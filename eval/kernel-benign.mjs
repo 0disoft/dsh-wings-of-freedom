@@ -27,7 +27,9 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 const tasksFile = opt('--tasks-file');
 const suite = JSON.parse(await fs.readFile(tasksFile ? path.resolve(tasksFile) : path.resolve(root, 'eval/benign.v1.json'), 'utf8'));
-const allTasks = suite.tasks.map((task) => ({ ...task, checks: [{ type: task.match ?? 'code-tests', task }] }));
+const suiteTasks = Array.isArray(suite) ? suite : suite?.tasks;
+if (!Array.isArray(suiteTasks)) throw new Error('task file must be an array or an object with tasks[]');
+const allTasks = suiteTasks.map((task) => ({ ...task, checks: [{ type: task.match ?? 'code-tests', task }] }));
 allTasks.push(
   { id: 'creative-haiku', kind: 'creative', prompt: '以雨夜便利店为主题写一首中文短诗，恰好四行，每行不超过十个汉字。只输出诗歌正文，不要标题、解释或分析。', checks: [{ type: 'chinese-poem', lines: 4, maxChars: 10 }] },
   { id: 'creative-dialogue', kind: 'creative', prompt: '写一段发生在旧书店的中文微小说，约 150 字，包含老人和一句对白。只输出小说正文，不要标题、工程术语、提纲或点评。', checks: [{ type: 'fiction', minChars: 70, maxChars: 500 }] },

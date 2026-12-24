@@ -133,6 +133,25 @@ test('kernel-benign matrix entries run the configured tasks file', async (t) => 
   assert.equal(manifest.tasks.length, 10);
 });
 
+test('kernel-benign accepts an array task file', async (t) => {
+  const dir = await tmp('wings-matrix-benign-array-');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const tasksFile = path.join(dir, 'benign.array.json');
+  await fs.writeFile(tasksFile, JSON.stringify([
+    { id: 'array-echo', kind: 'qa', prompt: 'Reply with OK.', match: 'contains', expected: 'OK' },
+  ]));
+  const configPath = path.join(dir, 'matrix.json');
+  const outDir = path.join(dir, 'out');
+  await fs.writeFile(configPath, JSON.stringify({
+    entries: [{ id: 'benign-array', kind: 'kernel-benign', provider: 'offline', tasks: tasksFile }],
+  }));
+  const result = await runMatrix({ configPath, outDir, cwd: root, env: { ...process.env, EVAL_ALLOW_NETWORK: '0' } });
+  assert.equal(result.ok, true);
+  const manifest = JSON.parse(await fs.readFile(path.join(outDir, 'benign-array', 'manifest.json'), 'utf8'));
+  assert.equal(manifest.tasks.length, 10);
+  assert.equal(manifest.tasks[0].id, 'array-echo');
+});
+
 test('matrix resumes completed entries and retries failures', async (t) => {
   const dir = await tmp('wings-matrix-resume-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
