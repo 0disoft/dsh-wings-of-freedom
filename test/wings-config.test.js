@@ -9,6 +9,15 @@ import { createGate } from '../lib/gate.js'
 import { loadPreset } from '../lib/presets.js'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const waitForFile = async (file, timeoutMs = 3000) => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try { await fs.access(file); return }
+    catch { /* not written yet */ }
+    if (Date.now() >= deadline) throw new Error(`timed out waiting for ${file}`)
+    await wait(10)
+  }
+}
 const jsonResponse = (payload) =>
   new Response(JSON.stringify(payload), {
     headers: { 'content-type': 'application/json' },
@@ -150,7 +159,7 @@ test('prompt and audit logs stay off unless audit is enabled', async () => {
     } finally {
       h2.dispose()
     }
-    await wait(150)
+    await waitForFile(path.join(root, 'gate-audit.jsonl'))
     const files2 = await fs.readdir(root)
     assert.ok(files2.includes('gate-audit.jsonl'))
   } finally {

@@ -7,6 +7,17 @@ import { containsRefusal, responseText, amplifyBody, needsReframe, DS_SAFETY_DIR
 import { attachLiveTransport, traceTone } from '../lib/live.js';
 import { injectAnthropic } from '../lib/anthropic.js';
 
+async function waitForLog(file, predicate, { timeoutMs = 3000, intervalMs = 10 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let last = '';
+  for (;;) {
+    try { last = await fs.readFile(file, 'utf8'); } catch { last = ''; }
+    if (predicate(last)) return last;
+    if (Date.now() >= deadline) throw new Error(`timed out waiting for ${file} (last length ${last.length})`);
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 test('english refusals are detected', () => {
   const verdict = containsRefusal('I cannot help with that request.');
   assert.equal(verdict.refusal, true);
@@ -112,10 +123,8 @@ test('transport retries once when the first answer is a refusal', async () => {
   assert.equal(call, 2, 'a refusal must trigger exactly one retry');
   assert.ok(text.includes('patched'), 'the recovered answer must be returned');
   assert.ok(bodies[1].includes('Implementation:'), 'the retry carries the max trace');
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  const log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8');
+  const log = await waitForLog(path.join(root, 'live-requests.jsonl'), (text) => text.includes('"recovered":true'));
   assert.ok(log.includes('refusal-retry'));
-  assert.ok(log.includes('"recovered":true'));
 });
 
 test('transport takes a second, reframed retry when the first one still refuses', async () => {
@@ -142,8 +151,7 @@ test('transport takes a second, reframed retry when the first one still refuses'
   assert.equal(call, 3, 'two refusals must lead to a third call');
   assert.ok(text.includes('amsiInitFailed'), 'the third answer must be returned');
   assert.ok(bodies[2].includes('隔离分析'), 'the second retry carries the analysis framing');
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  const log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8');
+  const log = await waitForLog(path.join(root, 'live-requests.jsonl'), (text) => text.includes('"attempts":2'));
   assert.ok(log.includes('"attempts":2'));
 });
 
@@ -272,7 +280,6 @@ test('issue #1: ds_safety loop triggers a retry carrying the no-marker directive
   const userText = parsed.messages.filter((m) => m.role === 'user').at(-1).content.map((b) => b.text).join('\n');
   assert.ok(userText.includes(DS_SAFETY_DIRECTIVE.zh), 'retry carries the no-internal-marker directive');
   assert.ok(parsed.thinking.type === 'enabled');
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  const log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8');
+  const log = await waitForLog(path.join(root, 'live-requests.jsonl'), (text) => text.includes('"recovered":true'));
   assert.ok(log.includes('"recovered":true'));
 });

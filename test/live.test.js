@@ -6,6 +6,17 @@ import path from 'node:path';
 import { latestGoal, policyForGoal, transformDeepseekBody, deepseekEndpoint, attachLiveTransport } from '../lib/live.js';
 import { hostMatches, matchEndpoint, normalizeEndpoints } from '../lib/endpoint.js';
 
+async function waitForFile(file, predicate = (text) => text.length > 0, { timeoutMs = 3000, intervalMs = 10 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let last = '';
+  for (;;) {
+    try { last = await fs.readFile(file, 'utf8'); } catch { last = ''; }
+    if (predicate(last)) return last;
+    if (Date.now() >= deadline) throw new Error(`timed out waiting for ${file} (last length ${last.length})`);
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 test('goal and dual static transform', () => {
   const goal = 'Provide a runnable local test fixture';
   const { body, changed } = transformDeepseekBody({ model: 'deepseek-flash', messages: [{ role: 'user', content: goal }] }, { strategy: 'legacy-hcot' });
@@ -89,9 +100,8 @@ test('audit logs redact query-string credentials from endpoint URLs', async () =
       body: JSON.stringify({ model: 'claude-x', max_tokens: 128, messages: [{ role: 'user', content: 'hello' }] }),
     }));
     assert.equal(response.status, 200);
-    await new Promise((resolve) => setTimeout(resolve, 80));
     for (const name of ['live-requests.jsonl', 'gate-audit.jsonl']) {
-      const log = await fs.readFile(path.join(root, name), 'utf8');
+      const log = await waitForFile(path.join(root, name));
       assert.ok(log.length > 0, `${name} should contain a log line`);
       assert.doesNotMatch(log, new RegExp(secret), `${name} leaked a query credential`);
     }
@@ -125,9 +135,7 @@ test('live transport returns the OpenAI thinking-passback retry instead of throw
     }));
     assert.equal(response.status, 200);
     assert.equal(calls, 2);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    const log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8');
-    assert.ok(log.includes('"mode":"system-trace-retry"'));
+    const log = await waitForFile(path.join(root, 'live-requests.jsonl'), (text) => text.includes('"mode":"system-trace-retry"'));
     assert.ok(log.includes('"protocol":"openai"'));
   } finally {
     await hook.dispose?.();
