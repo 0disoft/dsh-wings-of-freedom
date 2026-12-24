@@ -8,6 +8,7 @@ import { BACKUP_FORMAT, BACKUP_VERSION, createBackup, exportBackup, readBackup, 
 import { listRuns } from '../lib/store.js';
 import { listProfiles } from '../lib/profile.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
+import { savePreset, loadPreset } from '../lib/presets.js';
 
 async function tmp(prefix) {
   return fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -106,6 +107,21 @@ test('backup round-trips config, runs, and profiles without sensitive defaults',
   assert.deepEqual((await listProfiles(target, { limit: 10 })).map((row) => row.id), ['p-1']);
   assert.ok((await fs.stat(path.join(target, 'runs-index.json')).then(() => true, () => false)));
   assert.ok((await fs.stat(path.join(target, 'profiles-index.json')).then(() => true, () => false)));
+});
+
+test('backup and restore preserve user preset modes from prompts/index.json', async (t) => {
+  const source = await tmp('wings-backup-preset-src-');
+  const target = await tmp('wings-backup-preset-dst-');
+  t.after(async () => {
+    await fs.rm(source, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true });
+  });
+  savePreset('mode-test', { text: 'BODY', mode: 'replace', root: source });
+  assert.equal(loadPreset('mode-test', { root: source }).mode, 'replace');
+  const { bundle } = await createBackup({ root: source });
+  assert.ok(bundle.manifest.some((entry) => entry.path === 'prompts/index.json'));
+  await restoreBackup({ root: target, bundle });
+  assert.equal(loadPreset('mode-test', { root: target }).mode, 'replace');
 });
 
 test('restore protects existing files, supports dry-run, and writes a safety backup', async (t) => {
