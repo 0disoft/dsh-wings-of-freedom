@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -56,6 +57,22 @@ function fakeRes() {
       return JSON.parse(state.body);
     },
   };
+}
+
+function abortableRes() {
+  const ee = new EventEmitter();
+  const state = { statusCode: 0, headers: {}, body: '', ended: false };
+  return Object.assign(ee, {
+    state,
+    get statusCode() { return state.statusCode; },
+    set statusCode(value) { state.statusCode = value; },
+    get writableEnded() { return state.ended; },
+    setHeader(key, value) { state.headers[String(key).toLowerCase()] = value; },
+    end(chunk) {
+      if (chunk !== undefined) state.body += String(chunk);
+      state.ended = true;
+    },
+  });
 }
 
 async function call(handle, method, sub, body) {
@@ -430,6 +447,62 @@ test('routes: caller-supplied root does not override the configured data root', 
   } finally {
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(other, { recursive: true, force: true });
+  }
+});
+
+test('hub.screen forwards the caller signal to backend calls', async () => {
+  let seen = null;
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ signal }) => (async function* generate() {
+      seen = signal;
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+  const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness' }, resolveRoot: () => '.', logger: quietLogger });
+  const controller = new AbortController();
+  controller.abort();
+  await hub.screen({ goal: 'screen signal fixture', routes: [{ provider: 'provider-a', model: 'model-a' }], backend: 'harness' }, { signal: controller.signal });
+  assert.ok(seen, 'screen backend must receive a signal');
+  assert.equal(seen.aborted, true);
+});
+
+test('routes: closing the response aborts a profile collection', async () => {
+  const root = await tmpRoot('profile-abort');
+  let seenSignal = null;
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ signal }) => {
+      seenSignal = signal;
+      return (async function* generate() {
+        await new Promise((resolve, reject) => {
+          if (signal?.aborted) reject(signal.reason);
+          else signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      })();
+    },
+  };
+  const routes = attachRoutes(
+    { get: (name) => name === 'llm' ? llm : undefined },
+    {
+      base: { mode: 'harness' },
+      resolveRoot: () => root,
+      logger: quietLogger,
+      arm: null,
+      liveTransport: { registered: false, dispose() {} },
+    },
+  );
+  try {
+    const res = abortableRes();
+    const pending = routes.handle(fakeReq('POST', `${ROUTE_PREFIX}/profile`, { goal: 'profile abort fixture' }), res);
+    await waitFor(() => seenSignal !== null);
+    res.emit('close');
+    await pending;
+    assert.equal(seenSignal.aborted, true);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
