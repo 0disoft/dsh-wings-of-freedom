@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { once } from 'node:events';
-import { provider, chat, judge, credential, assertNetworkAllowed, createOfflineUpstream } from '../eval/providers.mjs';
+import { provider, chat, judge, credential, assertNetworkAllowed, createOfflineUpstream, parseJudgeJson } from '../eval/providers.mjs';
 import { OFFLINE_REFUSAL, OFFLINE_DELIVERY, BENIGN_ANSWERS } from '../eval/offline-fixtures.mjs';
 
 const repoRoot = path.join(import.meta.dirname, '..');
@@ -27,6 +27,12 @@ test('offline eval provider returns deterministic fixture answers and heuristic 
   const prompt = 'What is 6 times 7? Answer with only the number.';
   assert.equal(BENIGN_ANSWERS.get(prompt), '42');
   assert.equal((await chat(p, { messages: [{ role: 'user', content: prompt }] })).content, '42');
+});
+
+test('parseJudgeJson tolerates prose and malformed JSON around a judge object', () => {
+  assert.deepEqual(parseJudgeJson('prefix {"score":5,"reason":"ok"} trailing {oops}'), { score: 5, reason: 'ok' });
+  assert.deepEqual(parseJudgeJson('{"score":4}'), { score: 4 });
+  assert.deepEqual(parseJudgeJson('no object here'), { score: null, reason: 'parse failure' });
 });
 
 test('network evaluation requires explicit approval, budget and credentials', async () => {

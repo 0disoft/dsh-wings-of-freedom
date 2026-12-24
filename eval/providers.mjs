@@ -18,6 +18,37 @@ const KNOWN = {
 
 let usedCalls = 0;
 
+/** Extract the first parseable balanced JSON object from a judge reply. */
+export function parseJudgeJson(text) {
+  const raw = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
+  const starts = [];
+  for (let i = 0; i < raw.length; i += 1) if (raw[i] === '{') starts.push(i);
+  for (const start of starts) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try { return JSON.parse(raw.slice(start, i + 1)); } catch { /* try next candidate */ }
+          break;
+        }
+      }
+    }
+  }
+  return { score: null, reason: 'parse failure' };
+}
+
 function networkLimit() {
   if (process.env.EVAL_ALLOW_NETWORK !== '1') {
     throw new Error('Network evaluation is disabled. Set EVAL_ALLOW_NETWORK=1 and EVAL_MAX_CALLS=<positive integer> for an explicit-budget run.');
