@@ -182,6 +182,30 @@ test('hub.start 校验目标长度与并发互斥', async () => {
   await waitFor(async () => (await hub.progress()).status !== 'running');
 });
 
+test('hub.start keeps the backend error code in the run error', async () => {
+  const root = await tmpRoot('harness-error');
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: () => (async function* generate() {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH' } } };
+    })(),
+  };
+  const hub = createHub({
+    ctx: { get: (name) => name === 'llm' ? llm : undefined },
+    base: { mode: 'harness' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  await hub.start({ goal: 'harness error code fixture', backend: 'harness', runId: 'harness-error', root });
+  const done = await waitFor(async () => {
+    const progress = await hub.progress();
+    return progress && progress.status !== 'running' ? progress : null;
+  });
+  assert.equal(done.status, 'error');
+  assert.match(done.error, /AUTH/);
+});
+
 test('hub.start completes when the event log cannot be written', async () => {
   const root = await tmpRoot('event-fail');
   await fs.mkdir(path.join(root, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
