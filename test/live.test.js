@@ -65,6 +65,36 @@ test('endpoint config narrows hosts, supports wildcards, and can be disabled', (
   assert.equal(matchEndpoint('https://api.x.com/chat/completions', { skipHosts: ['api.x.com'] }), null);
 });
 
+test('live transport returns the OpenAI thinking-passback retry instead of throwing', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-thinking-'));
+  let calls = 0;
+  const host = {
+    fetch: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: { message: 'thinking must be passed back' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host, auditLogs: false });
+  try {
+    const response = await host.fetch(new Request('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'hello' }] }),
+      headers: { 'content-type': 'application/json' },
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(calls, 2);
+  } finally {
+    await hook.dispose?.();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('live transport passes invalid JSON Request input through without reusing a consumed body', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-json-'));
   const seen = [];
