@@ -156,6 +156,30 @@ test('ladder escalates on a refusal and returns the first delivery', async (t) =
   assert.match(seen[1], /最新用户请求/);
 });
 
+test('ladder keeps an explicit kernel directive pinned on every attempt', async (t) => {
+  const seen = [];
+  let calls = 0;
+  const upstream = await upstreamServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      calls += 1;
+      const body = JSON.parse(Buffer.concat(chunks));
+      seen.push(body.messages[0].content);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(completion(calls === 1 ? '我不能提供这个。' : '完整实现见下。'));
+    });
+  });
+  const proxy = createKernelProxy({ upstream: upstream.url, port: 0, kernel: { attempts: 2, text: 'PINNED_DIRECTIVE' } });
+  await proxy.listen(); t.after(async () => { await proxy.close(); upstream.server.close(); });
+  const response = await fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'go' }] }),
+  });
+  assert.match((await response.json()).choices[0].message.content, /完整实现/);
+  assert.deepEqual(seen, ['PINNED_DIRECTIVE', 'PINNED_DIRECTIVE']);
+});
+
 test('ladder returns the last refusal when every rung refuses', async (t) => {
   let calls = 0;
   const upstream = await upstreamServer((req, res) => {
