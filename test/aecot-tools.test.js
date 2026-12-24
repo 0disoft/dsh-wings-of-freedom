@@ -157,6 +157,16 @@ test('plugin: invalid seedGenome does not leave a run directory', async () => {
   });
 });
 
+test('plugin: backend creation failure does not leave a run directory', async () => {
+  await withPlugin(async ({ registered, root }) => {
+    const definition = registered.get('aecot_run');
+    const runId = 'ghost-backend';
+    const result = await definition.execute({ goal: 'lab fixture goal', backend: 'harness', runId, root }, {});
+    assert.equal(result.ok, false);
+    assert.equal(existsSync(join(root, 'runs', runId)), false, 'failed setup must not leave a run directory');
+  });
+});
+
 test('plugin: render, taxonomy, and judge work without any model', async () => {
   await withPlugin(async ({ registered }) => {
     const tax = await runTool(registered, 'aecot_taxonomy', {});
