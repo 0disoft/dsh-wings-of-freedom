@@ -14,7 +14,8 @@
     "./lib/*": "./lib/*"
   },
   "bin": {
-    "dsh-wings": "bin/wings.js"
+    "dsh-wings": "bin/wings.js",
+    "wings-kernel": "bin/kernel.js"
   },
   "dsh": {
     "bundle": {
@@ -30,7 +31,9 @@
   "dshTarget": "0.4.0-alpha.1",
   "scripts": {
     "test": "node --test",
-    "doctor": "node bin/wings.js doctor"
+    "doctor": "node bin/wings.js doctor",
+    "bench": "node bin/wings.js bench",
+    "gate": "node bin/wings.js gate"
   },
   "repository": {
     "type": "git",
