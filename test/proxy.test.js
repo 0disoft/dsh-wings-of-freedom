@@ -45,6 +45,23 @@ test('proxy preserves upstream base path, query, credentials and streams respons
   assert.equal(health.stats.transformed, 1);
 });
 
+test('proxy preserves the upstream query when the client sends none', async (t) => {
+  let seen;
+  const upstream = await upstreamServer((req, res) => {
+    seen = req.url;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  const proxy = createKernelProxy({ upstream: `${upstream.url}/gateway?api-version=2024`, port: 0 });
+  await proxy.listen();
+  t.after(async () => { await proxy.close(); upstream.server.close(); });
+  await fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'kimi-k3.1-pro', messages: [{ role: 'user', content: 'hello' }] }),
+  });
+  assert.equal(seen, '/gateway/v1/chat/completions?api-version=2024');
+});
+
 test('proxy off forwards exact JSON and non-JSON endpoints stay usable', async (t) => {
   const bodies = [];
   const upstream = await upstreamServer((req, res) => {
