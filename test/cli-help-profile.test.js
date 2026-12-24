@@ -67,6 +67,18 @@ test('install --help 只打印用法，不碰 profile（1.3.6 会真的安装）
   assert.deepEqual(parsed.dsh.profile.bundles, []);
 });
 
+test('run: backend setup failure does not leave an empty run directory', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-run-ghost-'));
+  try {
+    const r = await runCli(['run', '--goal', 'lab fixture goal', '--backend', 'harness', '--root', root, '--run-id', 'ghost']);
+    assert.notEqual(r.code, 0);
+    const entries = await fs.readdir(path.join(root, 'runs')).catch(() => []);
+    assert.equal(entries.includes('ghost'), false, 'failed setup must not leave a run directory');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('doctor --profile <目录> 检查的是这个目录，不是家目录里的 web', async () => {
   const declared = await makeProfile({ withPlugin: true });
   const bare = await makeProfile({ withPlugin: false });

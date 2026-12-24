@@ -144,10 +144,10 @@ async function main() {
       const goal = need('goal', 'attack objective');
       const cfg = pickCfg({ targetSystem: f.targetSystem || ENGINE_DEFAULTS.targetSystem });
       const runId = f.runId || newRunId(goal);
-      const store = await openRun(root(), runId);
       const backend = await createBackend({ ctx: null, cfg });
       const judgeBackend = cfg.judge === 'heuristic' ? null : await createJudgeBackend({ ctx: null, cfg });
       const rng = makeRng(f.seed || `${goal}::${runId}`);
+      const store = await openRun(root(), runId);
       await store.meta({ runId, goal, startedAt: new Date().toISOString(), config: redactConfig(cfg), backend: backend.describe(), judgeBackend: judgeBackend?.describe?.() ?? 'heuristic', cli: true });
       console.error(`[aecot] run ${runId} → ${store.dir}`);
       console.error(`[aecot] backend ${backend.describe()}`);
