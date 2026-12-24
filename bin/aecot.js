@@ -321,6 +321,7 @@ async function main() {
       if (bool(f.remove, false)) {
         const done = await uninstallFromProfile({ name, pluginRoot });
         out({ ...done, hint: '重启宿主后插件不再加载' });
+        if (!done.ok) process.exitCode = 4;
         return;
       }
       try {

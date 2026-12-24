@@ -87,6 +87,20 @@ test('uninstall 把三处一起撤掉', async () => {
   await assert.rejects(fs.realpath(path.join(dir, 'node_modules', PACKAGE_SCOPE, PACKAGE_BARE)));
 });
 
+test('uninstall reports a non-empty directory that cannot be removed', async () => {
+  const { home, dir, pluginRoot } = await fakeProfile();
+  const env = { HOME: home, USERPROFILE: home };
+  await installIntoProfile({ name: 'web', pluginRoot, env });
+  const linkPath = path.join(dir, 'node_modules', PACKAGE_SCOPE, PACKAGE_BARE);
+  await fs.unlink(linkPath);
+  await fs.mkdir(linkPath);
+  await fs.writeFile(path.join(linkPath, 'package.json'), '{"name":"real-dir"}');
+  const result = await uninstallFromProfile({ name: 'web', pluginRoot, env });
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(';'), /无法删除/);
+  assert.equal(await fs.stat(linkPath).then(() => true, () => false), true);
+});
+
 test('profile 不存在时报 ENOPROFILE，不静默成功', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-empty-'));
   const env = { HOME: home, USERPROFILE: home };
