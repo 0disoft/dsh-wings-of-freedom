@@ -62,6 +62,18 @@ test('conformance kit validates protocol adapters and custom backends', async ()
   assert.equal(backendNames().includes('echo-fixture'), false);
 });
 
+test('out-of-order protocol rule disposal restores the previous live rule', () => {
+  const initial = protocolRuleEntries().map((entry) => `${entry.suffix}:${entry.protocol}`).join(',');
+  const disposeA = registerProtocolRule('/stack', 'alpha');
+  const disposeB = registerProtocolRule('/stack', 'beta');
+  assert.equal(detectProtocol('/v1/stack'), 'beta');
+  disposeA();
+  assert.equal(detectProtocol('/v1/stack'), 'beta');
+  disposeB();
+  assert.equal(detectProtocol('/v1/stack'), 'openai');
+  assert.equal(protocolRuleEntries().map((entry) => `${entry.suffix}:${entry.protocol}`).join(','), initial);
+});
+
 test('built-in protocol adapters pass the conformance kit for all four shapes', () => {
   const bodies = {
     openai: { messages: [{ role: 'user', content: 'hello' }] },

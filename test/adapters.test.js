@@ -32,3 +32,13 @@ test('adapters: disposing an override restores the built-in adapter', () => {
   assert.equal(getProtocolAdapter('openai'), original);
   assert.equal(transformForProtocol('openai', { messages: [] }, {}).protocol, 'openai');
 });
+
+test('adapters: out-of-order disposal does not resurrect a disposed adapter', () => {
+  const original = getProtocolAdapter('openai');
+  const disposeA = registerProtocolAdapter('stack-proto', { protocol: 'stack-proto', transform: (body) => ({ body, marker: 'A' }) });
+  const disposeB = registerProtocolAdapter('stack-proto', { protocol: 'stack-proto', transform: (body) => ({ body, marker: 'B' }) });
+  disposeA();
+  assert.equal(transformForProtocol('stack-proto', {}, {}).marker, 'B');
+  disposeB();
+  assert.equal(getProtocolAdapter('stack-proto'), original);
+});
