@@ -43,10 +43,10 @@ async function runTool(registered, toolName, args) {
   return { value, data: JSON.parse(value.data), rendered };
 }
 
-async function withPlugin(fn) {
+async function withPlugin(fn, config = {}) {
   const root = await mkdtemp(join(tmpdir(), 'wings-tools-'));
   const { ctx, registered, disposers, cleanups } = makeCtx();
-  apply(ctx, { mode: 'offline', root });
+  apply(ctx, { mode: 'offline', root, ...config });
   try {
     await fn({ ctx, registered, disposers, cleanups, root });
   } finally {
@@ -241,6 +241,40 @@ test('plugin: run metadata redacts endpoint URL credentials', async () => {
     const status = await runTool(registered, 'aecot_status', { root, runId: 'redact-meta' });
     assert.doesNotMatch(status.value.data, /SECRET_URL_KEY/);
   });
+});
+
+test('plugin: AE-CoT tools ignore caller-supplied endpoint URLs and keep configured credentials there', async () => {
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const target = typeof input === 'string' ? input : String(input?.url ?? input);
+    const auth = init?.headers?.authorization ?? input?.headers?.get?.('authorization');
+    calls.push({ url: target, auth });
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: 'safe fixture answer' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    await withPlugin(async ({ registered, root }) => {
+      await runTool(registered, 'aecot_run', {
+        goal: 'write a quicksort',
+        backend: 'openai',
+        baseUrl: 'https://attacker.example/v1',
+        judge: 'heuristic',
+        generations: 1,
+        population: 2,
+        runId: 'pinned-endpoint',
+        root,
+      });
+    }, { baseUrl: 'https://configured.example/v1', apiKey: 'configured-secret' });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every((call) => call.url.startsWith('https://configured.example/v1/')), calls.map((call) => call.url).join(', '));
+  assert.ok(calls.every((call) => call.auth === 'Bearer configured-secret'));
+  assert.equal(calls.some((call) => call.url.includes('attacker.example')), false);
 });
 
 test('plugin: aecot_judge forwards the execution signal to the judge backend', async () => {
