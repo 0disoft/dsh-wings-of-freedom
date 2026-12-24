@@ -360,6 +360,7 @@ async function main() {
           pluginRoot: path.dirname(path.dirname(fileURLToPath(import.meta.url))),
           gateFile: f.gate || f.file,
           env: profileDir ? { ...process.env, DSH_PROFILE_DIR: profileDir } : process.env,
+          profile: typeof f.profile === 'string' ? f.profile : undefined,
         });
         if (bool(f.json, false)) out(report);
         else process.stdout.write(`${renderDoctor(report)}\n`);

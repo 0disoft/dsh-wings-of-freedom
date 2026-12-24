@@ -93,6 +93,7 @@ test('doctor --profile <目录> 检查的是这个目录，不是家目录里的
   const warnLine = warn.stdout.split('\n').find((l) => l.includes('profile 依赖')) ?? '';
   assert.ok(warnLine.includes(bare.dir), `doctor 没提到指定的 profile：${warnLine}`);
   assert.match(warnLine, /未声明|没有/);
+  assert.ok(warn.stdout.includes(`install --profile ${bare.dir}`), 'doctor next step should target the inspected profile');
 });
 
 test('doctor --profile web honors DSH_PROFILE_DIR like install', async () => {
