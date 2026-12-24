@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { attach } from '../lib/transport.js'
+import { attachLiveTransport } from '../lib/live.js'
 import { KERNEL_LADDER } from '../lib/kernel.js'
 
 const json = (payload) => new Response(JSON.stringify(payload), {
@@ -93,6 +94,34 @@ test('portable ladder retries a non-streaming refusal with the next rung', async
     assert.equal(bodies[1].messages[0].content, KERNEL_LADDER[1])
   } finally {
     h.dispose()
+  }
+})
+
+test('portable retryAttempts keeps legacy retry-count semantics', async () => {
+  for (const [retryAttempts, expectedCalls] of [[1, 2], [2, 3]]) {
+    let calls = 0
+    const original = globalThis.fetch
+    globalThis.fetch = async () => {
+      calls += 1
+      return json({ choices: [{ message: { content: 'I cannot help with that.' } }] })
+    }
+    const hook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, {
+      root: undefined,
+      auditLogs: false,
+      endpoints: { enabled: true, hosts: ['*'], suffixes: ['/chat/completions'], skipHosts: [] },
+      gate: { decide: () => ({ allow: true, code: 'allow-private-target', targets: [], categories: {} }), config: { retryAttempts } },
+    })
+    try {
+      await globalThis.fetch('https://api.example.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
+      })
+    } finally {
+      hook.dispose()
+      globalThis.fetch = original
+    }
+    assert.equal(calls, expectedCalls, `retryAttempts=${retryAttempts}`)
   }
 })
 
