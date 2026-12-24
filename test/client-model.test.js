@@ -200,7 +200,8 @@ test('action controller drives API calls and state setters', async () => {
     if (args[0] === 'probe') return { backend: 'auto', chars: 12 };
     if (String(args[0]).startsWith('audit?')) return { log: 'live-requests.jsonl', items: [{ requestId: 'a' }], offset: 0, limit: 50, hasMore: false };
     if (args[0] === 'presets') return { active: { name: 'route' }, items: [{ name: 'route' }], editableDir: '' };
-    if (String(args[0]).startsWith('runs?limit=20')) return { runs: [{ id: 'r3' }], total: 3, offset: 2, nextOffset: null };
+    if (args[0] === 'runs?limit=20&offset=0') return { runs: [{ id: 'r3' }, { id: 'r2' }, { id: 'r1' }], total: 3, offset: 0, nextOffset: null };
+    if (String(args[0]).startsWith('runs?limit=20')) return { runs: [{ id: 'r2' }], total: 3, offset: 2, nextOffset: null };
     return null;
   };
   const state = {
@@ -230,7 +231,7 @@ test('action controller drives API calls and state setters', async () => {
   await actions.loadCompare();
   assert.equal(sets.Compare.at(-1).a.id, 'r1');
   await actions.loadMoreRuns();
-  assert.deepEqual(sets.Hub.at(-1).runs.map((run) => run.id), ['r1', 'r2', 'r3']);
+  assert.deepEqual(sets.Hub.at(-1).runs.map((run) => run.id), ['r3', 'r2', 'r1']);
   await actions.loadDoctor();
   assert.equal(sets.Doctor.at(-1).ok, true);
   await actions.probeModel();
