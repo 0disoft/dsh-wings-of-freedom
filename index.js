@@ -91,7 +91,7 @@ export function apply(ctx, config = {}) {
   let routes = null
   try {
     routes = attachRoutes(ctx, {
-      base: { ...config, root },
+      base: { ...config, root, rootSource: config.root ? 'explicit' : process.env.AECOT_ROOT ? 'env:AECOT_ROOT' : 'default' },
       resolveRoot: (input, base) => resolveDataRoot(input, base ?? config),
       logger: ctx.logger,
       arm: handle.arm,

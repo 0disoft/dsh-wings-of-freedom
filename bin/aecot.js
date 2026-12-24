@@ -266,7 +266,7 @@ async function main() {
     case 'preflight':
     case 'upgrade': {
       const result = await collectPreflight({
-        root: root(),
+        root: typeof f.root === 'string' ? f.root : undefined,
         env: process.env,
         profile: typeof f.profile === 'string' ? f.profile : undefined,
         hostVersion: typeof f.dshVersion === 'string' ? f.dshVersion : undefined,
@@ -356,7 +356,7 @@ async function main() {
       if (f.profile !== undefined || f.json || f.root || f.gate || f.file) {
         const profileDir = resolveProfileDirForDoctor(f.profile);
         const report = await collectDoctor({
-          root: f.root ? path.resolve(f.root) : undefined,
+          root: typeof f.root === 'string' ? f.root : undefined,
           pluginRoot: path.dirname(path.dirname(fileURLToPath(import.meta.url))),
           gateFile: f.gate || f.file,
           env: profileDir ? { ...process.env, DSH_PROFILE_DIR: profileDir } : process.env,
