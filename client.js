@@ -686,8 +686,13 @@ window.__ModuleLoader__.load({
       }
 
       function setField(key) {
-        return (event) => {
-          const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value
+        return (input) => {
+          const value =
+            input && typeof input === 'object' && 'target' in input
+              ? input.target.type === 'checkbox'
+                ? input.target.checked
+                : input.target.value
+              : input
           setForm((prev) => ({ ...prev, [key]: value }))
         }
       }
