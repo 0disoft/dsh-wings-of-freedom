@@ -20,10 +20,10 @@ import { PACKAGE_NAME } from '../lib/install-profile.js';
 
 const BIN = path.join(import.meta.dirname, '..', 'bin', 'aecot.js');
 
-function runCli(args, { profileDir } = {}) {
+function runCli(args, { profileDir, env } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [BIN, ...args], {
-      env: { ...process.env, ...(profileDir ? { DSH_PROFILE_DIR: profileDir } : {}) },
+      env: { ...process.env, ...(profileDir ? { DSH_PROFILE_DIR: profileDir } : {}), ...(env ?? {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -101,6 +101,18 @@ test('doctor --profile web honors DSH_PROFILE_DIR like install', async () => {
   const r = await runCli(['doctor', '--profile', 'web'], { profileDir: declared.dir });
   const line = r.stdout.split('\n').find((entry) => entry.includes('profile 依赖')) ?? '';
   assert.ok(line.includes(declared.dir), `doctor did not inspect DSH_PROFILE_DIR: ${line}`);
+});
+
+test('doctor install hint targets the auto-detected profile, not web', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-doctor-cli-'));
+  const dir = path.join(home, '.dsh', 'profiles', 'cli');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'cli-profile', dependencies: {}, dsh: { profile: { bundles: [] } } }));
+  const r = await runCli(['doctor', '--json'], { env: { HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '' } });
+  const report = JSON.parse(r.stdout);
+  const check = report.checks.find((item) => item.id === 'profile-install');
+  assert.ok(check.detail.includes(dir), `doctor did not inspect cli profile: ${check.detail}`);
+  assert.ok(report.next.some((line) => line.includes(`install --profile ${dir}`)), 'doctor next step should target the inspected cli profile');
 });
 
 test('--profile 认名字也认路径（名字按 ~/.dsh/profiles/<名> 展开）', async () => {
