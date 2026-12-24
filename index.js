@@ -1,7 +1,7 @@
 import { attach } from './lib/transport.js'
 import { createArm } from './lib/arm.js'
 import { resolveDataRoot } from './lib/paths.js'
-import { attachRoutes, ROUTE_PREFIX } from './lib/routes.js'
+import { attachRoutes, isAuthorizedRequest, ROUTE_PREFIX } from './lib/routes.js'
 import { registerAecotTools } from './lib/aecot-tools.js'
 import { registerAbCommand } from './lib/command.js'
 
@@ -44,12 +44,7 @@ export function route(handle, routes) {
     path,
     auth: 'required',
     async handler(req, res, peer) {
-      if (peer?.principal?.kind !== 'owner') return json(res, 403, {})
-      if (req.method === 'POST') {
-        const site = req.headers['sec-fetch-site']
-        if ((site && site !== 'same-origin') || !req.headers['x-wings-action'])
-          return json(res, 403, {})
-      }
+      if (!isAuthorizedRequest(req, peer)) return json(res, 403, {})
       let url
       try {
         url = new URL(req.url ?? '/', 'http://wings.local')
@@ -70,6 +65,7 @@ export function route(handle, routes) {
         }
         return fail(res, 405, 'method not allowed', 'METHOD_NOT_ALLOWED')
       }
+      if (routes && typeof routes.handle === 'function') return routes.handle(req, res)
       if (url.pathname === `${path}/wings/status` && req.method === 'GET')
         return json(res, 200, wrap(handle.status()))
       if (url.pathname === `${path}/wings/session` && req.method === 'POST') {
@@ -83,7 +79,6 @@ export function route(handle, routes) {
           return fail(res, 400, 'invalid session or preset')
         return json(res, 200, wrap(handle.status()))
       }
-      if (routes && typeof routes.handle === 'function') return routes.handle(req, res)
       return fail(res, 404, `unknown endpoint ${url.pathname}`, 'NOT_FOUND')
     },
   }
@@ -102,6 +97,7 @@ export function apply(ctx, config = {}) {
       arm: handle.arm,
       liveTransport: handle.live,
       gate: handle.gate,
+      transport: handle,
     })
   } catch (error) {
     ctx.logger?.warn?.(`[wings] console routes unavailable: ${error?.message ?? error}`)

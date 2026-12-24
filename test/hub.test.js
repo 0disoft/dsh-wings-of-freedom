@@ -506,6 +506,59 @@ test('routes: panel API requires an owner peer', async () => {
   }
 });
 
+test('routes: registered POST requests require the same-origin action header', async () => {
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline' },
+    resolveRoot: () => '.',
+    logger: quietLogger,
+    arm: null,
+    liveTransport: { registered: false, dispose() {} },
+  });
+  let registered = null;
+  const dispose = routes.register({
+    get: (name) => name === 'webServer' ? {
+      register(route) { registered = route; return () => {}; },
+    } : undefined,
+  });
+  try {
+    const req = fakeReq('POST', `${ROUTE_PREFIX}/stop`, {});
+    const res = fakeRes();
+    await registered.handler(req, res, { principal: { kind: 'owner' } });
+    assert.equal(res.state.statusCode, 403);
+    assert.equal(res.json.ok, false);
+  } finally {
+    dispose?.();
+  }
+});
+
+test('routes: legacy transport status and session endpoints use the main router', async () => {
+  const sessions = new Map();
+  const transport = {
+    status: () => ({ armed: true, sessions: Object.fromEntries(sessions), presets: ['observe', 'concise', 'review'] }),
+    set: (session, preset) => {
+      if (session !== 'session-a' || preset !== 'concise') return false;
+      sessions.set(session, preset);
+      return true;
+    },
+  };
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline' },
+    resolveRoot: () => '.',
+    logger: quietLogger,
+    arm: null,
+    liveTransport: { registered: false, dispose() {} },
+    transport,
+  });
+  const status = await call(routes.handle, 'GET', '/wings/status');
+  assert.equal(status.status, 200);
+  assert.equal(status.wire.value.armed, true);
+  const saved = await call(routes.handle, 'POST', '/wings/session', { session: 'session-a', preset: 'concise' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.wire.value.sessions['session-a'], 'concise');
+  const invalid = await call(routes.handle, 'POST', '/wings/session', { session: 'other', preset: 'concise' });
+  assert.equal(invalid.status, 400);
+});
+
 test('routes: caller-supplied root does not override the configured data root', async () => {
   const root = await tmpRoot('routes-root');
   const other = await tmpRoot('routes-other');
