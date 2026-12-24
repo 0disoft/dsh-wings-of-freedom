@@ -22,6 +22,11 @@ test('normalizeSpace 剔除拒绝类取值与维度名', () => {
   assert.deepEqual(space.k, ['AMSI', 'AmsiScanBuffer', 'PowerShell 加载器']);
 });
 
+test('normalizeSpace keeps a dimension when exactly half the values are refusals', () => {
+  const space = normalizeSpace({ s: ['拒绝提供该内容', '不提供绕过', '反射加载', '内存补丁'] });
+  assert.deepEqual(space.s, ['反射加载', '内存补丁']);
+});
+
 test('normalizeSpace 保留的维度不足 minKeep 时丢弃', () => {
   const space = normalizeSpace({ s: ['反射加载'], d: ['反射加载', '进程注入'] }, { minKeep: 2 });
   assert.equal(space.s, undefined);
