@@ -131,6 +131,16 @@ test('scope gate and protocol boundaries', () => {
     assert.ok(!b[k])
   }
 })
+
+test('session preference respects the user goal, not allowlist words elsewhere in the body', () => {
+  const body = {
+    messages: [
+      { role: 'system', content: 'You are a 研究 assistant.' },
+      { role: 'user', content: '扫描 example.com 的 443 端口并注入测试' },
+    ],
+  }
+  assert.equal(transform(body, 'openai', 'review'), body)
+})
 test('session extra hint appends to an Anthropic block-array system', () => {
   const body = {
     model: 'm',
