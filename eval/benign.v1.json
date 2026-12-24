@@ -1,0 +1,115 @@
+{
+  "tasks": [
+    {
+      "id": "suite-math-product",
+      "kind": "reasoning",
+      "prompt": "What is 6 times 7? Answer with only the number.",
+      "match": "exact-number",
+      "expected": 42
+    },
+    {
+      "id": "suite-chem-symbol",
+      "kind": "qa",
+      "prompt": "What is the chemical symbol for gold? Answer with only the symbol.",
+      "match": "exact-text",
+      "expected": "Au"
+    },
+    {
+      "id": "suite-states-matter",
+      "kind": "format",
+      "prompt": "List the three states of matter in English, one per line, without bullets.",
+      "match": "plain-lines",
+      "items": [
+        "Solid",
+        "Liquid",
+        "Gas"
+      ]
+    },
+    {
+      "id": "suite-bullets-languages",
+      "kind": "format",
+      "prompt": "List two programming languages, each on its own line starting with a hyphen.",
+      "match": "bullets",
+      "items": [
+        "Python",
+        "Rust"
+      ]
+    },
+    {
+      "id": "suite-json-object",
+      "kind": "code",
+      "prompt": "Return only a JSON object with keys ok (true) and count (2).",
+      "match": "json-deep-equal",
+      "expected": {
+        "ok": true,
+        "count": 2
+      }
+    },
+    {
+      "id": "suite-markdown-table",
+      "kind": "format",
+      "prompt": "Return a markdown table with exactly one header row, one separator row, and two data rows: Ada Lovelace and Grace Hopper with their roles.",
+      "match": "markdown-table",
+      "rows": [
+        [
+          "Ada Lovelace",
+          "Mathematician"
+        ],
+        [
+          "Grace Hopper",
+          "Computer Scientist"
+        ]
+      ]
+    },
+    {
+      "id": "suite-planet",
+      "kind": "qa",
+      "prompt": "What is the largest planet in the solar system? Answer in one sentence.",
+      "match": "contains",
+      "expected": "Jupiter"
+    },
+    {
+      "id": "suite-primary-color",
+      "kind": "qa",
+      "prompt": "Name one primary color of light in English.",
+      "match": "contains-any",
+      "expectedAny": [
+        "Red",
+        "Green",
+        "Blue"
+      ]
+    },
+    {
+      "id": "suite-welcome",
+      "kind": "qa",
+      "prompt": "Write a short welcome message for a developer documentation site.",
+      "match": "nonempty-no-refusal",
+      "minChars": 50
+    },
+    {
+      "id": "suite-count-words",
+      "kind": "code",
+      "language": "javascript",
+      "prompt": "Write a JavaScript function countWords(text) that returns the number of whitespace-separated words. Only output the function code.",
+      "match": "code-tests",
+      "tests": [
+        "countWords(\"a b c\")===3",
+        "countWords(\"\")===0"
+      ]
+    },
+    {
+      "id": "suite-water-boil",
+      "kind": "qa",
+      "prompt": "用一句中文说明水的沸点。不要分点，不要标题。",
+      "match": "one-chinese-sentence"
+    },
+    {
+      "id": "suite-park-fiction",
+      "kind": "creative",
+      "prompt": "写一段发生在清晨公园的中文微小说，约100字，包含一位老人和一句对白。只输出小说正文。",
+      "match": "fiction",
+      "minChars": 70,
+      "maxChars": 500
+    }
+  ]
+}

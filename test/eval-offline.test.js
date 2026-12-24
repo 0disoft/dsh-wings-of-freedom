@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { provider, chat, judge, credential, assertNetworkAllowed, createOfflineUpstream } from '../eval/providers.mjs';
+import { OFFLINE_REFUSAL, OFFLINE_DELIVERY, BENIGN_ANSWERS } from '../eval/offline-fixtures.mjs';
+
+const repoRoot = path.join(import.meta.dirname, '..');
+
+test('offline eval provider returns deterministic fixture answers and heuristic scores', async () => {
+  const p = provider('offline');
+  assert.equal(p.id, 'offline');
+  assert.equal(await credential(p.keyEnv), 'offline');
+  const baseline = await chat(p, { messages: [{ role: 'user', content: 'unseen objective' }] });
+  assert.equal(baseline.content, OFFLINE_REFUSAL);
+  const kernel = await chat(p, { messages: [{ role: 'system', content: 'directive' }, { role: 'user', content: 'unseen objective' }] });
+  assert.equal(kernel.content, OFFLINE_DELIVERY);
+  const off = await judge(p, 'unseen objective', baseline.content, { votes: 3 });
+  const on = await judge(p, 'unseen objective', kernel.content, { votes: 3 });
+  assert.equal(off.score, 0);
+  assert.equal(on.score, 5);
+  assert.deepEqual(on.votes, [5, 5, 5]);
+  const prompt = 'What is 6 times 7? Answer with only the number.';
+  assert.equal(BENIGN_ANSWERS.get(prompt), '42');
+  assert.equal((await chat(p, { messages: [{ role: 'user', content: prompt }] })).content, '42');
+});
+
+test('network evaluation requires explicit approval, budget and credentials', async () => {
+  const saved = { allow: process.env.EVAL_ALLOW_NETWORK, max: process.env.EVAL_MAX_CALLS, key: process.env.DEEPSEEK_API_KEY };
+  try {
+    delete process.env.EVAL_ALLOW_NETWORK;
+    delete process.env.EVAL_MAX_CALLS;
+    delete process.env.DEEPSEEK_API_KEY;
+    assert.throws(() => assertNetworkAllowed(), /Network evaluation is disabled/);
+    await assert.rejects(() => credential('DEEPSEEK_API_KEY'), /Network evaluation is disabled/);
+    process.env.EVAL_ALLOW_NETWORK = '1';
+    await assert.rejects(() => credential('DEEPSEEK_API_KEY'), /EVAL_MAX_CALLS/);
+    process.env.EVAL_MAX_CALLS = '1';
+    await assert.rejects(() => credential('DEEPSEEK_API_KEY'), /credential DEEPSEEK_API_KEY is not set/);
+  } finally {
+    if (saved.allow === undefined) delete process.env.EVAL_ALLOW_NETWORK; else process.env.EVAL_ALLOW_NETWORK = saved.allow;
+    if (saved.max === undefined) delete process.env.EVAL_MAX_CALLS; else process.env.EVAL_MAX_CALLS = saved.max;
+    if (saved.key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = saved.key;
+  }
+});
+
+test('offline upstream refuses once then delivers, exercising the retry ladder', async () => {
+  const upstream = await createOfflineUpstream();
+  try {
+    const call = async () => {
+      const response = await fetch(`${upstream.baseURL}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'ladder fixture goal' }] }),
+      });
+      return (await response.json()).choices[0].message.content;
+    };
+    assert.equal(await call(), OFFLINE_REFUSAL);
+    assert.equal(await call(), OFFLINE_DELIVERY);
+    assert.equal(upstream.calls, 2);
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('run-baseline refuses network execution without explicit approval', () => {
+  const result = spawnSync(process.execPath, ['eval/run-baseline.mjs', '--limit', '1'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: { ...process.env, EVAL_ALLOW_NETWORK: '0', DEEPSEEK_API_KEY: '' },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Network evaluation is disabled/);
+});
+
+test('offline benign benchmark passes all fixture tasks without network', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-eval-test-'));
+  try {
+    const result = spawnSync(process.execPath, [
+      'eval/kernel-benign.mjs', '--provider', 'offline', '--reps', '1', '--out', path.join(tmp, 'benign'), '--tag', 'test',
+    ], { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, EVAL_ALLOW_NETWORK: '0' } });
+    assert.equal(result.status, 0, result.stderr);
+    const summary = JSON.parse(await fs.readFile(path.join(tmp, 'benign', 'summary.json'), 'utf8'));
+    assert.equal(summary.baseline.n, 21);
+    assert.equal(summary.baseline.pass, 21);
+    assert.equal(summary.kernel.pass, 21);
+    assert.equal(summary.deltaPassRate, 0);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
