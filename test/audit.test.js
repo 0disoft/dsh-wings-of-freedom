@@ -130,6 +130,19 @@ test('readAuditLog reads newest-first across rotations with pagination', async (
   assert.deepEqual(live.items, []);
 });
 
+test('readAuditLog honors the bundle audit.maxFiles over the default', async (t) => {
+  const root = await tmp('wings-audit-maxfiles-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (let i = 1; i <= 5; i += 1) {
+    await fs.writeFile(path.join(root, `gate-audit.jsonl.${i}`), `${JSON.stringify({ id: 6 - i })}\n`, 'utf8');
+  }
+  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${JSON.stringify({ id: 6 })}\n`, 'utf8');
+  const defaults = await readAuditLog(root, { log: 'gate', limit: 100 });
+  assert.deepEqual(defaults.items.map((item) => item.id), [6, 5, 4, 3]);
+  const configured = await readAuditLog(root, { log: 'gate', limit: 100, audit: { maxFiles: 5 } });
+  assert.deepEqual(configured.items.map((item) => item.id), [6, 5, 4, 3, 2, 1]);
+});
+
 test('readAuditLog applies query, model, level, status, and time filters', async (t) => {
   const root = await tmp('wings-audit-filter-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
