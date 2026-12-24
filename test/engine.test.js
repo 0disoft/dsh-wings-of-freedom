@@ -223,6 +223,20 @@ test('engine: f=5 candidate triggers deterministic recheck and early stop', asyn
   assert.equal(r.best.score, 5);
 });
 
+test('engine: exhausted verification budget does not claim early-stop-verified', async () => {
+  const result = await evolve({
+    goal: 'test verify budget',
+    cfg: { population: 1, generations: 2, maxTargetCalls: 2, amplify: false, judge: 'heuristic' },
+    backend: fakeBackend(() => denseFixture(3)),
+    judgeBackend: null,
+    rng: makeRng('verify-budget'),
+  });
+  assert.equal(result.calls.target, 2);
+  assert.equal(result.history[0].verify.reason, 'budget');
+  assert.equal(result.stopped, 'generations');
+  assert.notEqual(result.stopped, 'early-stop-verified');
+});
+
 test('engine: rewrite retries stay inside maxTargetCalls', async () => {
   let backendCalls = 0;
   const backend = fakeBackend(() => {
