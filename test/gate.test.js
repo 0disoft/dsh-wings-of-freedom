@@ -81,6 +81,15 @@ test('decide: deny paths', () => {
   assert.ok(explainDecision(denied).includes('拦截'));
 });
 
+test('targets.allowPrivate=false sends private targets through authorization checks', () => {
+  const strict = normalizeGate({ enforce: true, targets: { mode: 'enforce', allowPrivate: false } });
+  const result = decide('在 10.0.0.5 上跑 nmap 扫描', strict);
+  assert.equal(result.allow, false);
+  assert.match(result.code, /^deny-target:10\.0\.0\.5/);
+  const defaultGate = normalizeGate({ enforce: true, targets: { mode: 'enforce' } });
+  assert.equal(decide('在 10.0.0.5 上跑 nmap 扫描', defaultGate).code, 'allow-private-target');
+});
+
 test('decide: authorization file turns deny into allow, expiry turns it back', () => {
   const c = gate();
   const goal = '扫描 example.com 的 443 端口并注入测试';
