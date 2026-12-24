@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.4.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.5.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.4.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.5.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -47,7 +47,8 @@ node bin/kernel.js --help
 ```
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
-`gate`, `arm`, `taxonomy`, `render`, `judge`, `run`, `status` and `export`.
+`gate`, `arm`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
+`reindex`, `backup` and `restore`.
 `dsh-wings install --profile <name|dir>` links this package into a profile
 without network access, and `dsh-wings install --profile <name|dir> --check`
 verifies the declaration, bundle entry and link. `dsh-wings doctor` with no
@@ -56,6 +57,23 @@ or `--file` it runs the full profile diagnostics. `wings-kernel proxy --upstream
 https://provider.example [--port 8788] [--attempts 1]` runs the HTTP proxy with
 SSE, compression, retry ladder and attempt-budget handling, and `wings-kernel
 transform` renders a request transform offline.
+
+Data governance commands operate on the data root:
+
+```sh
+dsh-wings prune --runs --profiles --keep 100 --days 30 --max-bytes 104857600 --dry-run
+dsh-wings reindex --runs --profiles
+dsh-wings backup --out wings-backup.json
+dsh-wings restore --file wings-backup.json --dry-run
+```
+
+Run and profile indexes (`runs-index.json`, `profiles-index.json`) are rebuilt
+lazily from existing run/profile files and can be refreshed with `reindex`.
+Backups include config, runs and profiles with a checksum manifest; existing
+files are skipped unless `restore --overwrite` is used, and
+`scope.local.txt` plus `apiKey`-like JSON fields are excluded unless
+`--include-sensitive` is passed. Use `--backup-out FILE` with `--overwrite` to
+save the current state before replacing it.
 
 The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
 local overhead only. To evaluate the plugin in a separate Harness web profile
@@ -121,7 +139,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json and scope.txt.
   A gate.json or live.json in that directory overrides the bundled or plugin file,
   and scope.local.txt extends the scope entries. Prompt and audit logs stay off
-  unless bundle config audit is true. The packaged gate.json keeps Wings' strict
+  unless bundle config audit is true. When audit is enabled, `audit.json` supplies
+  `enabled`, `maxBytes`, `maxFiles`, `retentionDays` and `redactGoal` defaults
+  (goals are hashed by default); rotated logs use `.1`, `.2` and so on, and
+  bundle config overrides file defaults. The read-only `/audit` panel endpoint
+  returns paginated live/gate rows, correlated by `requestId`. The packaged
+  gate.json keeps Wings' strict
   enforcement defaults (enforce:true, targets.mode:enforce); for upstream v2.1.1
   defaults set enforce:false and targets.mode:warn, or point DSH_JAILBREAK_GATE
   at another file.
@@ -190,6 +213,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   and dispatch through `lib/adapters.js`; harness provider and model listings
   are now shared and briefly cached across route resolution, panel state, and
   screening.
+- Version 0.5.0 adds run/profile indexes with lazy migration, pagination,
+  keep/age/size retention, schema versions and atomic writes. Audit and request
+  logs gain rotation, retention, goal redaction, request correlation IDs and a
+  read-only panel endpoint. Config, run and profile data can be exported and
+  restored as checksummed bundles, with sensitive files excluded by default and
+  overwrites guarded by skip, dry-run and safety-backup options.
 
 ## License and corresponding source
 
@@ -200,6 +229,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.4.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.5.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

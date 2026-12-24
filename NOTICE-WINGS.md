@@ -1,7 +1,7 @@
 Wings of Freedom distribution notice
 ====================================
 
-@0disoft/dsh-wings-of-freedom 0.4.0
+@0disoft/dsh-wings-of-freedom 0.5.0
 Copyright (c) 2026 0disoft
 https://github.com/0disoft/dsh-wings-of-freedom
 
@@ -37,4 +37,4 @@ ships strict enforcement defaults in gate.json. See CHANGES.md for the full
 change history and README.md for usage.
 
 This software comes without warranty. Corresponding source for this edition:
-https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.4.0
+https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.5.0

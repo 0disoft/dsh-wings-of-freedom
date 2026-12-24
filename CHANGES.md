@@ -1,3 +1,29 @@
+# 0.5.0 · 2026-12-25
+
+Stage 3 of the roadmap makes run, profile, and audit data manageable over long
+operation. `lib/index-file.js` adds serialized, atomic JSON index writes.
+`lib/store.js` and `lib/profile.js` maintain `runs-index.json` and
+`profiles-index.json` as accelerators with lazy fallback migration,
+`rebuildRunIndex`/`rebuildProfileIndex`, paginated listings, schema versions,
+atomic artifact writes, and `pruneRuns`/`pruneProfiles` retention by keep count,
+age, and total bytes. Removed and missing index entries are cleaned up; run and
+profile files remain the readable source of truth. The panel list endpoints and
+`hub` expose offsets and totals, and the CLI gains `prune` and `reindex`.
+
+`lib/audit.js` replaces direct JSONL appends with a shared serialized writer
+that rotates by size, prunes by age, redacts goals by hash/omit/off, and applies
+private file modes. Bundle config and `audit.json` control rotation, retention,
+and redaction; request and gate audit rows now share a `requestId`. The panel
+adds a read-only, paginated `/audit` endpoint, and effective config/doctor report
+audit provenance and validation warnings.
+
+`lib/backup.js` adds checksummed config/run/profile backup bundles with checksum
+manifest, path allowlist, base64 validation, dry-run restore, skip-by-default
+existing files, and optional pre-overwrite safety backups. `scope.local.txt` and
+`apiKey`-like JSON fields are excluded unless explicitly opted in. The CLI adds
+`backup`/`restore` and the panel API adds `GET /backup` and `POST /restore`.
+The suite passes 406 tests, `npm run doctor`, and `npm run pack:check`.
+
 # 0.4.0 · 2026-12-25
 
 Stage 2 of the roadmap adds optional bounded concurrency without changing the
