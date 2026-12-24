@@ -273,6 +273,38 @@ test('routes: 宿主围栏拒绝时直接返回状态码且不出 JSON', async (
   assert.equal(res.state.body, '');
 });
 
+test('routes: panel API requires an owner peer', async () => {
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline' },
+    resolveRoot: () => '.',
+    logger: quietLogger,
+    arm: null,
+    liveTransport: { registered: false, dispose() {} },
+  });
+  let registered = null;
+  const dispose = routes.register({
+    get: (name) => name === 'webServer' ? {
+      register(route) { registered = route; return () => {}; },
+    } : undefined,
+  });
+  try {
+    assert.ok(registered);
+    const denied = fakeRes();
+    await registered.handler(fakeReq('GET', `${ROUTE_PREFIX}/state`), denied, { principal: { kind: 'share-viewer' } });
+    assert.equal(denied.state.statusCode, 403);
+    const anonymous = fakeRes();
+    await registered.handler(fakeReq('GET', `${ROUTE_PREFIX}/state`), anonymous);
+    assert.equal(anonymous.state.statusCode, 403);
+    assert.equal(registered.auth, 'required');
+    const allowed = fakeRes();
+    await registered.handler(fakeReq('GET', `${ROUTE_PREFIX}/ping`), allowed, { principal: { kind: 'owner' } });
+    assert.equal(allowed.state.statusCode, 200);
+    assert.equal(allowed.json.ok, true);
+  } finally {
+    dispose?.();
+  }
+});
+
 test('routes: /preview 与 /judge 走通', async () => {
   const root = await tmpRoot('pv');
   const routes = attachRoutes({ get: () => null }, { base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
