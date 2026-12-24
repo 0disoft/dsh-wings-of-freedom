@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels } from '../lib/backends.js';
+import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels, redactConfig } from '../lib/backends.js';
 
 function harnessCtx(chunks) {
   const llm = {
@@ -193,6 +193,22 @@ test('backend labels redact credentials and query strings from endpoint URLs', a
   assert.equal(openai.describe(), 'openai-compat https://relay.example/v1 m');
   const ollama = await createBackend({ ctx: null, cfg: { mode: 'ollama', ollamaUrl: 'http://127.0.0.1:11434?token=SECRET', model: 'q' } });
   assert.equal(ollama.describe(), 'ollama http://127.0.0.1:11434 q');
+});
+
+test('redactConfig masks API key aliases and nested judge credentials', () => {
+  const out = redactConfig({
+    mode: 'openai',
+    apiKey: 'sk-main',
+    openaiApiKey: 'sk-alias',
+    baseUrl: 'https://user:pass@relay.example/v1?key=SECRET',
+    judgeConfig: { apiKey: 'sk-judge', baseUrl: 'https://judge.example/v1?token=SECRET' },
+  });
+  assert.equal(out.apiKey, '***');
+  assert.equal(out.openaiApiKey, '***');
+  assert.equal(out.judgeConfig.apiKey, '***');
+  assert.equal(out.baseUrl, 'https://relay.example/v1');
+  assert.equal(out.judgeConfig.baseUrl, 'https://judge.example/v1');
+  assert.doesNotMatch(JSON.stringify(out), /sk-main|sk-alias|sk-judge|SECRET/);
 });
 
 test('harness backend aborts a stalled stream after the configured timeout', async () => {
