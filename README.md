@@ -133,11 +133,19 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   taxonomy, run history and report export. The API lives under
   `/plugins/wings-of-freedom/api`; it requires an owner session and same-origin
   POST requests carry the x-wings-action header.
-- Current restoration progress: steps 2 through 6 brought the upstream
+- The host registers six AE-CoT tools when the DSH tools service is available:
+  `aecot_run`, `aecot_render`, `aecot_judge`, `aecot_taxonomy`, `aecot_status`
+  and `aecot_export`. They share the engine, taxonomy, render, judge, store and
+  backend modules, write under the configured data root, mask `apiKey` in run
+  metadata, and check the scope gate before objective-taking tool calls. `aecot_run`
+  supports offline prompt-only runs; `aecot_export` returns markdown, jsonl or
+  json. The seed argument is forwarded for deterministic offline runs.
+- Current restoration progress: steps 2 through 7 brought the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
   arm, preset and gate configuration, the management console, the standalone CLI
-  and HTTP proxy, and the evaluation suite. AE-CoT tools and final docs cleanup
-  remain pending later plan steps. No upstream effectiveness numbers transfer.
+  and HTTP proxy, the evaluation suite, and the six AE-CoT host tools. Integration
+  verification and final docs cleanup remain pending later plan steps. No upstream
+  effectiveness numbers transfer.
 
 ## License and corresponding source
 

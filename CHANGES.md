@@ -51,6 +51,15 @@ explicit `EVAL_MAX_CALLS` budget and a provider key; legacy scripts use the same
 guard. Results are written under `eval/results/`, ignored by Git and excluded
 from the npm package. The existing 1,000-request microbenchmark is unchanged.
 
+Step 7 restored the AE-CoT research tool surface. The plugin registers
+`aecot_run`, `aecot_render`, `aecot_judge`, `aecot_taxonomy`, `aecot_status` and
+`aecot_export` when the DSH tools service is available. The tools reuse the
+shared engine, taxonomy, render, judge, store and backend modules, honor the
+configured data root, mask API keys in run metadata, and apply the scope gate to
+objective-taking calls. `aecot_run` supports offline prompt-only execution and
+forwards the seed argument; `aecot_export` supports markdown, jsonl and json.
+Tool registration, offline run/export, secret masking and gate tests pass.
+
 # 0.1.0 · 2026-12-24
 
 0disoft created an independent distribution from selected files of
