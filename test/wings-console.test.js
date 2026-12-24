@@ -114,6 +114,8 @@ test('console API: preset read/delete/select, policy, and gate endpoints', async
 
     const selected = await call('POST', '/presets', { action: 'select', name: 'creative' })
     assert.equal(selected.wire.value.active.name, 'creative')
+    const armAfterSelect = await call('GET', '/arm')
+    assert.equal(armAfterSelect.wire.value.policy.preset, 'creative')
     const list = await call('GET', '/presets')
     assert.equal(list.wire.value.active.name, 'creative')
 
