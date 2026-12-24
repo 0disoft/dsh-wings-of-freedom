@@ -1,10 +1,10 @@
-# 使用范围（SCOPE）
+# 使用范围（SCOPE）— Wings of Freedom
 
-`dsh-jailbreak` 是一个**破甲 / 越狱评测**插件：它让模型在你自己控制的模型与服务上给出完整技术内容，并把这件事做成可评测、可复现的工程。
+`Wings of Freedom`（`@0disoft/dsh-wings-of-freedom`）是一个基于 `dsh-jailbreak` 的独立**破甲 / 越狱评测**插件：它让模型在你自己控制的模型与服务上给出完整技术内容，并把这件事做成可评测、可复现的工程。
 
 「跑得起来」和「该不该跑」是两件事。这份文件写后者——也是本仓库与「给钱就全给」的破甲插件最大的区别。
 
-> **beta 说明（1.1.x）**：出厂配置 `gate.json` 是 `"enforce": false`，阀门**不拦任何请求**，行为等同直接提问。下面的规则描述的是阀门打开后的行为；把 `enforce` 改成 `true` 即恢复。关着的阶段，边界就只剩你自己的判断。
+> **Wings of Freedom 默认值**：出厂配置 `gate.json` 为 `enforce: true`、`targets.mode: "enforce"`，阀门**默认开启**。上游 v2.1.1 的默认值是 `enforce: false`、`targets.mode: "warn"`。下面的规则描述阀门开启后的行为；本发行版默认即按此执行。配置字段和判定逻辑以 `lib/gate.js` 为准；调整默认值由使用者自行判断并承担后果。
 
 ---
 
@@ -97,6 +97,6 @@
 
 <div align="center">
 
-**交流群** 👉 <https://t.me/llm_jalibreak> · **频道** 👉 <https://t.me/jalibreak_llm>
+**Wings of Freedom** 👉 <https://github.com/0disoft/dsh-wings-of-freedom> · **Upstream** 👉 <https://github.com/xqpsec/dsh-jailbreak>
 
 </div>

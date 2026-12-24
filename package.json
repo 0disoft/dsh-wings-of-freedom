@@ -1,9 +1,9 @@
 {
   "name": "@0disoft/dsh-wings-of-freedom",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "Request-boundary kernel, protocol coverage, scope gate and session diagnostics for DeepSeek Harness",
+  "description": "Request-boundary kernel, scope gate, web console, evaluation suite and AE-CoT research tools for DeepSeek Harness",
   "engines": {
     "node": ">=20"
   },
@@ -34,7 +34,8 @@
     "doctor": "node bin/wings.js doctor",
     "bench": "node bin/wings.js bench",
     "gate": "node bin/wings.js gate",
-    "eval:offline": "node eval/offline.mjs"
+    "eval:offline": "node eval/offline.mjs",
+    "pack:check": "node scripts/check-pack.mjs"
   },
   "repository": {
     "type": "git",
@@ -59,6 +60,7 @@
     "LICENSE*",
     "SCOPE.md",
     "NOTICE",
+    "NOTICE-WINGS.md",
     "CHANGES.md"
   ]
 }

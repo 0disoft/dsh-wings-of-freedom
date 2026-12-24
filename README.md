@@ -3,11 +3,14 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-Inspect model requests without saving prompts. By default the transport restores
-the upstream portable kernel, covers five endpoint shapes and four protocols, and
-retries a non-streaming refusal-shaped reply with the next kernel rung. See the
-latest HTTP status, session alias, streaming flag and reported token usage. Choose
-an extra response preference per session; **None** adds nothing beyond the kernel.
+Wings of Freedom restores the upstream request-boundary kernel, web console,
+standalone CLI and HTTP proxy, evaluation suite, and six AE-CoT research tools
+under its own plugin id and routes. By default the transport applies the portable
+kernel across five endpoint shapes and four protocols, retries a non-streaming
+refusal-shaped reply with the next kernel rung, and keeps prompt and audit logging
+off. The console shows the latest HTTP status, session alias, streaming flag and
+reported token usage; optional session hints add a Concise or Review instruction,
+while **None** adds nothing beyond the kernel.
 
 한국어 · 설정 또는 사이드바에서 Wings of Freedom을 열고 새로고침하세요.
 세션별 추가 지시는 다음 요청부터 적용되며 재시작 시 초기화됩니다.
@@ -16,11 +19,13 @@ an extra response preference per session; **None** adds nothing beyond the kerne
 
 ## Try it locally
 
-Use Node 20 or later. No third-party runtime dependencies or API credentials are needed.
+Use Node 20 or later. CI covers Node 20, 22, 24 and 26. No third-party runtime
+dependencies or API credentials are needed.
 
 ```sh
 npm test
 npm run doctor
+npm run pack:check
 node bin/wings.js --help
 node bin/wings.js bench
 echo 'Review this documentation' | node bin/wings.js gate
@@ -42,8 +47,9 @@ The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
 local overhead only. To evaluate the plugin in a separate Harness web profile
 with the owner-authenticated web API, use the GitHub package source
 `github:0disoft/dsh-wings-of-freedom`. The bundle targets Harness 0.4.0-alpha.1.
-Do not stack multiple request rewriting plugins. Check the panel for a changed
-fetch wrapper. The warning detects wrappers installed after Wings only.
+Do not stack multiple request-rewriting plugins: Wings detects a conflicting
+wrapper installed before or after its own, logs a warning, and disables its own
+injection. The panel reports the fetch conflict.
 
 ## Evaluation
 
@@ -139,23 +145,34 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   backend modules, write under the configured data root, mask `apiKey` in run
   metadata, and check the scope gate before objective-taking tool calls. `aecot_run`
   supports offline prompt-only runs; `aecot_export` returns markdown, jsonl or
-  json. The seed argument is forwarded for deterministic offline runs.
+  json. The seed argument is forwarded for deterministic offline runs. When the
+  DSH commands service is available, `/ab <goal>` runs the same evolutionary search
+  against the configured model and returns the answer; `-v` adds the generation
+  table, and `-k`, `-n`, `--model`, `--provider` and `--profile` configure the run.
+  If another plugin already registers `/ab`, Wings skips its command registration.
 - When another request wrapper is installed before or after Wings (for example
   `@xqpsec/dsh-jailbreak`), Wings logs a warning and disables its own system-message
   injection and arm-section text to prevent double injection; the panel reports
   the fetch conflict. If another plugin already registers an AE-CoT tool, Wings
   skips its duplicate tool registration. The arm section name is `wings:armed`.
-- Current restoration progress: steps 2 through 8 brought the upstream
+- Version 0.2.0 completes restoration steps 2 through 9: the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
   arm, preset and gate configuration, the management console, the standalone CLI
-  and HTTP proxy, the evaluation suite, the six AE-CoT host tools, and the DSH
-  0.4.0-alpha.1 integration and conflict checks. Final docs and licensing cleanup
-  remain pending. No upstream effectiveness numbers transfer.
+  and HTTP proxy, the evaluation suite, the six AE-CoT host tools, the `/ab`
+  command, the DSH 0.4.0-alpha.1 integration and conflict checks, and all 31
+  upstream test files alongside the fork's regression tests. CI runs on Node 20,
+  22, 24 and 26 and checks the package contents and size. No upstream effectiveness
+  numbers transfer.
 
 ## License and corresponding source
 
-[AGPL-3.0-only](LICENSE) with [MIT](LICENSE-GATE) for lib/gate.js, gate.json
-and scope.txt. See [NOTICE](NOTICE) and the original [scope statement](SCOPE.md).
-This software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.1.0).
+Wings of Freedom is a modified distribution of dsh-jailbreak. [LICENSE](LICENSE)
+is AGPL-3.0-only; [LICENSE-GATE](LICENSE-GATE) is MIT for lib/gate.js, gate.json
+and scope.txt. [NOTICE](NOTICE) preserves the upstream attribution and section 7
+terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's changes.
+The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
+remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
+[the scope statement](SCOPE.md) for the rules and the strict default gate. This
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.2.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

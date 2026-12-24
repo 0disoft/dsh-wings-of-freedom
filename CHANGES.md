@@ -1,4 +1,4 @@
-# Unreleased · 2026-12-25
+# 0.2.0 · 2026-12-25
 
 Step 2 of the restoration plan imported the upstream request-boundary kernel and
 protocol modules from [xqpsec/dsh-jailbreak at caa955f](https://github.com/xqpsec/dsh-jailbreak/tree/caa955f7ffc8cfff8fae5bc7e6c91999df5c5394) (v2.1.1):
@@ -75,6 +75,21 @@ the arm route reported `sectionName: wings:armed` and status reported
 `conflict: true`. Uninstalling restored fetch and removed the client and routes.
 Install and removal left the active profile and host files unchanged.
 `dshTarget` remains `0.4.0-alpha.1`.
+
+Step 9 completed regression, documentation and licensing cleanup. The four missing
+upstream test files (`client`, `command`, `plugin`, `preset-api`) and the two
+request-boundary gate tests removed in 0.1.0 were restored, so all 31 upstream
+test files and their 255 cases run alongside the fork's tests. The upstream `/ab`
+conversation command was restored, with a guard that skips registration when
+another plugin already owns that command name. `npm run pack:check` and the
+Node 20/22/24/26 CI now check the tarball target and download cap, unpacked size,
+file count, required files and excluded artifacts. The package version is 0.2.0.
+README, CHANGES and SCOPE now describe the full restored behavior, strict default
+gate, `/ab`, current conflict handling and project contacts; the old diagnostic-
+only framing was removed. NOTICE-WINGS.md records the fork and its changes, while
+the upstream NOTICE and license files remain byte-identical under the section 7
+attribution terms. The complete suite passes (305 cases), as do `npm run doctor`
+and `npm run pack:check`.
 
 # 0.1.0 · 2026-12-24
 

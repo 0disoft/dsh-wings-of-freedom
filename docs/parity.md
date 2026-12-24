@@ -7,6 +7,11 @@
 - History merge: `1c32b5f` `Merge upstream dsh-jailbreak history (caa955f)`; two-parent merge with `-s ours`; no force push.
 - Target host: DSH 0.4.0-alpha.1
 
+> Historical baseline: this file records the step 1 plan and the v0.1.0 tree.
+> Restoration steps 2 through 9 are complete in v0.2.0; see [CHANGES.md](../CHANGES.md)
+> and [README.md](../README.md) for current behavior. The "missing" and "pending"
+> entries below describe the baseline, not the current tree.
+
 This document is step 1 of the 2026-12-25 roadmap. It freezes the upstream baseline and assigns every upstream feature area to a roadmap step. Step numbers used below:
 
 1. Baseline and Git history
