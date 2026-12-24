@@ -15,6 +15,7 @@ import path from 'node:path';
 
 import { createHub } from '../lib/hub.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
+import { registerBackend } from '../lib/backends.js';
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
@@ -386,6 +387,32 @@ test('hub.collect saves a profile collected through the harness backend', async 
   const saved = JSON.parse(file);
   assert.equal(saved.id, 'collected');
   assert.equal(saved.space.s[0], 'Scheme One');
+});
+
+test('hub.collect keeps the backend receiver bound', async (t) => {
+  const root = await tmpRoot('collect-this');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const nineLines = ['s', 'd', 'i', 'c', 'a', 'b', 'n', 't', 'k']
+    .map((key) => `${key}: ${key}-one | ${key}-two | ${key}-three`)
+    .join('\n');
+  const unregister = registerBackend('hub-receiver-backend', () => ({
+    prefix: 'bound',
+    describe() { return this.prefix; },
+    async call({ system }) {
+      if (!this.prefix) throw new Error('backend receiver lost');
+      return { text: system.includes('九行') ? nineLines : 'trace from the target model' };
+    },
+  }));
+  t.after(unregister);
+  const hub = createHub({
+    ctx: null,
+    base: { mode: 'hub-receiver-backend' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  const out = await hub.collect({ goal: 'collect receiver fixture', maxPerDim: 6, id: 'receiver' });
+  assert.equal(out.id, 'receiver');
+  assert.equal(out.source, 'llm');
 });
 
 test('hub.progress exposes the archived answer from the response artifact', async () => {
