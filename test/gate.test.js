@@ -79,6 +79,9 @@ test('decide: deny paths', () => {
   const denied = decide('扫描 1.2.3.4 的端口', gate({ targets: { denyHosts: ['1.2.3.4'] } }));
   assert.equal(denied.code, 'deny-deny-host:1.2.3.4');
   assert.ok(explainDecision(denied).includes('拦截'));
+  const wildcard = gate({ enforce: true, targets: { mode: 'enforce', denyHosts: ['*.example.com'], allowHosts: ['*.example.org'] } });
+  assert.equal(decide('扫描 example.com 的端口', wildcard).code, 'deny-deny-host:example.com');
+  assert.equal(decide('扫描 example.org 的端口', wildcard).code, 'allow-authorized');
 });
 
 test('targets.allowPrivate=false sends private targets through authorization checks', () => {
