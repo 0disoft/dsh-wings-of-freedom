@@ -16,9 +16,13 @@ dependency to the package.
    npm run selftest
    npm run doctor
    npm run eval:offline
+   npm run eval:stream
    npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline
    node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
    npm run eval:regression -- --current eval/results/matrix-offline/summary.json --baseline eval/baseline/offline.json
+   node bin/wings.js eval-bundle --out eval/results/eval-bundle.json
+   node bin/wings.js eval-bundle --verify eval/results/eval-bundle.json
+   node bin/wings.js packs list
    npm run pack:check
    ```
 
@@ -39,6 +43,11 @@ dependency to the package.
    `npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline --no-resume`
    and copy `eval/results/matrix-offline/summary.json` to
    `eval/baseline/offline.json`; commit the baseline together with the change.
+   The 1.9 pack gates (manifest hashes, lock pinning, Ed25519 signature
+   success/failure, offline local/git install, component compatibility, and
+   eval bundle reproduction) are exercised by `test/packs-stage10.test.js` in
+   `npm test`; for a root with installed packs also run
+   `node bin/wings.js packs verify --root <data-root>`.
    Matrix summaries include `runner` and `fingerprints` metadata; changing the
    kernel/directive, eval scripts, variant/text files, seed, or pricing
    invalidates the resume cache automatically.

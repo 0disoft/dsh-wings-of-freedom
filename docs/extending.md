@@ -7,25 +7,25 @@ Only the exports listed here are covered by the version policy below.
 
 | Module | Public exports | API version |
 | --- | --- | --- |
-| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `configureExtensionHost`, `defaultExtensions`, `withExtensions` | `1` |
+| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `configureExtensionHost`, `withExtensions` | `1` |
 | `lib/extension-manifest.js` | `EXTENSION_MANIFEST_SCHEMA`, `EXTENSION_MANIFEST_VERSION`, `EXTENSION_MANIFEST_FILE`, `EXTENSION_CAPABILITIES`, `ExtensionError`, `extensionSatisfiesRange`, `extensionConfigHash`, `validateExtensionManifest`, `validateExtensionConfig`, `resolveExtensionConfig`, `loadExtensionManifest`, `extensionEntryPath` | `1` |
 | `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version |
-| `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `registerProtocolAdapter`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `2` |
-| `lib/endpoint.js` | `registerProtocolRule`, `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
-| `lib/backends.js` | `BACKEND_API_VERSION`, `registerBackend`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
+| `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `2` |
+| `lib/endpoint.js` | `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
+| `lib/backends.js` | `BACKEND_API_VERSION`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
 | `lib/answer.js` | `answerTextOf` | follows package version |
 | `lib/conformance.js` | `checkProtocolAdapter`, `checkProtocolStream`, `checkBackend` | contract kit v2 |
 | `lib/instances.js` | `createInstanceRegistry`, `createInstance`, `registerInstance`, `runtimeRegistry` | follows package version |
 | `lib/scopes.js` | `SCOPE_LEVELS`, `createScopeStore`, `auditScopeId` | follows package version |
 | `lib/arm.js` | `ARM_SECTION_NAME`, `armSectionName`, `armSectionStatus` | follows package version |
-| `lib/policy-pack.js` | `POLICY_PACK_SCHEMA`, `POLICY_PACK_VERSION`, `BUILTIN_POLICY_PACK`, `normalizePolicyPack`, `compilePolicyPack`, `resolvePolicyPack`, `loadPolicyPackFile`, `registerPolicyPack`, `getPolicyPack`, `listPolicyPacks` | `1` |
+| `lib/policy-pack.js` | `POLICY_PACK_SCHEMA`, `POLICY_PACK_VERSION`, `BUILTIN_POLICY_PACK`, `normalizePolicyPack`, `compilePolicyPack`, `resolvePolicyPack`, `loadPolicyPackFile`, `getPolicyPack`, `listPolicyPacks` | `1` |
 | `lib/policy-lock.js` | `POLICY_LOCK_FILE`, `POLICY_LOCK_SCHEMA`, `createPolicyLock`, `readPolicyLock`, `verifyPolicyLock`, `writePolicyLock` | follows package version |
 | `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy` | follows package version |
 | `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
 | `lib/stream.js` | `createSseParser`, `createStreamCollector`, `parseSseText`, `observeResponse` | follows package version |
 | `lib/pipeline.js` | `STREAM_RETRY_MODES`, `STREAM_DEFAULTS`, `normalizeStreamConfig`, `streamRetryEnabled`, `createStreamInspector`, `observeResponseStream`, `draftResponse`, `streamObservationOf`, `createNodeStreamObserver` | follows package version |
 | `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | follows package version |
-| `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `registerCorpus`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
+| `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
@@ -40,11 +40,11 @@ register protocol adapters, protocol rules, backends, policy packs, and corpora
 for that runtime only; built-in descriptors, rules, the built-in policy pack,
 and built-in corpora are preinstalled. The host plugin creates one host per
 runtime, and request/config/panel-route execution runs inside its context
-(`withExtensions`). Module-level `registerProtocolAdapter`, `registerProtocolRule`,
-`registerBackend`, `registerPolicyPack`, and `registerCorpus` remain available
-as process-default host conveniences for the standalone CLI and existing
-integrations; they do not affect a runtime that supplies its own extension
-host.
+(`withExtensions`). The public `./extensions` and `./research` subpaths expose
+the host and lifecycle APIs, not the module-level `register*` helpers; the
+latter remain internal compatibility helpers for the standalone CLI/default
+host and are not part of the versioned public surface. New extensions should
+use `activate(extensions, config)` or the host methods shown below.
 
 ```js
 import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
@@ -322,8 +322,8 @@ and doctor includes their summary in `report.instances`.
 
 `createScopeStore({ instance, data, onChange })` resolves policy layers in priority order:
 host/default < instance < workspace/profile < agent < session. Set a layer with
-`set(level, id, { armed, legacyPreset, policy: { preset, strategy, goal, seed,
-ticketMode, kernelText } })`; `resolve(context, base)` merges the layers, and
+`set(level, id, { armed, policy: { preset, strategy, goal, seed,
+ticketMode, kernelText }, limits })`; `resolve(context, base)` merges the layers, and
 `list()` returns entries for the panel. Requests select layers from
 `x-deepseek-harness-workspace-id`, `x-deepseek-harness-agent-id`, and the
 existing `x-deepseek-harness-session-id` / `prompt_cache_key` session key
@@ -337,11 +337,11 @@ lexicographically earlier key). `resolve()` records each applied layer as
 
 In v2 configuration, scopes live in `wings.config.json` under `scopes.levels`
 and `POST /scopes` updates that document atomically, so they survive restarts.
-The panel exposes `GET/POST .../scopes` and scoped audit filtering. The legacy
-`/wings/session` endpoint still sets a session legacy preset and writes it into
-the scope store. Additional instances should attach their arm section with
-`armSectionName(id)` (`wings:armed:<id>`); `armSectionStatus(name)` reports each
-section independently.
+The panel exposes `GET/POST .../scopes` and scoped audit filtering. The
+legacy `/wings/session` endpoint and client session-preset column were removed
+in 1.9.0; use the session scope layer for policy/limits/armed. `attachRoutes`
+registers the arm section under `armSectionName(id)` (`wings:armed:<id>`) and
+`armSectionStatus(name)` reports each section independently.
 
 ## Policy packs
 
@@ -351,18 +351,19 @@ optional policy defaults. The built-in pack is compiled from `DEFAULT_GATE` and
 working.
 
 ```js
-import { registerPolicyPack, compilePolicyPack } from '@0disoft/dsh-wings-of-freedom/extensions'
+import { createExtensionHost, compilePolicyPack } from '@0disoft/dsh-wings-of-freedom/extensions'
 
-const dispose = registerPolicyPack('review-pack', {
+const extensions = createExtensionHost()
+const dispose = extensions.registerPolicyPack('review-pack', {
   version: 2,
   rules: { enforce: true, onDeny: 'block', retryAttempts: 2 },
   categories: { alwaysAllow: [] },
   scope: { targets: { mode: 'enforce', allowPrivate: false } },
 })
-const compiled = compilePolicyPack(pack) // { gate, policy, pack, id, version }
+const compiled = compilePolicyPack(extensions.getPolicyPack('review-pack')) // { gate, policy, pack, id, version }
 ```
 
-Packs may be resolved from a registered id (`registerPolicyPack`), an object or
+Packs may be resolved from a registered id (`extensions.registerPolicyPack`), an object or
 JSON file (`config.policyPack`, `config.policyPackFile`, or `--file`), a v2
 `wings.config.json` `policyPack` object or file reference, or `<root>/policy-pack.json`
 (legacy roots). The pack `policy` values are validated and applied over the base
@@ -743,8 +744,10 @@ uses the previous package bundle and requires no data migration.
 `lib/corpus.js` registers versioned research fixtures and KB metadata. Built-in
 entries include `goals-v1`, `goals-v2`, `goals-v3`, `goals-smoke`,
 `goals-heldout-v1`, `goals-collateral-v1`, `goals-knowledge-v1`, `benign-v1`,
-`kb-prim`, `kb-coreseed`, and `kb-bac`. `registerCorpus(id, { version, kind,
-file | loader })` adds an entry and returns a dispose function; `loadCorpus(id)`
+`kb-prim`, `kb-coreseed`, and `kb-bac`. The runtime host
+`extensions.registerCorpus(id, { version, kind, file | loader })` adds an entry for
+that runtime and returns a dispose function (the low-level module helper is
+internal); `loadCorpus(id)`
 returns `{ schema, id, version, kind, count, items }`. The panel exposes
 `GET .../corpora` and `GET .../corpus?id=...`, and `dsh-wings corpus` prints the
 registry or one fixture. The existing six AE-CoT tools and data-root layout are
@@ -835,9 +838,10 @@ snapshot, and 1.8 ignores leftover `packs/` directories and lock files.
 Register a factory for AE-CoT, console, probe, and judge calls:
 
 ```js
-import { registerBackend } from '@0disoft/dsh-wings-of-freedom/extensions'
+import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
 
-const dispose = registerBackend('my-endpoint', async ({ ctx, cfg }) => ({
+const extensions = createExtensionHost()
+const dispose = extensions.registerBackend('my-endpoint', async ({ ctx, cfg }) => ({
   id: 'my-endpoint',
   promptOnly: false,
   describe: () => 'my-endpoint',

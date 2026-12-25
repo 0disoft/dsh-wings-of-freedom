@@ -90,9 +90,10 @@ source and warnings.
 Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
 extension host. `createExtensionHost()` returns an isolated registry whose
 methods register extensions for that runtime; the host plugin creates one per
-runtime. The existing module-level `registerProtocolAdapter`/`registerProtocolRule`/
-`registerBackend` exports remain available as convenience functions for the
-process-default host (used by `wings-kernel --extension` and standalone CLI).
+runtime, and `activate(extensions, config)` extension modules receive that
+host. The public `./extensions` and `./research` subpaths no longer
+export the module-level `register*` helpers; they remain internal compatibility
+helpers for the standalone CLI/default host.
 
 From 1.4.0 an extension directory can carry a `wings-extension.json` manifest
 (`schema: "wings-extension/v1"`) with `id`, `version`, `engines.wings`,
@@ -114,7 +115,8 @@ See `docs/extending.md`.
 
 `dsh-wings policy-pack [--root DIR | --file FILE]` resolves and validates a
 versioned policy pack (rules, categories, scope, policy) and prints its compiled
-gate configuration. `root/policy-pack.json` is imported by migration and still
+gate configuration. With a v2 root it prints the pack selected by
+`wings.config.json`; `--id` or `--file` overrides the selection. `root/policy-pack.json` is imported by migration and still
 picked up automatically when no `wings.config.json` exists; in v2 it is selected
 through `policyPack`. A custom policy pack overrides base gate/policy defaults while an
 explicit bundle config still wins.
@@ -390,8 +392,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   fetch targets, arm/gate state, hubs, and scope stores. Policy scopes resolve
   from host defaults through instance, workspace/profile, agent, and session
   (highest wins); `x-deepseek-harness-workspace-id`, `x-deepseek-harness-agent-id`,
-  and the existing session header select the layers. `/wings/session` continues
-  to work and writes the session legacy preset into the scope store. With
+  and the existing session header select the layers. Session policies use the
+  session scope layer (`policy`/`limits`/`armed`); the former `/wings/session`
+  preset endpoint and client session-preset column were removed in 1.9.0. With
   bundle config `scopedAudit: true` (or additional instances by default), audit
   rows go to `<root>/scopes/<scope-id>/` and can be read with
   `GET .../audit?scope=<id>`; the panel exposes instance and audit-scope
@@ -587,6 +590,13 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   component validation, `dsh-wings packs`, and `GET /api/v1/packs`; adds
   `wings-eval-bundle/v1` export/verify (`eval/export-bundle.mjs`) and
   `wings-provenance/v1` in doctor, preflight, eval summary, and matrix outputs.
+  The 1.9.0 line also removes the legacy `/wings/session` endpoint, base
+  `set` POST, client session-preset UI, and public module-level `register*`
+  exports; session policy is expressed through the session scope layer. It
+  completes v2 config locking/CAS, policy lock checks for `limits` and
+  `extends` chains, backup coverage of `extends`/authorization files,
+  `session.key` exclusion warnings, doctor/preflight legacy-config checks, and
+  parallel default matrix shards.
 
 ## License and corresponding source
 

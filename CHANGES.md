@@ -38,6 +38,25 @@ back, remove the optional `packs` section from `wings.config.json` (or
 restore the 1.8 config snapshot); leftover `packs/` and lock files are ignored
 by 1.8. No migration is needed.
 
+Final 1.9.0 QA hardening: `/wings/session`, the base `set` POST, the
+client session-preset column/action, and the public module-level `register*`
+re-exports are removed (session policy uses the session scope layer; internal
+legacy helpers remain for the standalone CLI). `lib/transport.js` exports
+only `attach`/`createRuntime`. `wings.config.json` writes use a cross-process
+lock with CAS checks, preserve unknown fields under `scopes`/`policy`, and
+record `packs`/`extensions` writes in `config-audit.jsonl`. `dsh-wings arm`,
+`policy-pack`, and `gate --root` honor v2 config; migration aborts if
+the rollback backup cannot be written; pack install refuses unmigrated legacy
+roots. Policy pack default ids, legacy pack policy application, `overrides`
+validation, lock checks for `limits`/`extends`, backup coverage of `extends`
+and inline authorization files, and `session.key` exclusion warnings are
+fixed. Doctor/preflight trust v2 armed state and report legacy files and
+session-key warnings. Matrix default child shards run asynchronously, job
+terminal events publish before status exposure, kernel `--extension` calls
+`activate()`, additional instance scopes persist, and host/proxy JSON replies
+to `stream: true` requests still publish usage/refusal observation. CI and
+release checks run `eval:stream` and the 1.9 eval-bundle/pack checks.
+
 # 1.8.0 · 2026-12-26
 
 Operator Console 2.0 with client modularization, live updates, and

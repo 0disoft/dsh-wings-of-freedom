@@ -29,7 +29,7 @@
    migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.5.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.9.0
    dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
    dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
@@ -158,9 +158,13 @@
   are never written to the data root, pack store, or backup bundles.
   `dsh-wings eval-bundle` exports `wings-eval-bundle/v1` and doctor, preflight,
   `GET .../api/v1/eval/summary`, and matrix summaries add
-  `wings-provenance/v1`. Existing loose extensions, policy packs, corpora,
-  evaluation fixtures, and 1.8 data keep working, and installing a pack is
-  optional. To roll back, remove the optional `packs` section from
+  `wings-provenance/v1`. The release also removes the legacy
+  `/wings/session` endpoint, base `set` POST, and client session-preset UI
+  (use the session scope layer), stops exporting the module-level `register*`
+  helpers from the public `./extensions`/`./research` subpaths, and
+  restricts `lib/transport.js` to `attach`/`createRuntime`. Existing loose
+  extensions, policy packs, corpora, evaluation fixtures, and 1.8 data keep
+  working, and installing a pack is optional. To roll back, remove the optional `packs` section from
   `wings.config.json` (or restore the previous 1.8 config snapshot) and
   reinstall the 1.8 package; leftover `packs/` and lock files are ignored by
   1.8. No data migration is required.
@@ -242,14 +246,14 @@
   `POST /plugins/wings-of-freedom/api/v1/reload`, or host-side file watching;
   use `dsh-wings config --json` to preview the resolved snapshot and
   `dsh-wings config --diff --baseline <file>` to compare saved snapshots. The
-  `/wings/session` endpoint and unversioned API prefix remain compatibility
-  aliases.
+  unversioned API prefix remains a compatibility alias; the `/wings/session`
+  endpoint was removed in 1.9.0 (use the session scope layer).
 - Since 0.11.0 the runtime registry (`lib/instances.js`) and policy scope store
   (`lib/scopes.js`) are public. The default single-instance behavior and audit
   paths stay unchanged unless bundle config `scopedAudit: true` is set (additional
   non-default instances enable it by default). Scoped audit rows live under
-  `<root>/scopes/<scope-id>/`; `/wings/session` remains an alias that also
-  updates the session scope. Instance selection in the panel uses
+  `<root>/scopes/<scope-id>/`; session policy uses the session scope layer
+  (`POST /scopes`). Instance selection in the panel uses
   `?instance=<id>` or `x-wings-instance`, and scope headers are
   `x-deepseek-harness-workspace-id` / `x-deepseek-harness-agent-id`.
 - Since 0.12.0 `<root>/policy-pack.json` is an optional versioned policy pack.
