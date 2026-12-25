@@ -57,6 +57,26 @@ function bootClient() {
       policyPack: { id: 'builtin', version: 1, source: 'builtin', rules: { enforce: true, dryRun: false, retryAttempts: 3 }, scope: { targets: { mode: 'warn' } }, categories: { hardDeny: ['a'], alwaysAllow: ['b', 'c'] } },
       gate: { enforce: true },
     };
+    else if (path === 'limits') value = {
+      instance: 'default',
+      memory: true,
+      resolved: {
+        context: { instance: 'default', workspace: null, agent: null, session: null },
+        limits: { requestsPerMinute: null, maxConcurrentRequests: null, maxTargetCallsPerWindow: null, windowSeconds: 60, maxBytes: null, maxConcurrentRuns: null, denyMode: 'reject' },
+        scopes: [],
+      },
+      configured: [{
+        level: 'agent', id: 'agent-a', auditId: 'agent-agent-a', pattern: false,
+        limits: { requestsPerMinute: 10, maxConcurrentRequests: 2 },
+        usage: { requests: { limit: 10, remaining: 8, windowSeconds: 60 }, concurrent: { limit: 2, active: 1 } },
+      }],
+      tracked: [{
+        key: 'agent-agent-a', activeRequests: 1, runs: 0,
+        requests: { limit: 10, remaining: 8, windowSeconds: 60 },
+        window: { windowSeconds: 60, calls: 3, bytes: 120, resetsAt: '2026-12-26T00:01:00.000Z' },
+      }],
+      recent: [],
+    };
     else if (path === 'eval/summary') value = { items: [{ id: 'offline', ok: true, runs: 6 }, { id: 'matrix-offline', ok: true, entries: 5 }] };
     else throw new Error(`unexpected fetch ${path}`);
     return new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -254,6 +274,50 @@ test('instance and scope selectors drive scoped API requests', async () => {
   await flush(20);
   app.requestRender();
   assert.ok(app.fetchCalls.some((call) => call.url.includes('scope=agent-agent-a')));
+});
+
+test('scope editor edits limits and shows current usage', async () => {
+  const app = bootClient();
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+
+  const numberInputs = walk(app.tree).filter((node) => node.type === 'input' && node.props.type === 'number' && node.props.max === undefined);
+  assert.equal(numberInputs.length, 6);
+  const values = ['12', '3', '40', '30', '2048', '2'];
+  numberInputs.forEach((input, index) => input.props.onChange({ target: { value: values[index] } }));
+  const denySelect = walk(app.tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'Overflow policy');
+  assert.ok(denySelect, 'overflow policy selector should be visible');
+  denySelect.props.onChange({ target: { value: 'queue' } });
+  const scopeInput = walk(app.tree).find((node) => node.type === 'input' && node.props.placeholder === 'agent-id');
+  scopeInput.props.onChange({ target: { value: 'agent-limits' } });
+  app.requestRender();
+  await button('Save scope').props.onClick();
+  await flush();
+  app.requestRender();
+
+  const post = app.fetchCalls.filter((call) => call.url.endsWith('/scopes') && call.options?.method === 'POST').at(-1);
+  const body = JSON.parse(post.options.body);
+  assert.equal(body.level, 'agent');
+  assert.equal(body.id, 'agent-limits');
+  assert.deepEqual(body.limits, {
+    requestsPerMinute: 12,
+    maxConcurrentRequests: 3,
+    maxTargetCallsPerWindow: 40,
+    windowSeconds: 30,
+    maxBytes: 2048,
+    maxConcurrentRuns: 2,
+    denyMode: 'queue',
+  });
+  const text = textOf(app.tree);
+  assert.match(text, /Current usage/);
+  assert.match(text, /agent-agent-a/);
+  assert.match(text, /Requests\/min 8\/10/);
+  assert.match(text, /Counters are process-memory only/);
 });
 
 test('client polling effects always clear timers', () => {

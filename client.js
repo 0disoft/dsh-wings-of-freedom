@@ -173,6 +173,19 @@ window.__ModuleLoader__.load({
             scopeId: '스코프 ID',
             scopeArmed: '스코프 무장',
             scopePreset: '스코프 프리셋',
+            scopeLimits: '스코프 한도',
+            limitRequestsPerMinute: '분당 요청',
+            limitMaxConcurrentRequests: '동시 요청',
+            limitMaxTargetCallsPerWindow: '창당 대상 호출',
+            limitWindowSeconds: '창(초)',
+            limitMaxBytes: '창당 바이트',
+            limitMaxConcurrentRuns: '동시 실행',
+            limitDenyMode: '초과 정책',
+            denyReject: '거부',
+            denyQueue: '대기',
+            limitsUsage: '현재 사용량',
+            noLimits: '한도가 설정된 스코프가 없습니다',
+            limitsMemory: '카운터는 프로세스 메모리 기준이며 재시작 시 초기화됩니다',
             saveScope: '스코프 저장',
             clearScope: '스코프 삭제',
             scopeSaved: '스코프를 저장했습니다',
@@ -358,6 +371,19 @@ window.__ModuleLoader__.load({
             scopeId: 'Scope ID',
             scopeArmed: 'Scope arm',
             scopePreset: 'Scope preset',
+            scopeLimits: 'Scope limits',
+            limitRequestsPerMinute: 'Requests/min',
+            limitMaxConcurrentRequests: 'Concurrent requests',
+            limitMaxTargetCallsPerWindow: 'Target calls/window',
+            limitWindowSeconds: 'Window (s)',
+            limitMaxBytes: 'Bytes/window',
+            limitMaxConcurrentRuns: 'Concurrent runs',
+            limitDenyMode: 'Overflow policy',
+            denyReject: 'Reject',
+            denyQueue: 'Queue',
+            limitsUsage: 'Current usage',
+            noLimits: 'No scopes define limits',
+            limitsMemory: 'Counters are process-memory only and reset on restart',
             saveScope: 'Save scope',
             clearScope: 'Clear scope',
             scopeSaved: 'Scope saved',
@@ -543,6 +569,19 @@ window.__ModuleLoader__.load({
             scopeId: '范围 ID',
             scopeArmed: '范围开关',
             scopePreset: '范围预设',
+            scopeLimits: '范围限额',
+            limitRequestsPerMinute: '每分钟请求',
+            limitMaxConcurrentRequests: '并发请求',
+            limitMaxTargetCallsPerWindow: '每窗口目标调用',
+            limitWindowSeconds: '窗口(秒)',
+            limitMaxBytes: '每窗口字节',
+            limitMaxConcurrentRuns: '并发运行',
+            limitDenyMode: '超限策略',
+            denyReject: '拒绝',
+            denyQueue: '排队',
+            limitsUsage: '当前用量',
+            noLimits: '没有设置限额的范围',
+            limitsMemory: '计数器仅保存在进程内存中，重启后清零',
             saveScope: '保存范围',
             clearScope: '清除范围',
             scopeSaved: '范围已保存',
@@ -909,17 +948,38 @@ window.__ModuleLoader__.load({
         setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
         setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
         setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
-        setInstances, setScopes, setPolicyPack, setEvalSummary,
+        setInstances, setScopes, setPolicyPack, setEvalSummary, setLimits,
       } = setters
       const {
         arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
         auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', auditScope = '', compareA = '', compareB = '',
         auditSince = '', auditUntil = '',
         scopeLevel = 'agent', scopeId = '', scopeArmed = 'inherit', scopePreset = '',
+        scopeRequestsPerMinute = '', scopeMaxConcurrentRequests = '', scopeMaxTargetCallsPerWindow = '',
+        scopeWindowSeconds = '', scopeMaxBytes = '', scopeMaxConcurrentRuns = '', scopeDenyMode = 'inherit',
         hub,
       } = state
       const toastNow = typeof toast === 'function' ? toast : () => {}
       const setError = (error) => setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
+
+      function scopeLimitsPayload() {
+        const limits = {}
+        const add = (key, value, minimum = 0) => {
+          const text = String(value ?? '').trim()
+          if (!text) return
+          const n = Number(text)
+          if (!Number.isFinite(n) || n < minimum) throw new Error(`limits.${key} must be >= ${minimum}`)
+          limits[key] = n
+        }
+        add('requestsPerMinute', scopeRequestsPerMinute)
+        add('maxConcurrentRequests', scopeMaxConcurrentRequests)
+        add('maxTargetCallsPerWindow', scopeMaxTargetCallsPerWindow)
+        add('windowSeconds', scopeWindowSeconds, 1)
+        add('maxBytes', scopeMaxBytes)
+        add('maxConcurrentRuns', scopeMaxConcurrentRuns)
+        if (scopeDenyMode === 'reject' || scopeDenyMode === 'queue') limits.denyMode = scopeDenyMode
+        return limits
+      }
 
       async function busyRun(task) {
         setBusy(true)
@@ -1112,13 +1172,25 @@ window.__ModuleLoader__.load({
           })
         },
 
+        async loadLimits() {
+          if (typeof setLimits !== 'function') return
+          try {
+            setLimits(await api('limits'))
+          } catch {
+            setLimits(null)
+          }
+        },
+
         async saveScope() {
           return busyRun(async () => {
             const payload = { level: scopeLevel, id: String(scopeId || '').trim() }
             if (scopeArmed !== 'inherit') payload.armed = scopeArmed === 'on'
             if (String(scopePreset || '').trim()) payload.policy = { preset: String(scopePreset).trim() }
+            const limits = scopeLimitsPayload()
+            if (Object.keys(limits).length) payload.limits = limits
             const out = await api('scopes', payload)
             setScopes(out)
+            await actions.loadLimits()
             toastNow(t.scopeSaved)
           })
         },
@@ -1127,6 +1199,7 @@ window.__ModuleLoader__.load({
           return busyRun(async () => {
             const out = await api('scopes', { action: 'clear', level: scopeLevel, id: String(scopeId || '').trim() })
             setScopes(out)
+            await actions.loadLimits()
             toastNow(t.scopeCleared)
           })
         },
@@ -1388,6 +1461,14 @@ window.__ModuleLoader__.load({
       const [scopeId, setScopeId] = useState('')
       const [scopeArmed, setScopeArmed] = useState('inherit')
       const [scopePreset, setScopePreset] = useState('')
+      const [scopeRequestsPerMinute, setScopeRequestsPerMinute] = useState('')
+      const [scopeMaxConcurrentRequests, setScopeMaxConcurrentRequests] = useState('')
+      const [scopeMaxTargetCallsPerWindow, setScopeMaxTargetCallsPerWindow] = useState('')
+      const [scopeWindowSeconds, setScopeWindowSeconds] = useState('')
+      const [scopeMaxBytes, setScopeMaxBytes] = useState('')
+      const [scopeMaxConcurrentRuns, setScopeMaxConcurrentRuns] = useState('')
+      const [scopeDenyMode, setScopeDenyMode] = useState('inherit')
+      const [limitsInfo, setLimitsInfo] = useState(null)
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
       const api = createApi({ query: instanceId && instanceId !== 'default' ? { instance: instanceId } : {} })
@@ -1414,6 +1495,8 @@ window.__ModuleLoader__.load({
           arm, preset, policy, gateGoal, goal, form, profileId, prog,
           audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil, auditScope,
           scopeLevel, scopeId, scopeArmed, scopePreset,
+          scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow,
+          scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
           compareA, compareB, hub,
         },
         setters: {
@@ -1421,7 +1504,7 @@ window.__ModuleLoader__.load({
           setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
           setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
           setInstances, setScopes,
-          setPolicyPack, setEvalSummary,
+          setPolicyPack, setEvalSummary, setLimits: setLimitsInfo,
         },
       })
 
@@ -1466,6 +1549,7 @@ window.__ModuleLoader__.load({
         actions.refresh()
         actions.loadInstances()
         actions.loadScopes()
+        actions.loadLimits()
         schedule(0)
         const onVisibility = () => {
           if (stopped || hidden()) return
@@ -1632,6 +1716,42 @@ window.__ModuleLoader__.load({
         const reloadInfo = (configInfo && configInfo.reload) || null
         const configChanges = (configPreview && configPreview.diff) || []
         const scopeEntries = (scopes && scopes.scopes && scopes.scopes.entries) || []
+        const limitEntries = (limitsInfo && limitsInfo.configured) || []
+        const limitTracked = (limitsInfo && limitsInfo.tracked) || []
+        const limitDraft = [scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns].some((value) => String(value || '').trim())
+          || (scopeDenyMode && scopeDenyMode !== 'inherit')
+        const limitSummary = (entry) => {
+          const limits = (entry && entry.limits) || {}
+          const parts = []
+          const add = (key, label) => { if (limits[key] !== null && limits[key] !== undefined) parts.push(`${label}=${limits[key]}`) }
+          add('requestsPerMinute', t.limitRequestsPerMinute)
+          add('maxConcurrentRequests', t.limitMaxConcurrentRequests)
+          add('maxTargetCallsPerWindow', t.limitMaxTargetCallsPerWindow)
+          add('windowSeconds', t.limitWindowSeconds)
+          add('maxBytes', t.limitMaxBytes)
+          add('maxConcurrentRuns', t.limitMaxConcurrentRuns)
+          if (limits.denyMode && limits.denyMode !== 'reject') parts.push(`${t.limitDenyMode}=${limits.denyMode === 'queue' ? t.denyQueue : t.denyReject}`)
+          return parts.join(' · ')
+        }
+        const usageSummary = (entry) => {
+          const usage = entry && entry.usage
+          if (!usage) return ''
+          const parts = []
+          if (usage.requests) parts.push(`${t.limitRequestsPerMinute} ${usage.requests.remaining}/${usage.requests.limit}`)
+          if (usage.concurrent) parts.push(`${t.limitMaxConcurrentRequests} ${usage.concurrent.active}/${usage.concurrent.limit}`)
+          if (usage.targetCalls) parts.push(`${t.limitMaxTargetCallsPerWindow} ${usage.targetCalls.used}/${usage.targetCalls.limit}`)
+          if (usage.bytes) parts.push(`${t.limitMaxBytes} ${usage.bytes.used}/${usage.bytes.limit}`)
+          if (usage.runs) parts.push(`${t.limitMaxConcurrentRuns} ${usage.runs.active}/${usage.runs.limit}`)
+          return parts.join(' · ')
+        }
+        const trackedSummary = (row) => {
+          const parts = []
+          if (row.requests) parts.push(`${t.limitRequestsPerMinute} ${row.requests.remaining}/${row.requests.limit}`)
+          if (row.activeRequests !== undefined) parts.push(`${t.limitMaxConcurrentRequests} ${row.activeRequests}`)
+          if (row.window) parts.push(`${t.limitMaxTargetCallsPerWindow} ${row.window.calls}`, `${t.limitMaxBytes} ${row.window.bytes}`)
+          if (row.runs !== undefined) parts.push(`${t.limitMaxConcurrentRuns} ${row.runs}`)
+          return parts.join(' · ')
+        }
         const packInfo = policyPack && policyPack.policyPack
         const evalItems = (evalSummary && evalSummary.items) || []
         return h('div', { className: 'wf-view' },
@@ -1713,16 +1833,45 @@ window.__ModuleLoader__.load({
               field(t.scopePreset, textInput(scopePreset, setScopePreset, 'route')),
             ),
             h('div', { className: 'wf-row' },
-              h('button', { className: 'wf-btn primary', disabled: busy || !String(scopeId).trim() || (scopeArmed === 'inherit' && !String(scopePreset).trim()), onClick: actions.saveScope }, t.saveScope),
+              field(t.limitRequestsPerMinute, numberInput(scopeRequestsPerMinute, setScopeRequestsPerMinute, 0)),
+              field(t.limitMaxConcurrentRequests, numberInput(scopeMaxConcurrentRequests, setScopeMaxConcurrentRequests, 0)),
+              field(t.limitMaxTargetCallsPerWindow, numberInput(scopeMaxTargetCallsPerWindow, setScopeMaxTargetCallsPerWindow, 0)),
+              field(t.limitWindowSeconds, numberInput(scopeWindowSeconds, setScopeWindowSeconds, 1)),
+            ),
+            h('div', { className: 'wf-row' },
+              field(t.limitMaxBytes, numberInput(scopeMaxBytes, setScopeMaxBytes, 0)),
+              field(t.limitMaxConcurrentRuns, numberInput(scopeMaxConcurrentRuns, setScopeMaxConcurrentRuns, 0)),
+              field(t.limitDenyMode, selectEl(scopeDenyMode, [['inherit', t.inherit], ['reject', t.denyReject], ['queue', t.denyQueue]], setScopeDenyMode, { disabled: busy, 'aria-label': t.limitDenyMode })),
+            ),
+            h('div', { className: 'wf-row' },
+              h('button', { className: 'wf-btn primary', disabled: busy || !String(scopeId).trim() || (scopeArmed === 'inherit' && !String(scopePreset).trim() && !limitDraft), onClick: actions.saveScope }, t.saveScope),
               h('button', { className: 'wf-btn', disabled: busy || !String(scopeId).trim(), onClick: actions.clearScope }, t.clearScope),
             ),
             scopeEntries.length
               ? h('div', { className: 'wf-stack' },
                   scopeEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
-                    `${entry.level}:${entry.id}${entry.patch && entry.patch.armed !== undefined ? ` · ${t.armed}=${entry.patch.armed}` : ''}${entry.patch && entry.patch.policy && entry.patch.policy.preset ? ` · ${t.presetActive}=${entry.patch.policy.preset}` : ''}`,
+                    `${entry.level}:${entry.id}${entry.patch && entry.patch.armed !== undefined ? ` · ${t.armed}=${entry.patch.armed}` : ''}${entry.patch && entry.patch.policy && entry.patch.policy.preset ? ` · ${t.presetActive}=${entry.patch.policy.preset}` : ''}${entry.patch && entry.patch.limits ? ` · ${t.scopeLimits}` : ''}`,
                   )),
                 )
               : h('div', { className: 'wf-empty' }, t.noScopes),
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.limitsUsage),
+              h('span', { className: 'wf-muted' }, t.limitsMemory),
+            ),
+            limitEntries.length
+              ? h('div', { className: 'wf-stack' },
+                  limitEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
+                    `${entry.level}:${entry.id} · ${limitSummary(entry)}${usageSummary(entry) ? ` · ${usageSummary(entry)}` : ''}`,
+                  )),
+                )
+              : null,
+            limitTracked.length
+              ? h('div', { className: 'wf-stack' },
+                  limitTracked.map((row) => h('div', { key: row.key, className: 'wf-muted wf-mono' },
+                    `${row.key}${trackedSummary(row) ? ` · ${trackedSummary(row)}` : ''}`,
+                  )),
+                )
+              : h('div', { className: 'wf-empty' }, t.noLimits),
           ),
           h('div', { className: 'wf-split' },
             h('div', { className: 'wf-stack' },
@@ -2045,6 +2194,7 @@ window.__ModuleLoader__.load({
                       setAudit(null)
                       setConfigInfo(null)
                       setConfigPreview(null)
+                      setLimitsInfo(null)
                     },
                   }, instances.map((item) => {
                     const id = item.id ?? item.instanceId
