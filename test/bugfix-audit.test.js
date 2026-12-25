@@ -22,6 +22,7 @@ import { createInstance, createInstanceRegistry, registerInstance } from '../lib
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
+import { createBackup, restoreBackup } from '../lib/backup.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -861,4 +862,24 @@ test('bug 29: kernel-benign json-deep-equal ignores object key order', async (t)
   const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
   assert.equal(summary.baseline.pass, 1);
   assert.equal(summary.kernel.pass, 1);
+});
+
+test('bug 30: backup includes absolute in-root authorization files', async (t) => {
+  const source = await tmp(t, 'wings-bug30-src-');
+  const target = await tmp(t, 'wings-bug30-dst-');
+  await fs.mkdir(path.join(source, 'sub'), { recursive: true });
+  const scopeFile = path.join(source, 'sub', 'scope.txt');
+  await fs.writeFile(scopeFile, 'lab.example\n');
+  await fs.writeFile(path.join(source, 'wings.config.json'), JSON.stringify({
+    schemaVersion: 2, revision: 0, armed: true,
+    gate: { enforce: true, authorization: { file: scopeFile, maxAgeDays: 30 } },
+    policy: {},
+  }));
+  const { bundle, warnings } = await createBackup({ root: source, includeRuns: false, includeProfiles: false });
+  assert.deepEqual(warnings, []);
+  assert.ok(bundle.manifest.some((entry) => entry.path === 'sub/scope.txt'));
+  await restoreBackup({ root: target, bundle });
+  assert.equal(await fs.readFile(path.join(target, 'sub', 'scope.txt'), 'utf8'), 'lab.example\n');
+  const restored = JSON.parse(await fs.readFile(path.join(target, 'wings.config.json'), 'utf8'));
+  assert.equal(restored.gate.authorization.file, 'sub/scope.txt');
 });
