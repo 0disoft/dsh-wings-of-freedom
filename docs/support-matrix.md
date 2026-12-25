@@ -9,7 +9,7 @@ to load.
 | Node.js | `>=20`; CI tests `20`, `22`, `24`, `26` | Preflight fails below 20 and warns on untested majors |
 | DSH host | `0.4.0-alpha.1` (`package.json` `dshTarget`) | Preflight warns when `DSH_VERSION` differs from the tested target |
 | Host fetch wrapper | `globalThis.fetch` / `Request` / `Response`; one host router per target | Preflight fails if global fetch is unavailable; multiple runtimes route by `x-wings-instance` or workspace/agent match rules |
-| Configuration | `wings.config.json` v2 (`schemaVersion: 2`) with legacy root fallback | Run `dsh-wings migrate`; v1 config files remain readable when v2 is absent |
+| Configuration | `wings.config.json` v2 (`schemaVersion: 2`) with legacy root fallback; optional policy `extends`/`overrides`, `wings-policy-lock.json`, scope id patterns, and `config-audit.jsonl` | Run `dsh-wings migrate`; v1 config files remain readable when v2 is absent; lock mismatches warn and block unchecked policy apply |
 | Host services | optional `webServer`, `tools`, `systemPrompt`, `llm` | Missing optional services disable the corresponding surface; doctor reports it |
 | Module format | Node ESM, zero runtime dependencies | Bundlers and non-Node runtimes are untested |
 | Client loader | single `client.js` factory with `require('react')` only | Relative imports are not supported; edit the `lib/client-*.js` modules or `client.js` and run `npm run build:client` |

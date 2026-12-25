@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.0.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.1.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.0.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.1.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -53,7 +53,7 @@ editing any of them, run `npm run build:client` (the test suite checks that the
 checked-in bundle is current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
-`gate`, `arm`, `config`, `policy-pack`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
+`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
@@ -95,7 +95,24 @@ versioned policy pack (rules, categories, scope, policy) and prints its compiled
 gate configuration. `root/policy-pack.json` is imported by migration and still
 picked up automatically when no `wings.config.json` exists; in v2 it is selected
 through `policyPack`. A custom policy pack overrides base gate/policy defaults while an
-explicit bundle config still wins. `dsh-wings corpus [--id ID]` lists or loads
+explicit bundle config still wins.
+
+From 1.1.0 a policy pack may compose optional `extends` entries and an
+`overrides` block without changing the v1 pack schema. `dsh-wings policy plan
+--root <dir> --scope agent:team-* --json` resolves a sample
+`{instance, workspace, agent, session}` context from config, pack, and scope
+layers and reports each contribution in `applied`; scope ids accept `*` and `?`
+patterns while exact ids keep precedence. `dsh-wings policy lock` writes
+`wings-policy-lock.json` with the pack id, version, and file hash, and
+`dsh-wings policy apply --file <changes.json> [--expected-revision N]
+[--update-lock]` applies scope/policy/gate/pack changes atomically with
+optimistic concurrency and rollback on failure. The panel exposes
+`GET .../api/v1/policy/plan`, `POST .../api/v1/policy/apply` (owner session,
+`x-wings-action`), and `applied` in `GET .../api/v1/config/preview`. Each config
+write increments `configRevision` and appends a redacted lifecycle event with
+the current and previous config hashes to `<root>/config-audit.jsonl`.
+
+`dsh-wings corpus [--id ID]` lists or loads
 the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
 and a custom protocol descriptor against the same fixture; `npm run
 eval:regression -- --current <summary.json> --baseline <baseline.json>` (or
@@ -358,6 +375,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   and a truthful CLI/tool contract (`doctor` runs diagnostics, `selftest` is
   separate, unknown commands exit 2). Legacy root files remain a migration
   fallback when v2 is absent.
+- Version 1.1.0 adds policy-as-code composition (`extends`/`overrides`),
+  `wings-policy-lock.json`, `*`/`?` scope id patterns with exact-id precedence,
+  context-aware `planPolicy`, `dsh-wings policy plan|lock|apply`, owner-authenticated
+  `GET /api/v1/policy/plan` and `POST /api/v1/policy/apply`, `applied`
+  contributions in `config/preview`, and config revision/hash lifecycle events
+  in `config-audit.jsonl`. All fields are optional over 1.0.
 
 ## License and corresponding source
 
@@ -368,6 +391,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.0.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.1.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

@@ -1,3 +1,34 @@
+# 1.1.0 · 2026-12-26
+
+Policy-as-code becomes composable, verifiable, and rollback-friendly without
+breaking 1.0 behavior. Policy packs accept optional `extends` entries (a
+registered id, a relative/absolute JSON file, or an inline object) and an
+`overrides` block (`rules`, `categories`, `scope`, `policy`). Extends chains
+merge only the fields each pack actually sets over built-in defaults, in order,
+followed by the pack's own fields and overrides; cycles are rejected and v1
+packs keep their existing normalized shape. `wings-policy-lock.json` records the
+selected pack id, version, file hash, and extends chain, and config resolution
+reports `absent`, `ok`, `mismatch`, or `invalid` lock status with warnings.
+
+Scope ids now accept `*` and `?` patterns (`workspace:*`, `agent:team-*`); exact
+ids keep precedence, and the most specific matching pattern wins. `planPolicy`
+resolves a sample `{instance, workspace, agent, session}` context and reports
+config, policy-pack, and scope contributions in `applied`. New interfaces:
+`dsh-wings policy plan --root DIR --scope L:id,... --json`,
+`dsh-wings policy lock`, `dsh-wings policy apply --file FILE
+[--expected-revision N] [--update-lock]`, `GET /api/v1/policy/plan`, and
+`POST /api/v1/policy/apply` (owner session + `x-wings-action`). `config/preview`
+now includes `applied` contributions for the requested context.
+
+Policy changes are applied atomically to `wings.config.json` with optimistic
+revision/hash checks, validation, and rollback of the previous config and lock
+on failure or reload error. Every config write increments `configRevision`,
+stores `previousHash`, and appends a `config-write`, `policy-apply`, or
+`config-reload` event with current/previous hashes to `config-audit.jsonl`.
+All new fields are optional; 1.0 readers preserve unknown v2 fields, existing
+exact-id scopes and single-pack behavior remain unchanged, and the lock file
+can be ignored when rolling back to 1.0.
+
 # 1.0.0 · 2026-12-26
 
 Stage 1 resets the runtime contract around a single host router and runtime-owned

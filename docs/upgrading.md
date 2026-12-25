@@ -29,7 +29,7 @@
    migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.0.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.1.0
    dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
    dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
@@ -63,6 +63,24 @@
   `createExtensionHost()`; module-level register functions address the default
   host for CLI/compatibility use. `doctor` without flags runs full diagnostics;
   `selftest` runs the local transport self-test.
+
+- Since 1.1.0 policy packs accept optional `extends`/`overrides`, scope ids
+  accept `*`/`?` patterns (exact ids keep precedence), and
+  `wings-policy-lock.json` pins the selected pack id, version, and file hash.
+  All new fields are optional: 1.0 readers preserve unknown fields in
+  `wings.config.json`, exact-id scopes and single packs behave as before, and
+  1.0 ignores `wings-policy-lock.json` and `config-audit.jsonl` and never
+  invokes the new `policy plan`/`policy apply` commands. Before upgrading, back up the data root with
+  `dsh-wings backup --out <file>`; to roll back to 1.0, restore that backup or
+  remove `extends`/`overrides` from policy packs and delete
+  `wings-policy-lock.json`. `dsh-wings policy plan --root <dir> --scope ...`
+  previews a context before applying changes, `dsh-wings policy apply --file
+  <changes.json> --expected-revision N` refuses stale revisions, and
+  `GET/POST .../api/v1/policy/plan|apply` expose the same workflow to the
+  owner panel. Config writes append `config-write`, `policy-apply`, and
+  `config-reload` events with `configRevision` and current/previous hashes to
+  `<root>/config-audit.jsonl`; failed changes restore the previous config and
+  lock.
 
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
   The previous unversioned prefix remains an alias in 0.x; `GET .../api/v1/meta`

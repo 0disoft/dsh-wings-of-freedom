@@ -17,6 +17,9 @@ Only the exports listed here are covered by the version policy below.
 | `lib/scopes.js` | `SCOPE_LEVELS`, `createScopeStore`, `auditScopeId` | follows package version |
 | `lib/arm.js` | `ARM_SECTION_NAME`, `armSectionName`, `armSectionStatus` | follows package version |
 | `lib/policy-pack.js` | `POLICY_PACK_SCHEMA`, `POLICY_PACK_VERSION`, `BUILTIN_POLICY_PACK`, `normalizePolicyPack`, `compilePolicyPack`, `resolvePolicyPack`, `loadPolicyPackFile`, `registerPolicyPack`, `getPolicyPack`, `listPolicyPacks` | `1` |
+| `lib/policy-lock.js` | `POLICY_LOCK_FILE`, `POLICY_LOCK_SCHEMA`, `createPolicyLock`, `readPolicyLock`, `verifyPolicyLock`, `writePolicyLock` | follows package version |
+| `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy` | follows package version |
+| `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `registerCorpus`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
@@ -165,6 +168,12 @@ ticketMode, kernelText } })`; `resolve(context, base)` merges the layers, and
 existing `x-deepseek-harness-session-id` / `prompt_cache_key` session key
 (`x-wings-workspace` and `x-wings-agent` are accepted aliases).
 
+Scope ids may use Glob patterns with `*` and `?` (`workspace:*`,
+`agent:team-*`). An exact id always wins for a lookup; otherwise the matching
+pattern with the most literal characters wins (ties prefer the longer and then
+lexicographically earlier key). `resolve()` records each applied layer as
+`{ level, id, pattern, patch }`, and `list()` exposes `pattern` on each entry.
+
 In v2 configuration, scopes live in `wings.config.json` under `scopes.levels`
 and `POST /scopes` updates that document atomically, so they survive restarts.
 The panel exposes `GET/POST .../scopes` and scoped audit filtering. The legacy
@@ -201,6 +210,59 @@ policy; precedence is built-in defaults < base gate/policy < custom policy pack
 `dsh-wings doctor`/preflight and fall back to the built-in pack; the runtime
 reloads pack changes with the rest of the config snapshot. The panel exposes
 `GET .../policy-pack` and shows pack id/version/source in Control.
+
+### Composition
+
+Packs may compose other packs with optional `extends` entries (registered id,
+relative/absolute JSON file, `{ id }`, `{ file }`, or an inline object) and an
+`overrides` block limited to `rules`, `categories`, `scope`, and `policy`:
+
+```js
+const pack = normalizePolicyPack({
+  id: 'team-pack',
+  version: 2,
+  extends: ['./base-pack.json', { id: 'registered-pack' }],
+  rules: { retryAttempts: 2 },
+  overrides: { policy: { seed: 9 }, categories: { alwaysAllow: ['lab-eval'] } },
+}, { baseDir: root })
+```
+
+Merge order is built-in defaults, then each `extends` entry in order, then the
+pack's own fields, then `overrides`. Only fields actually present in each pack
+are merged, so an extended pack's defaults do not erase values set by a
+sibling; `overrides.extends` is rejected and reference cycles throw. Packs
+without `extends`/`overrides` keep the v1 normalized shape and behavior.
+
+### Lock, plan, and apply
+
+`writePolicyLock(root, snapshot)` writes `wings-policy-lock.json` (schema
+`wings-policy-lock/v1`) with the selected pack's `id`, `version`, `file`, and
+`sha256` of the pack file bytes (or canonical pack content for inline packs),
+plus the `extends` chain ids/versions. `resolveEffectiveConfig()` verifies the
+lock and reports `policyLock.status` as `absent`, `ok`, `mismatch`, or
+`invalid`; mismatches become config warnings. When `policyPack` changes, a
+mismatch blocks `applyPolicyChange` unless `updateLock` is true.
+
+```js
+import { planPolicy, applyPolicyChange } from '@0disoft/dsh-wings-of-freedom/extensions'
+
+const plan = planPolicy({ root, env: process.env, context: { workspace: 'ws-1', agent: 'team-a' } })
+// plan.applied: config, policyPack, then matched scope entries (id/pattern/auditId/patch)
+
+const result = await applyPolicyChange({
+  root,
+  changes: { scopes: [{ level: 'agent', id: 'team-*', patch: { policy: { seed: 5 } } }], policy: { seed: 7 } },
+  expectedRevision: plan.config.revision,
+  updateLock: false,
+})
+```
+
+`applyPolicyChange` validates changes, checks the optional
+`expectedRevision`/`expectedConfigHash`, writes `wings.config.json`
+atomically, re-resolves the effective config, and restores the previous config
+and lock if validation fails or a new warning appears. The runtime handle
+exposes `planPolicy(context)` and `previewConfig(context)` (which includes
+`context`, `applied`, `policy`, `policyPack`, and `warnings`).
 
 ## Research corpora
 
@@ -277,7 +339,7 @@ extension in `test/extensions.test.js`.
   may ship in a patch or minor release.
 - Public package subpaths are `@0disoft/dsh-wings-of-freedom/host`, `./client`,
   `./extensions`, `./proxy`, `./research`, and the root plugin module; `./lib/*`
-  remains a deprecated 0.x compatibility alias. Importing an unlisted private
+  remains a deprecated 1.x compatibility alias. Importing an unlisted private
   file directly is unsupported even if the wildcard export makes it reachable.
 - Migration notes for a breaking adapter/backend change belong next to the
   affected contract in `docs/upgrading.md` and in `CHANGES.md`.
