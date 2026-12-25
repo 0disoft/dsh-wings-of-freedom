@@ -17,6 +17,7 @@ import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
+import { createActions } from '../lib/client-actions.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -286,4 +287,60 @@ test('bug 9: applyPolicyChange preserves unknown fields under scopes', async (t)
   const raw = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
   assert.equal(raw.scopes.futureField, 'keep');
   assert.equal(raw.scopes.levels.agent.a.policy.preset, 'creative');
+});
+
+test('bug 10: stale job and run responses do not overwrite the newer selection', async () => {
+  const state = {
+    selectedJob: null, jobDetail: null, jobEvents: null, jobEventsHasMore: false,
+    prog: null, err: '', busy: false,
+  };
+  const set = (key) => (value) => { state[key] = value; };
+  const pending = [];
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const actions = createActions({
+    api: (path) => new Promise((resolve) => pending.push({ path, resolve })),
+    readState: () => state,
+    setters: {
+      setSelectedJob: set('selectedJob'),
+      setJobDetail: set('jobDetail'),
+      setJobEvents: set('jobEvents'),
+      setJobEventsHasMore: set('jobEventsHasMore'),
+      setProg: set('prog'),
+      setErr: set('err'),
+      setBusy: set('busy'),
+    },
+  });
+  const waitFor = async (predicate) => {
+    for (let i = 0; i < 100 && !predicate(); i += 1) await settle();
+  };
+  const resolvePath = async (pattern, value) => {
+    await waitFor(() => pending.some((item) => pattern.test(item.path)));
+    const index = pending.findIndex((item) => pattern.test(item.path));
+    const [item] = pending.splice(index, 1);
+    item.resolve(value);
+    await settle();
+  };
+
+  const selectA = actions.selectJob('job-A');
+  await waitFor(() => pending.length >= 2);
+  const selectB = actions.selectJob('job-B');
+  await waitFor(() => pending.length >= 4);
+  await resolvePath(/^jobs\/job-B$/, { id: 'job-B', status: 'done' });
+  await resolvePath(/^jobs\/job-B\/events/, { events: [{ id: 'event-b' }], hasMore: true });
+  await resolvePath(/^jobs\/job-A$/, { id: 'job-A', status: 'failed' });
+  await resolvePath(/^jobs\/job-A\/events/, { events: [{ id: 'event-a' }], hasMore: false });
+  await Promise.all([selectA, selectB]);
+  assert.equal(state.selectedJob, 'job-B');
+  assert.equal(state.jobDetail.id, 'job-B');
+  assert.deepEqual(state.jobEvents.events, [{ id: 'event-b' }]);
+  assert.equal(state.jobEventsHasMore, true);
+
+  const pickA = actions.pickRun('run-A');
+  await waitFor(() => pending.some((item) => item.path === 'progress?id=run-A'));
+  const pickB = actions.pickRun('run-B');
+  await waitFor(() => pending.some((item) => item.path === 'progress?id=run-B'));
+  await resolvePath(/progress\?id=run-B$/, { runId: 'run-B' });
+  await resolvePath(/progress\?id=run-A$/, { runId: 'run-A' });
+  await Promise.all([pickA, pickB]);
+  assert.equal(state.prog.runId, 'run-B');
 });

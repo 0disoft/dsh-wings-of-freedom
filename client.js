@@ -1121,6 +1121,8 @@ window.__ModuleLoader__.load({
       const setValue = (setter, value) => { if (typeof setter === 'function') setter(value) }
       const toastNow = typeof toast === 'function' ? toast : () => {}
       const setError = (error) => setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
+      let jobRequestSeq = 0
+      let runPickSeq = 0
 
       function scopeLimitsPayload(snapshot = read()) {
         const limits = {}
@@ -1318,8 +1320,14 @@ window.__ModuleLoader__.load({
         },
 
         async pickRun(id) {
+          const token = ++runPickSeq
           setErr('')
-          try { setProg(await api(`progress?id=${encodeURIComponent(id)}`)) } catch (error) { setError(error) }
+          try {
+            const progress = await api(`progress?id=${encodeURIComponent(id)}`)
+            if (token === runPickSeq) setProg(progress)
+          } catch (error) {
+            if (token === runPickSeq) setError(error)
+          }
         },
 
         async exportReport() {
@@ -1433,24 +1441,30 @@ window.__ModuleLoader__.load({
           })
         },
 
-        async loadJobDetail(id) {
+        async loadJobDetail(id, requestId = null) {
           if (!id) return
+          const token = requestId ?? jobRequestSeq
           return busyRun(async () => {
-            setValue(setJobDetail, await api(`jobs/${encodeURIComponent(id)}`))
+            const detail = await api(`jobs/${encodeURIComponent(id)}`)
+            if (token !== jobRequestSeq || read().selectedJob !== id) return
+            setValue(setJobDetail, detail)
           })
         },
 
         async selectJob(id) {
           if (!id) return
+          const requestId = ++jobRequestSeq
           setValue(setSelectedJob, id)
           setValue(setJobEvents, null)
-          await Promise.all([actions.loadJobDetail(id), actions.loadJobEvents(id, 0)])
+          await Promise.all([actions.loadJobDetail(id, requestId), actions.loadJobEvents(id, 0, requestId)])
         },
 
-        async loadJobEvents(id, cursor = 0) {
+        async loadJobEvents(id, cursor = 0, requestId = null) {
           if (!id) return
+          const token = requestId ?? jobRequestSeq
           return busyRun(async () => {
             const out = await api(buildJobEventsPath(id, { cursor }))
+            if (token !== jobRequestSeq || read().selectedJob !== id) return
             const previous = cursor > 0 ? (read().jobEvents?.events || []) : []
             setValue(setJobEvents, { ...(out || {}), events: [...previous, ...((out && out.events) || [])] })
             setValue(setJobEventsHasMore, Boolean(out?.hasMore))
@@ -1464,8 +1478,9 @@ window.__ModuleLoader__.load({
             toastNow(t.jobCancelled || 'Job cancelled')
             await actions.loadJobs()
             if (read().selectedJob === id) {
-              await actions.loadJobDetail(id)
-              await actions.loadJobEvents(id, 0)
+              const requestId = ++jobRequestSeq
+              await actions.loadJobDetail(id, requestId)
+              await actions.loadJobEvents(id, 0, requestId)
             }
           })
         },
