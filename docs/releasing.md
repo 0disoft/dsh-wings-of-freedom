@@ -13,12 +13,17 @@ dependency to the package.
    ```sh
    npm run build:client -- --check
    npm test
+   npm run selftest
    npm run doctor
    npm run eval:offline
    npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline
    node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
    npm run pack:check
    ```
+
+   `npm run selftest` (also `dsh-wings selftest` or `dsh-wings doctor --self-test`)
+   runs the single-request local transport self-test; `npm run doctor` runs the
+   full plugin/profile diagnostics.
 
    Real-model matrix runs are manual/nightly only. They require
    `EVAL_ALLOW_NETWORK=1`, `EVAL_MAX_CALLS`, provider credentials, and an
@@ -43,5 +48,6 @@ dependency to the package.
 ## Post-release verification
 
 Install into a disposable profile with `dsh-wings install --profile <dir>`, run
-`dsh-wings upgrade --json` and `dsh-wings doctor --profile <dir>`, then remove
-the disposable profile and package tarball. Record only the checks actually run.
+`dsh-wings selftest`, `dsh-wings upgrade --json` and
+`dsh-wings doctor --profile <dir>`, then remove the disposable profile and
+package tarball. Record only the checks actually run.

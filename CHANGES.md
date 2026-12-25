@@ -1,3 +1,33 @@
+# 1.0.0 · 2026-12-26
+
+Stage 1 resets the runtime contract around a single host router and runtime-owned
+extension registries. The host installer creates one fetch wrapper per target and
+routes requests to runtime instances by `x-wings-instance`, workspace/agent
+match rules, or the default instance. Protocol adapters, protocol rules,
+backends, policy packs, and corpora live in a runtime extension host
+(`createExtensionHost`, `withExtensions`); the module-level registration
+functions remain as the process-default host surface for the CLI and legacy
+imports.
+
+`wings.config.json` (schemaVersion 2) becomes the authoritative configuration
+for armed state, gate, policy, endpoints, audit, the selected policy pack, and
+persistent scope definitions. Policy-pack `policy` values are validated and
+applied, scopes survive restarts, session HMAC keys are persisted at
+`<root>/session.key`, and config writers preserve unknown fields. Legacy root
+files remain a read fallback when v2 is absent. `dsh-wings migrate --root DIR`
+creates a v1 rollback backup and writes v2 atomically without deleting old
+files. Backup format v2 includes the v2 document, policy-pack files, referenced
+authorization files, and optionally `session.key`; v1 bundles remain restorable
+and `backup --format-version 1` emits a legacy rollback bundle.
+
+CLI contracts now match their documentation: `doctor` without flags runs full
+diagnostics, `selftest` (also `doctor --self-test`) runs the local transport
+self-test, unknown commands exit 2, `--key=value` is accepted, preflight resolves
+profile paths, and ignored tool arguments were removed from the AE-CoT tool
+schemas. The API v1 handlers and client bundle remain compatible; legacy
+session/preset APIs and the global fetch-instance singleton are retained only
+as compatibility surfaces for this stage's migration window.
+
 # 0.12.0 · 2026-12-26
 
 Add versioned policy packs (`lib/policy-pack.js`) compiled into gate config with

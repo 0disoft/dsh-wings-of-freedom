@@ -16,20 +16,28 @@
 2. Back up the data root before changing packages:
 
    ```sh
-   dsh-wings backup --out ~/wings-pre-0.12.json
+   dsh-wings backup --format-version 1 --out ~/wings-pre-1.0.json
    ```
 
-   The bundle includes config, runs, and profiles with checksums. Sensitive
+   The v1 bundle is accepted by 0.12 for rollback and includes legacy config,
+   runs, and profiles with checksums. Sensitive
    files such as `scope.local.txt` and `apiKey` JSON fields are excluded unless
    `--include-sensitive` is passed. See `README.md` for restore options.
 
-3. Update the package with the normal profile command, restart the host, then
-   verify:
+3. Update the package with the normal profile command, migrate the data root
+   before restarting, then verify (the host may still read legacy files until
+   migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@0.12.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.0.0
+   dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
+   dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
    ```
+
+   `migrate` writes a v1 backup (`wings-pre-1.0-backup.json` by default), keeps
+   the legacy files for rollback, and writes `wings.config.json` atomically. A
+   v1 rollback bundle remains restorable by 0.12; v2 bundles are for 1.0+.
 
 4. If preflight reported a lazy data-index warning, refresh indexes:
 
@@ -40,6 +48,21 @@
    Indexes are accelerators; run/profile JSON files remain the source of truth.
 
 ## Data and config schemas
+
+- Since 1.0.0 `<root>/wings.config.json` (schemaVersion 2) is the authoritative
+  configuration for armed state, gate, policy, endpoints, audit, policy pack,
+  and persistent scopes. Migrate an existing root with
+  `dsh-wings migrate --root <dir> --dry-run`, then without `--dry-run`; the
+  command writes a v1 rollback backup (`wings-pre-1.0-backup.json` by default)
+  and leaves legacy files untouched. `restore` accepts backup v1 and v2;
+  `backup --format-version 1` produces a legacy 0.x bundle. `createBackup` in
+  code defaults to v2. `session.key` is excluded unless `--include-sensitive`.
+  Legacy root files remain a read-only fallback when v2 is absent. Policy-pack
+  `policy` values are now validated and applied. Protocol adapters, rules,
+  backends, policy packs, and corpora can be isolated per runtime through
+  `createExtensionHost()`; module-level register functions address the default
+  host for CLI/compatibility use. `doctor` without flags runs full diagnostics;
+  `selftest` runs the local transport self-test.
 
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
   The previous unversioned prefix remains an alias in 0.x; `GET .../api/v1/meta`
@@ -59,9 +82,11 @@
 - `runs-index.json` and `profiles-index.json` use index version `1`. A newer
   index or entry schema is treated as incompatible by preflight rather than
   being silently rewritten.
-- Configuration files (`arm.json`, `gate.json`, `scope.txt`, `live.json`,
-  `audit.json`, `prompts/`) keep their existing names and formats. Invalid
-  values fall back or warn through `dsh-wings doctor` and preflight.
+- Legacy root configuration files (`arm.json`, `gate.json`, `live.json`,
+  `audit.json`) remain readable as a fallback when `wings.config.json` is absent;
+  `scope.txt` and `prompts/` remain referenced assets. Write
+  `wings.config.json` explicitly with `dsh-wings migrate`. Invalid values fall
+  back or warn through `dsh-wings doctor` and preflight.
 - Since 0.9.0 the host resolves one runtime config snapshot for requests,
   doctor, and preflight. Config edits are applied by the panel reload control,
   `POST /plugins/wings-of-freedom/api/v1/reload`, or host-side file watching;

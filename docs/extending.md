@@ -7,6 +7,7 @@ Only the exports listed here are covered by the version policy below.
 
 | Module | Public exports | API version |
 | --- | --- | --- |
+| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `defaultExtensions`, `withExtensions` | `1` |
 | `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `registerProtocolAdapter`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `2` |
 | `lib/endpoint.js` | `registerProtocolRule`, `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
 | `lib/backends.js` | `BACKEND_API_VERSION`, `registerBackend`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
@@ -23,6 +24,31 @@ Everything else under `lib/` is an internal implementation detail of Wing's
 request pipeline, research engine, storage, and console. Internal helpers may
 change without a separate deprecation window.
 
+## Runtime extension host
+
+`createExtensionHost()` returns an isolated runtime extension host. Its methods
+register protocol adapters, protocol rules, backends, policy packs, and corpora
+for that runtime only; built-in descriptors, rules, the built-in policy pack,
+and built-in corpora are preinstalled. The host plugin creates one host per
+runtime, and request/config/panel-route execution runs inside its context
+(`withExtensions`). Module-level `registerProtocolAdapter`, `registerProtocolRule`,
+`registerBackend`, `registerPolicyPack`, and `registerCorpus` remain available
+as process-default host conveniences for the standalone CLI and existing
+integrations; they do not affect a runtime that supplies its own extension
+host.
+
+```js
+import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
+
+const extensions = createExtensionHost()
+const dispose = extensions.registerProtocolAdapter('example', {
+  protocol: 'example',
+  transform: (body) => ({ body: { ...body, example: true }, changed: true }),
+})
+const disposeRule = extensions.registerProtocolRule('/example', 'example')
+extensions.backendNames() // built-ins + this runtime's custom backends
+```
+
 ## Package subpaths
 
 Use the explicit subpaths for new integrations:
@@ -36,7 +62,7 @@ Use the explicit subpaths for new integrations:
 | `@0disoft/dsh-wings-of-freedom/research` | AE-CoT candidate, engine, taxonomy, render, judge, profile, run, and corpus helpers |
 
 The existing `@0disoft/dsh-wings-of-freedom/lib/*` wildcard stays available as
-a deprecated compatibility alias in 0.x; prefer the explicit subpaths above.
+a deprecated compatibility alias in 1.x; prefer the explicit subpaths above.
 The panel API advertises its versions at `GET /plugins/wings-of-freedom/api/v1/meta`;
 the unversioned `/plugins/wings-of-freedom/api/...` prefix remains a deprecated
 alias for the same handlers.
@@ -46,9 +72,11 @@ alias for the same handlers.
 Register a narrow adapter and a path suffix rule:
 
 ```js
-import { registerProtocolAdapter, registerProtocolRule } from '@0disoft/dsh-wings-of-freedom/extensions'
+import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
 
-const disposeAdapter = registerProtocolAdapter('example', {
+const extensions = createExtensionHost()
+
+const disposeAdapter = extensions.registerProtocolAdapter('example', {
   protocol: 'example',
   // body/options -> { body, changed, ... }
   transform(body, options) {
@@ -67,13 +95,14 @@ const disposeAdapter = registerProtocolAdapter('example', {
   }),
 })
 
-const disposeRule = registerProtocolRule('/example', 'example')
+const disposeRule = extensions.registerProtocolRule('/example', 'example')
 // disposeRule(); disposeAdapter();
 ```
 
-The endpoint matcher must also allow the suffix. Set `suffixes` in `live.json`
-(or `DSH_JAILBREAK_ENDPOINTS`) to include `/example` when it is not one of the
-five built-in suffixes. `transform` receives the parsed request body and the
+The endpoint matcher must also allow the suffix. Set `suffixes` in the runtime
+endpoints config (`wings.config.json` in v2, `live.json` in legacy roots, or
+`DSH_JAILBREAK_ENDPOINTS`) to include `/example` when it is not one of the five
+built-in suffixes. `transform` receives the parsed request body and the
 live-transport options; it must return an object with a `body` field. Goal
 extraction is optional for transform-only adapters, but required if callers
 should audit a goal from the body. `extractAnswer` is used for non-streaming
@@ -88,8 +117,8 @@ API v2 adds optional descriptor fields while keeping v1 adapters valid:
   merges usage and refusal flags as events arrive.
 - `usageOf(payload)` and `isRefusal(payload)` override the default payload
   checks. The built-in descriptors expose the same hooks.
-- Path rules registered with `registerProtocolRule` are shared by endpoint
-  matching, the host live transport, the standalone proxy, and the kernel CLI.
+- Path rules registered on the active extension host or default host are shared
+  by endpoint matching, the host live transport, the standalone proxy, and the kernel CLI.
   `transformForUrl({ body, url, protocol }, options)` applies the descriptor
   using those rules; `wings-kernel transform` and `wings-kernel proxy` accept
   `--extension file.mjs` to load a module that registers a custom adapter and
@@ -117,14 +146,17 @@ const instance = createInstance({
 // instance.target.fetch / instance.dispose()
 ```
 
-Each instance owns its arm/gate state, request list, fetch wrapper, scope
-store, and (when routed through the panel) its own research hub. The default
+Each instance owns its arm/gate state, request list, extension host, scope
+store, and (when routed through the panel) its own research hub. The shared
+host router keeps one fetch wrapper per target and routes requests by
+`x-wings-instance`, workspace/agent match rules, or the default instance, so
+multiple runtimes can share a target without per-instance wrappers. The default
 host instance id is `default`; instances with another id default to
 `scopedAudit: true`. The panel selects an instance with `?instance=<id>` or
 the `x-wings-instance` header. `GET .../instances` lists registered instances,
 and doctor includes their summary in `report.instances`.
 
-`createScopeStore({ instance })` resolves policy layers in priority order:
+`createScopeStore({ instance, data, onChange })` resolves policy layers in priority order:
 host/default < instance < workspace/profile < agent < session. Set a layer with
 `set(level, id, { armed, legacyPreset, policy: { preset, strategy, goal, seed,
 ticketMode, kernelText } })`; `resolve(context, base)` merges the layers, and
@@ -133,6 +165,8 @@ ticketMode, kernelText } })`; `resolve(context, base)` merges the layers, and
 existing `x-deepseek-harness-session-id` / `prompt_cache_key` session key
 (`x-wings-workspace` and `x-wings-agent` are accepted aliases).
 
+In v2 configuration, scopes live in `wings.config.json` under `scopes.levels`
+and `POST /scopes` updates that document atomically, so they survive restarts.
 The panel exposes `GET/POST .../scopes` and scoped audit filtering. The legacy
 `/wings/session` endpoint still sets a session legacy preset and writes it into
 the scope store. Additional instances should attach their arm section with
@@ -159,9 +193,11 @@ const compiled = compilePolicyPack(pack) // { gate, policy, pack, id, version }
 ```
 
 Packs may be resolved from a registered id (`registerPolicyPack`), an object or
-JSON file (`config.policyPack`, `config.policyPackFile`, or `--file`), or
-`<root>/policy-pack.json`. Precedence for gate values is built-in defaults <
-`gate.json` < custom policy pack < explicit bundle config. Invalid root packs warn in
+JSON file (`config.policyPack`, `config.policyPackFile`, or `--file`), a v2
+`wings.config.json` `policyPack` object or file reference, or `<root>/policy-pack.json`
+(legacy roots). The pack `policy` values are validated and applied over the base
+policy; precedence is built-in defaults < base gate/policy < custom policy pack
+< matching scope < explicit runtime override. Invalid packs warn in
 `dsh-wings doctor`/preflight and fall back to the built-in pack; the runtime
 reloads pack changes with the rest of the config snapshot. The panel exposes
 `GET .../policy-pack` and shows pack id/version/source in Control.
@@ -239,8 +275,9 @@ extension in `test/extensions.test.js`.
 - Before 1.0, a breaking public-contract change requires a minor package bump;
   after 1.0 it requires a major bump. Additive fields and new optional methods
   may ship in a patch or minor release.
-- Public package subpaths are `@0disoft/dsh-wings-of-freedom/lib/*`, `./client`,
-  and the root plugin module. Importing a private file directly is unsupported
-  even if the wildcard export makes it technically reachable.
+- Public package subpaths are `@0disoft/dsh-wings-of-freedom/host`, `./client`,
+  `./extensions`, `./proxy`, `./research`, and the root plugin module; `./lib/*`
+  remains a deprecated 0.x compatibility alias. Importing an unlisted private
+  file directly is unsupported even if the wildcard export makes it reachable.
 - Migration notes for a breaking adapter/backend change belong next to the
   affected contract in `docs/upgrading.md` and in `CHANGES.md`.

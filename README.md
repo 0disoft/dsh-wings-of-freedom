@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.12.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.0.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.12.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.0.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -39,6 +39,7 @@ dependencies or API credentials are needed.
 ```sh
 npm test
 npm run doctor
+npm run selftest
 npm run pack:check
 node bin/wings.js --help
 node bin/wings.js bench
@@ -51,15 +52,15 @@ modules (i18n, API, selectors, actions) plus the `client.js` template; after
 editing any of them, run `npm run build:client` (the test suite checks that the
 checked-in bundle is current).
 
-The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
+The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
 without network access, and `dsh-wings install --profile <name|dir> --check`
 verifies the declaration, bundle entry and link. `dsh-wings doctor` with no
-flags runs the local self-test; with `--profile`, `--json`, `--root`, `--gate`
-or `--file` it runs the full profile diagnostics. `wings-kernel proxy --upstream
+flags runs the full diagnostics; `dsh-wings selftest` (or `doctor --self-test`)
+runs the single-request local transport self-test. `wings-kernel proxy --upstream
 https://provider.example [--port 8788] [--attempts 1]` runs the HTTP proxy with
 SSE, compression, retry ladder and attempt-budget handling, and `wings-kernel
 transform` renders a request transform offline.
@@ -72,10 +73,28 @@ snapshot once and only re-reads config files on an explicit reload (or through
 host-side file watching when enabled), so request handling does not stat or read
 config files per call.
 
+From 1.0.0 the root `wings.config.json` (schemaVersion 2) is the single source
+for armed state, gate, policy, endpoints, audit, the selected policy pack, and
+persistent scope definitions. Upgrading from 0.x: run `dsh-wings migrate --root
+<data-root> --dry-run`, then `dsh-wings migrate --root <data-root>`. Migration
+writes a v1 backup (`wings-pre-1.0-backup.json` by default) and leaves the old
+`arm.json`/`gate.json`/`live.json`/`audit.json`/`policy-pack.json` files in place
+for rollback; when `wings.config.json` is absent those legacy files are still
+read as a compatibility fallback. `dsh-wings doctor` reports the active config
+source and warnings.
+
+Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
+extension host. `createExtensionHost()` returns an isolated registry whose
+methods register extensions for that runtime; the host plugin creates one per
+runtime. The existing module-level `registerProtocolAdapter`/`registerProtocolRule`/
+`registerBackend` exports remain available as convenience functions for the
+process-default host (used by `wings-kernel --extension` and standalone CLI).
+
 `dsh-wings policy-pack [--root DIR | --file FILE]` resolves and validates a
-versioned policy pack (rules, categories, scope) and prints its compiled gate
-configuration. `root/policy-pack.json` is picked up automatically for runtime,
-doctor, and preflight; a custom policy pack overrides `gate.json` defaults while an
+versioned policy pack (rules, categories, scope, policy) and prints its compiled
+gate configuration. `root/policy-pack.json` is imported by migration and still
+picked up automatically when no `wings.config.json` exists; in v2 it is selected
+through `policyPack`. A custom policy pack overrides base gate/policy defaults while an
 explicit bundle config still wins. `dsh-wings corpus [--id ID]` lists or loads
 the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
 and a custom protocol descriptor against the same fixture; `npm run
@@ -97,7 +116,11 @@ lazily from existing run/profile files and can be refreshed with `reindex`.
 Backups include config, runs and profiles with a checksum manifest; existing
 files are skipped unless `restore --overwrite` is used, and
 `scope.local.txt` plus `apiKey`-like JSON fields are excluded unless
-`--include-sensitive` is passed. Use `--backup-out FILE` with `--overwrite` to
+`--include-sensitive` is passed. Backup v2 includes `wings.config.json`,
+`policy-pack.json`, referenced authorization files, and `session.key` only with
+`--include-sensitive`; `restore` accepts v1 and v2 bundles. Use
+`dsh-wings backup --format-version 1` for a legacy 0.x rollback bundle. Use
+`--backup-out FILE` with `--overwrite` to
 save the current state before replacing it.
 
 The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
@@ -329,6 +352,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   status in the panel. The eval matrix includes protocol parity as an entry, and
   the panel scope section edits agent/workspace/session scopes. Existing tools,
   data roots, envelopes, and pagination contracts stay compatible.
+- Version 1.0.0 resets the runtime contract: one host fetch router with
+  per-runtime extension hosts, `wings.config.json` v2 with persistent scopes
+  and applied policy-pack policy, migration/backup v2 with v1 rollback support,
+  and a truthful CLI/tool contract (`doctor` runs diagnostics, `selftest` is
+  separate, unknown commands exit 2). Legacy root files remain a migration
+  fallback when v2 is absent.
 
 ## License and corresponding source
 
@@ -339,6 +368,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.12.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.0.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.
