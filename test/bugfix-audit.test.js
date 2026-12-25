@@ -462,3 +462,29 @@ test('bug 14: removePack reports an unreadable stored extension and keeps pack a
   assert.ok(config.packs.items.some((item) => item.id === 'p-broken'));
   assert.ok(config.extensions.items.some((item) => item.id === 'ext-a'));
 });
+
+test('bug 15: removeExtension restores config when stored file deletion fails', async (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('requires non-root filesystem permissions');
+    return;
+  }
+  const root = await makeConfigRoot(t);
+  const src = await makeExtension(t, { id: 'ext-a' });
+  const host = createExtensionHost();
+  await installExtension({ extensions: host, source: src, root, env: process.env, createHost: createExtensionHost });
+  const extRoot = path.join(root, 'extensions');
+  await fs.chmod(extRoot, 0o555);
+  let failure = null;
+  try {
+    await removeExtension({ extensions: host, id: 'ext-a', root, env: process.env });
+  } catch (error) {
+    failure = error;
+  }
+  await fs.chmod(extRoot, 0o700);
+  assert.equal(failure?.code, 'EACCES');
+  assert.deepEqual(readConfiguredExtensions(root).items.map((item) => item.id), ['ext-a']);
+  assert.equal(host.installed.get('ext-a')?.status, 'active');
+  const retry = await removeExtension({ extensions: host, id: 'ext-a', root, env: process.env });
+  assert.equal(retry.ok, true);
+  assert.deepEqual(readConfiguredExtensions(root).items.map((item) => item.id), []);
+});
