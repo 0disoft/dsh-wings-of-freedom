@@ -551,3 +551,38 @@ test('bug 18: eval report --json keeps stdout machine-readable with --out', asyn
   assert.match(result.stderr, /\[report\] wrote/);
   assert.equal(await fs.stat(out).then((stat) => stat.isFile(), () => false), true);
 });
+
+test('bug 19: resumeJob loads the resumed job detail and events', async () => {
+  const state = {
+    selectedJob: 'job-old', jobDetail: { id: 'job-old', status: 'error' },
+    jobEvents: { events: [{ id: 'old-event' }] }, jobEventsHasMore: false,
+    jobs: [], jobsTotal: 0, jobsNextOffset: null, err: '', busy: false,
+  };
+  const set = (key) => (value) => { state[key] = value; };
+  const api = (request) => {
+    if (request === 'jobs') return Promise.resolve({ id: 'job-new' });
+    if (request.startsWith('jobs?')) return Promise.resolve({ jobs: [{ id: 'job-new' }], total: 1, nextOffset: null });
+    if (request === 'jobs/job-new') return Promise.resolve({ id: 'job-new', status: 'queued' });
+    if (request.startsWith('jobs/job-new/events')) return Promise.resolve({ events: [{ id: 'new-event' }], hasMore: false });
+    return Promise.reject(new Error('unexpected request: ' + request));
+  };
+  const actions = createActions({
+    api,
+    readState: () => state,
+    setters: {
+      setSelectedJob: set('selectedJob'),
+      setJobDetail: set('jobDetail'),
+      setJobEvents: set('jobEvents'),
+      setJobEventsHasMore: set('jobEventsHasMore'),
+      setJobs: set('jobs'),
+      setJobsTotal: set('jobsTotal'),
+      setJobsNextOffset: set('jobsNextOffset'),
+      setErr: set('err'),
+      setBusy: set('busy'),
+    },
+  });
+  await actions.resumeJob({ runId: 'run-old', goal: 'old goal' });
+  assert.equal(state.selectedJob, 'job-new');
+  assert.equal(state.jobDetail.id, 'job-new');
+  assert.deepEqual(state.jobEvents.events, [{ id: 'new-event' }]);
+});
