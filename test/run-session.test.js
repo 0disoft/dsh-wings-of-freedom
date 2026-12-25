@@ -110,3 +110,27 @@ test('run-session records user aborts as stopped, not errors', async (t) => {
   assert.equal(events.at(-1).stopped, 'stopped');
   assert.equal(events.at(-1).error, undefined);
 });
+
+test('run-session records error metadata when artifact persistence fails', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-finish-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await assert.rejects(executeEvolutionRun({
+    ctx: null,
+    cfg: { mode: 'offline', generations: 1, population: 1, maxTargetCalls: 1, amplify: false, judge: 'heuristic' },
+    goal: 'run session finish failure fixture',
+    root,
+    runId: 'finish-fail',
+    seed: 'finish-seed',
+    onStore: ({ store }) => {
+      store.finish = async () => { throw new Error('disk full'); };
+    },
+  }), /disk full/);
+  const dir = path.join(root, 'runs', 'finish-fail');
+  const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+  assert.equal(meta.stopped, 'error');
+  assert.match(meta.error, /disk full/);
+  assert.equal(meta.failures, 1);
+  const events = (await fs.readFile(path.join(dir, 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(events.at(-1).type, 'finished');
+  assert.match(events.at(-1).error, /disk full/);
+});
