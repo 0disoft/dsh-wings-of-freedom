@@ -77,6 +77,12 @@
   updates the session scope. Instance selection in the panel uses
   `?instance=<id>` or `x-wings-instance`, and scope headers are
   `x-deepseek-harness-workspace-id` / `x-deepseek-harness-agent-id`.
+- Since 0.12.0 `<root>/policy-pack.json` is an optional versioned policy pack.
+  It overrides `gate.json` defaults but not explicit bundle config; invalid packs
+  warn and fall back to the built-in pack. Research fixtures are addressable via
+  the versioned corpus registry (`./research` exports or `dsh-wings corpus`).
+  `eval:parity` and `eval:regression` add deterministic protocol and baseline
+  checks without changing the existing matrix or offline result schemas.
 - `dsh-wings reindex` is idempotent. Use `dsh-wings prune` only after a backup
   if disk pressure requires removing old runs/profiles.
 

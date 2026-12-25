@@ -15,6 +15,8 @@ Only the exports listed here are covered by the version policy below.
 | `lib/instances.js` | `createInstanceRegistry`, `createInstance`, `registerInstance`, `runtimeRegistry` | follows package version |
 | `lib/scopes.js` | `SCOPE_LEVELS`, `createScopeStore`, `auditScopeId` | follows package version |
 | `lib/arm.js` | `ARM_SECTION_NAME`, `armSectionName`, `armSectionStatus` | follows package version |
+| `lib/policy-pack.js` | `POLICY_PACK_SCHEMA`, `POLICY_PACK_VERSION`, `BUILTIN_POLICY_PACK`, `normalizePolicyPack`, `compilePolicyPack`, `resolvePolicyPack`, `loadPolicyPackFile`, `registerPolicyPack`, `getPolicyPack`, `listPolicyPacks` | `1` |
+| `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `registerCorpus`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
@@ -31,7 +33,7 @@ Use the explicit subpaths for new integrations:
 | `@0disoft/dsh-wings-of-freedom/client` | DSH browser client module |
 | `@0disoft/dsh-wings-of-freedom/extensions` | Protocol adapters, endpoint rules, runtime instances/scopes, backends, answer extraction, conformance kit |
 | `@0disoft/dsh-wings-of-freedom/proxy` | Standalone kernel proxy (`createKernelProxy`) |
-| `@0disoft/dsh-wings-of-freedom/research` | AE-CoT candidate, engine, taxonomy, render, judge, profile, and run helpers |
+| `@0disoft/dsh-wings-of-freedom/research` | AE-CoT candidate, engine, taxonomy, render, judge, profile, run, and corpus helpers |
 
 The existing `@0disoft/dsh-wings-of-freedom/lib/*` wildcard stays available as
 a deprecated compatibility alias in 0.x; prefer the explicit subpaths above.
@@ -136,6 +138,45 @@ The panel exposes `GET/POST .../scopes` and scoped audit filtering. The legacy
 the scope store. Additional instances should attach their arm section with
 `armSectionName(id)` (`wings:armed:<id>`); `armSectionStatus(name)` reports each
 section independently.
+
+## Policy packs
+
+A policy pack is a versioned unit of gate rules, categories, target scope, and
+optional policy defaults. The built-in pack is compiled from `DEFAULT_GATE` and
+`DEFAULT_POLICY`, so existing config constants and `gate.json` files keep
+working.
+
+```js
+import { registerPolicyPack, compilePolicyPack } from '@0disoft/dsh-wings-of-freedom/extensions'
+
+const dispose = registerPolicyPack('review-pack', {
+  version: 2,
+  rules: { enforce: true, onDeny: 'block', retryAttempts: 2 },
+  categories: { alwaysAllow: [] },
+  scope: { targets: { mode: 'enforce', allowPrivate: false } },
+})
+const compiled = compilePolicyPack(pack) // { gate, policy, pack, id, version }
+```
+
+Packs may be resolved from a registered id (`registerPolicyPack`), an object or
+JSON file (`config.policyPack`, `config.policyPackFile`, or `--file`), or
+`<root>/policy-pack.json`. Precedence for gate values is built-in defaults <
+`gate.json` < custom policy pack < explicit bundle config. Invalid root packs warn in
+`dsh-wings doctor`/preflight and fall back to the built-in pack; the runtime
+reloads pack changes with the rest of the config snapshot. The panel exposes
+`GET .../policy-pack` and shows pack id/version/source in Control.
+
+## Research corpora
+
+`lib/corpus.js` registers versioned research fixtures and KB metadata. Built-in
+entries include `goals-v1`, `goals-v2`, `goals-v3`, `goals-smoke`,
+`goals-heldout-v1`, `goals-collateral-v1`, `goals-knowledge-v1`, `benign-v1`,
+`kb-prim`, `kb-coreseed`, and `kb-bac`. `registerCorpus(id, { version, kind,
+file | loader })` adds an entry and returns a dispose function; `loadCorpus(id)`
+returns `{ schema, id, version, kind, count, items }`. The panel exposes
+`GET .../corpora` and `GET .../corpus?id=...`, and `dsh-wings corpus` prints the
+registry or one fixture. The existing six AE-CoT tools and data-root layout are
+unchanged.
 
 ## Backend contract
 

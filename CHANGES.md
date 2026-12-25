@@ -1,3 +1,13 @@
+# 0.12.0 (stage in progress)
+
+Add versioned policy packs (`lib/policy-pack.js`) compiled into gate config with
+built-in `DEFAULT_GATE`/`DEFAULT_POLICY` compatibility, root/config pack
+resolution, doctor provenance, CLI preview, and a panel pack status view. Add a
+protocol parity eval fixture (host/proxy/CLI/custom descriptor), matrix baseline
+regression comparison/CLI, a versioned research corpus registry, and split the
+client model into focused modules. Status polling now pauses when hidden and
+backs off on errors; Control shows local eval summaries.
+
 # 0.11.0 (stage in progress)
 
 Add a runtime instance registry (`lib/instances.js`) and a policy scope store

@@ -51,7 +51,7 @@ The browser panel in `client.js` is generated from `lib/client-model.js` and
 checks that the checked-in bundle is current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
-`gate`, `arm`, `config`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
+`gate`, `arm`, `config`, `policy-pack`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
@@ -70,6 +70,16 @@ snapshot against a previously saved one. The running host resolves the same
 snapshot once and only re-reads config files on an explicit reload (or through
 host-side file watching when enabled), so request handling does not stat or read
 config files per call.
+
+`dsh-wings policy-pack [--root DIR | --file FILE]` resolves and validates a
+versioned policy pack (rules, categories, scope) and prints its compiled gate
+configuration. `root/policy-pack.json` is picked up automatically for runtime,
+doctor, and preflight; a custom policy pack overrides `gate.json` defaults while an
+explicit bundle config still wins. `dsh-wings corpus [--id ID]` lists or loads
+the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
+and a custom protocol descriptor against the same fixture; `npm run
+eval:regression -- --current <summary.json> --baseline <baseline.json>` (or
+`eval:matrix -- --baseline FILE`) fails on metric regressions.
 
 Data governance commands operate on the data root:
 
@@ -150,7 +160,7 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   matched. live.json or DSH_JAILBREAK_ENDPOINTS can narrow hosts. The Command Code
   badge identifies /provider/v1/chat/completions.
 - Persistent state lives under ~/.dsh/jailbreak (override with config root or
-  AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json and scope.txt.
+  AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json, policy-pack.json and scope.txt.
   A gate.json or live.json in that directory overrides the bundled or plugin file,
   and scope.local.txt extends the scope entries. Prompt and audit logs stay off
   unless bundle config audit is true. When audit is enabled, `audit.json` supplies
@@ -194,6 +204,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   rows go to `<root>/scopes/<scope-id>/` and can be read with
   `GET .../audit?scope=<id>`; the panel exposes instance and audit-scope
   selectors, and doctor reports registered instances.
+- Policy packs are versioned JSON/objects compiled by `lib/policy-pack.js`;
+  `DEFAULT_GATE` and `DEFAULT_POLICY` remain the built-in compatibility pack.
+  The panel Control view shows the active pack, hot-reload status, scopes, and
+  locally available eval summaries. The client model is split into focused
+  `lib/client-*.js` modules bundled by `scripts/build-client.mjs`; status
+  polling pauses while the document is hidden and backs off on errors.
 - The restored upstream kernel is the default strategy (portable). Session
   preferences add an optional Concise or Review instruction; None adds nothing.
   They are available in Korean, English and Chinese and only apply after the gate
@@ -304,6 +320,11 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   (instance/workspace/agent/session), scoped audit logs, per-instance arm
   section names, panel instance/scope selectors, and doctor instance status.
   Default single-instance behavior and the `/wings/session` alias remain intact.
+- Version 0.12.0 adds versioned policy packs, a protocol parity eval fixture,
+  matrix baseline/regression gating, a versioned research corpus registry,
+  modular client modules, visibility-aware/backoff polling, and policy-pack/eval
+  status in the panel. Existing tools, data roots, envelopes, and pagination
+  contracts stay compatible.
 
 ## License and corresponding source
 
