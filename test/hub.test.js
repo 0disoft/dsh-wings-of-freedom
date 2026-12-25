@@ -187,6 +187,12 @@ test('hub.probe returns backend diagnostic text and metadata', async () => {
   assert.deepEqual(out.finish, { kind: 'stop' });
 });
 
+test('hub probe and profile collection preserve automatic fallback causes', async () => {
+  const hub = createHub({ ctx: { get: () => undefined }, base: { mode: 'auto' }, resolveRoot: () => '.', logger: quietLogger });
+  await assert.rejects(() => hub.probe({}), /ctx\.llm unavailable/);
+  await assert.rejects(() => hub.collect({ goal: 'collect fallback fixture', maxPerDim: 6 }), /ctx\.llm unavailable/);
+});
+
 test('hub.screen scores successful routes and isolates backend errors', async () => {
   const llm = {
     listProviders: () => [{ id: 'provider-a' }],
