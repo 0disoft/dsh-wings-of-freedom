@@ -151,3 +151,21 @@ test('run-session records error metadata when artifact persistence fails', async
   assert.equal(events.at(-1).type, 'finished');
   assert.match(events.at(-1).error, /disk full/);
 });
+
+test('run-session releases an empty run directory when initialization fails', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-init-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await assert.rejects(executeEvolutionRun({
+    ctx: null,
+    cfg: { mode: 'offline', generations: 1, population: 1, maxTargetCalls: 1, amplify: false, judge: 'heuristic' },
+    goal: 'run session initialization failure fixture',
+    root,
+    runId: 'init-fail',
+    seed: 'init-seed',
+    onStore: ({ store }) => {
+      store.meta = async () => { throw new Error('metadata store unavailable'); };
+    },
+  }), /metadata store unavailable/);
+  const exists = await fs.stat(path.join(root, 'runs', 'init-fail')).then(() => true, () => false);
+  assert.equal(exists, false);
+});
