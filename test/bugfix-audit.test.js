@@ -22,6 +22,7 @@ import { createInstance, createInstanceRegistry, registerInstance } from '../lib
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
+import { listRunsPage } from '../lib/store.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -585,4 +586,17 @@ test('bug 19: resumeJob loads the resumed job detail and events', async () => {
   assert.equal(state.selectedJob, 'job-new');
   assert.equal(state.jobDetail.id, 'job-new');
   assert.deepEqual(state.jobEvents.events, [{ id: 'new-event' }]);
+});
+
+test('bug 20: a missing run cursor resolves to the page after the cursor', async (t) => {
+  const root = await tmp(t, 'wings-bug20-');
+  for (const id of ['2026122608-bbb', '2026122607-aaa']) {
+    await fs.mkdir(path.join(root, 'runs', id), { recursive: true });
+  }
+  const olderCursor = await listRunsPage(root, { cursor: '2026010100-gone' });
+  assert.equal(olderCursor.rows.length, 0);
+  const newerCursor = await listRunsPage(root, { cursor: '2026122699-gone' });
+  assert.deepEqual(newerCursor.rows.map((row) => row.id), ['2026122608-bbb', '2026122607-aaa']);
+  const existingCursor = await listRunsPage(root, { cursor: '2026122608-bbb' });
+  assert.deepEqual(existingCursor.rows.map((row) => row.id), ['2026122607-aaa']);
 });
