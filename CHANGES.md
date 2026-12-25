@@ -1,3 +1,14 @@
+# 0.11.0 (stage in progress)
+
+Add a runtime instance registry (`lib/instances.js`) and a policy scope store
+(`lib/scopes.js`) with instance < workspace/profile < agent < session priority.
+The runtime applies scope armed/preset/policy values per request, supports
+opt-in scoped audit logs under `<root>/scopes/<scope-id>/`, and exposes
+`/instances`, `/scopes`, and `/audit?scope=...` to the panel. The panel gains
+instance and audit-scope selectors, arm section names isolate additional
+instances, and doctor reports registered instance status. Default single-host
+behavior and legacy session/API shims stay compatible.
+
 # 0.10.0 (stage in progress)
 
 Protocol adapters move to contract v2 with optional `parseStreamEvent`,

@@ -12,6 +12,9 @@ Only the exports listed here are covered by the version policy below.
 | `lib/backends.js` | `BACKEND_API_VERSION`, `registerBackend`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
 | `lib/answer.js` | `answerTextOf` | follows package version |
 | `lib/conformance.js` | `checkProtocolAdapter`, `checkProtocolStream`, `checkBackend` | contract kit v2 |
+| `lib/instances.js` | `createInstanceRegistry`, `createInstance`, `registerInstance`, `runtimeRegistry` | follows package version |
+| `lib/scopes.js` | `SCOPE_LEVELS`, `createScopeStore`, `auditScopeId` | follows package version |
+| `lib/arm.js` | `ARM_SECTION_NAME`, `armSectionName`, `armSectionStatus` | follows package version |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
@@ -26,7 +29,7 @@ Use the explicit subpaths for new integrations:
 | --- | --- |
 | `@0disoft/dsh-wings-of-freedom/host` | Host plugin entry (`apply`, `route`) |
 | `@0disoft/dsh-wings-of-freedom/client` | DSH browser client module |
-| `@0disoft/dsh-wings-of-freedom/extensions` | Protocol adapters, endpoint rules, backends, answer extraction, conformance kit |
+| `@0disoft/dsh-wings-of-freedom/extensions` | Protocol adapters, endpoint rules, runtime instances/scopes, backends, answer extraction, conformance kit |
 | `@0disoft/dsh-wings-of-freedom/proxy` | Standalone kernel proxy (`createKernelProxy`) |
 | `@0disoft/dsh-wings-of-freedom/research` | AE-CoT candidate, engine, taxonomy, render, judge, profile, and run helpers |
 
@@ -93,6 +96,46 @@ API v2 adds optional descriptor fields while keeping v1 adapters valid:
 `lib/live.js` keeps refusal retries and request rebuilding shared. Streaming
 responses are observed incrementally; only retry decisions that must replay the
 first answer (the Anthropic high-risk path) retain a bounded raw draft buffer.
+
+## Runtime instances and scopes
+
+The host plugin registers its default runtime at `runtimeRegistry`; use the
+registry API to create isolated instances for other roots or fetch targets:
+
+```js
+import { createInstance, runtimeRegistry } from '@0disoft/dsh-wings-of-freedom/extensions'
+
+const instance = createInstance({
+  id: 'review',
+  root: '/var/lib/wings-review',
+  target: { fetch: customFetch }, // omit for a private fetch holder
+  config: { audit: true, scopedAudit: true },
+})
+// runtimeRegistry.list(), runtimeRegistry.get('review')
+// instance.target.fetch / instance.dispose()
+```
+
+Each instance owns its arm/gate state, request list, fetch wrapper, scope
+store, and (when routed through the panel) its own research hub. The default
+host instance id is `default`; instances with another id default to
+`scopedAudit: true`. The panel selects an instance with `?instance=<id>` or
+the `x-wings-instance` header. `GET .../instances` lists registered instances,
+and doctor includes their summary in `report.instances`.
+
+`createScopeStore({ instance })` resolves policy layers in priority order:
+host/default < instance < workspace/profile < agent < session. Set a layer with
+`set(level, id, { armed, legacyPreset, policy: { preset, strategy, goal, seed,
+ticketMode, kernelText } })`; `resolve(context, base)` merges the layers, and
+`list()` returns entries for the panel. Requests select layers from
+`x-deepseek-harness-workspace-id`, `x-deepseek-harness-agent-id`, and the
+existing `x-deepseek-harness-session-id` / `prompt_cache_key` session key
+(`x-wings-workspace` and `x-wings-agent` are accepted aliases).
+
+The panel exposes `GET/POST .../scopes` and scoped audit filtering. The legacy
+`/wings/session` endpoint still sets a session legacy preset and writes it into
+the scope store. Additional instances should attach their arm section with
+`armSectionName(id)` (`wings:armed:<id>`); `armSectionStatus(name)` reports each
+section independently.
 
 ## Backend contract
 

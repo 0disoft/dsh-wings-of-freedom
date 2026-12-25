@@ -182,6 +182,18 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   with bounded byte/text caps; request rows update usage and refusal flags as
   events arrive, while only the retry path that must replay a buffered answer
   keeps a raw draft.
+- Runtime instances are registered through `lib/instances.js`
+  (`createInstance`, `createInstanceRegistry`, `runtimeRegistry`). The host
+  registers its default instance; additional instances can own separate roots,
+  fetch targets, arm/gate state, hubs, and scope stores. Policy scopes resolve
+  from host defaults through instance, workspace/profile, agent, and session
+  (highest wins); `x-deepseek-harness-workspace-id`, `x-deepseek-harness-agent-id`,
+  and the existing session header select the layers. `/wings/session` continues
+  to work and writes the session legacy preset into the scope store. With
+  bundle config `scopedAudit: true` (or additional instances by default), audit
+  rows go to `<root>/scopes/<scope-id>/` and can be read with
+  `GET .../audit?scope=<id>`; the panel exposes instance and audit-scope
+  selectors, and doctor reports registered instances.
 - The restored upstream kernel is the default strategy (portable). Session
   preferences add an optional Concise or Review instruction; None adds nothing.
   They are available in Korean, English and Chinese and only apply after the gate
@@ -206,7 +218,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   the selected rows as CSV or JSON. Control includes setup steps derived from
   `dsh-wings doctor` and the effective config, a scope template copy action, and a
   model probe. Control also shows hot-reload status, previews pending config
-  changes, and applies a reload. Research compares two archived runs by score, calls, tokens,
+  changes, applies a reload, lists configured scopes, and the header selects a
+  registered instance when more than one exists. Requests can filter audit rows
+  by scope. Research compares two archived runs by score, calls, tokens,
   generations, prompt/response size and artifacts. The API lives under
   `/plugins/wings-of-freedom/api/v1` (the unversioned prefix remains a deprecated
   alias); it requires an owner session and same-origin POST requests carry the
@@ -286,6 +300,10 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   hooks, aligns host/proxy/CLI protocol detection and custom suffix rules, and
   adds streaming/usage/refusal conformance fixtures. Adapter API v1 remains
   accepted; migration details are in [extending](docs/extending.md).
+- Version 0.11.0 adds a runtime instance registry, policy scope layers
+  (instance/workspace/agent/session), scoped audit logs, per-instance arm
+  section names, panel instance/scope selectors, and doctor instance status.
+  Default single-instance behavior and the `/wings/session` alias remain intact.
 
 ## License and corresponding source
 

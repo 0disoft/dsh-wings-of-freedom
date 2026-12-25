@@ -69,6 +69,14 @@
   `dsh-wings config --diff --baseline <file>` to compare saved snapshots. The
   `/wings/session` endpoint and unversioned API prefix remain compatibility
   aliases.
+- Since 0.11.0 the runtime registry (`lib/instances.js`) and policy scope store
+  (`lib/scopes.js`) are public. The default single-instance behavior and audit
+  paths stay unchanged unless bundle config `scopedAudit: true` is set (additional
+  non-default instances enable it by default). Scoped audit rows live under
+  `<root>/scopes/<scope-id>/`; `/wings/session` remains an alias that also
+  updates the session scope. Instance selection in the panel uses
+  `?instance=<id>` or `x-wings-instance`, and scope headers are
+  `x-deepseek-harness-workspace-id` / `x-deepseek-harness-agent-id`.
 - `dsh-wings reindex` is idempotent. Use `dsh-wings prune` only after a backup
   if disk pressure requires removing old runs/profiles.
 
