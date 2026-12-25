@@ -34,6 +34,7 @@ import { executeEvolutionRun } from '../lib/run-session.js';
 import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
 import { createArm } from '../lib/arm.js';
+import { diffConfigSnapshots, PLUGIN_ROOT, resolveEffectiveConfig } from '../lib/config.js';
 import { fileURLToPath } from 'node:url';
 import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
@@ -380,6 +381,30 @@ async function main() {
       if (!result.ok) process.exitCode = 1;
       return;
     }
+    case 'config': {
+      const gateFile = typeof (f.gate ?? f.file) === 'string' ? String(f.gate ?? f.file) : undefined;
+      const snapshot = resolveEffectiveConfig({
+        root: root(),
+        pluginRoot: PLUGIN_ROOT,
+        env: process.env,
+        gateFile,
+      });
+      if (f.baseline !== undefined) {
+        if (typeof f.baseline !== 'string') throw new FlagError('--baseline 需要快照 JSON 文件路径');
+        let baseline;
+        try {
+          baseline = JSON.parse(await fs.readFile(f.baseline, 'utf8'));
+        } catch (err) {
+          throw new FlagError(`--baseline 读取失败：${f.baseline} (${err?.message ?? err})`);
+        }
+        const diff = diffConfigSnapshots(baseline, snapshot);
+        out({ changed: diff.length > 0, diff });
+        return;
+      }
+      if (bool(f.diff, false)) throw new FlagError('--diff 需要同时提供 --baseline <快照 JSON>');
+      out(snapshot);
+      return;
+    }
     case 'bench': {
       const result = await runLocalBench(1000);
       console.log(JSON.stringify(result));
@@ -392,6 +417,7 @@ async function main() {
           'dsh-wings — DSH Wings of Freedom (AE-CoT, arXiv:2605.24497)',
           '',
           '  doctor [--profile P] [--json]   local self-test, or full profile check with --profile',
+          '  config [--root DIR]            preview effective config (--diff --baseline FILE compares snapshots)',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
