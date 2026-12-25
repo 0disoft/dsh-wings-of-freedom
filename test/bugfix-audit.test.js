@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { promisify } from 'node:util';
 
@@ -707,4 +707,46 @@ test('bug 25: policy lock covers packs extended transitively', async (t) => {
   const check = verifyPolicyLock(root, after);
   assert.equal(check.ok, false);
   assert.ok(check.warnings.some((warning) => /extends/.test(warning)));
+});
+
+test('bug 26: concurrent writers serialize after reclaiming a stale config lock', async (t) => {
+  const dir = await tmp(t, 'wings-bug26-');
+  const childScript = path.join(dir, 'child.mjs');
+  const configModule = pathToFileURL(path.join(REPO, 'lib', 'config-v2.js')).href;
+  await fs.writeFile(childScript, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    `import { updateWingsConfig } from ${JSON.stringify(configModule)};`,
+    'const [root, go, ready] = process.argv.slice(2);',
+    "fs.writeFileSync(path.join(ready, String(process.pid)), '');",
+    'while (!fs.existsSync(go)) {}',
+    'updateWingsConfig(root, (draft) => { draft.counter = (draft.counter ?? 0) + 1; });',
+  ].join('\n'));
+  const writers = 8;
+  for (let round = 0; round < 4; round += 1) {
+    const work = path.join(dir, 'round-' + round);
+    await fs.mkdir(path.join(work, 'ready'), { recursive: true });
+    await fs.writeFile(path.join(work, 'wings.config.json'), JSON.stringify({
+      schemaVersion: 2, revision: 0, armed: true, gate: { enforce: false }, policy: {}, counter: 0,
+    }));
+    const lock = path.join(work, 'wings.config.json.lock');
+    await fs.writeFile(lock, JSON.stringify({ pid: 999999, at: new Date().toISOString() }));
+    const old = new Date(Date.now() - 60_000);
+    await fs.utimes(lock, old, old);
+    const go = path.join(work, 'go');
+    const children = Array.from({ length: writers }, () => new Promise((resolve) => {
+      const child = spawn(process.execPath, [childScript, work, go, path.join(work, 'ready')], { stdio: 'ignore' });
+      child.on('exit', (code) => resolve(code));
+    }));
+    for (let i = 0; i < 300; i += 1) {
+      if ((await fs.readdir(path.join(work, 'ready'))).length === writers) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await fs.writeFile(go, 'go');
+    const codes = await Promise.all(children);
+    assert.deepEqual(codes, Array(writers).fill(0));
+    const config = JSON.parse(await fs.readFile(path.join(work, 'wings.config.json'), 'utf8'));
+    assert.equal(config.revision, writers);
+    assert.equal(config.counter, writers);
+  }
 });
