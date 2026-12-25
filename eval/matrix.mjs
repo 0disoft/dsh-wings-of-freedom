@@ -18,6 +18,7 @@ import {
   MATRIX_SCHEMA, KIND_SCRIPTS, normalizeMatrixConfig, taskFileFor, countTasks,
   plannedBreakdown, estimateCostUsd, entryFingerprint, classifyError, redactSensitive,
   normalizeUsage, extractMetrics, transportErrorsOf, costOfUsage,
+  compareMatrixBaseline,
 } from './matrix-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -296,6 +297,16 @@ async function main() {
   for (const entry of result.summary.entries) console.log(`[matrix] ${entry.id}: ${entry.status}${entry.resumed ? ' (resumed)' : ''} rows=${entry.rows} ${entry.error || ''}`.trim());
   console.log(`[matrix] summary: ${path.relative(root, result.summaryPath)}`);
   if (!result.ok) process.exit(1);
+  const baselinePath = opt(args, '--baseline');
+  if (baselinePath) {
+    const baseline = JSON.parse(await fs.readFile(path.resolve(baselinePath), 'utf8'));
+    const tolerance = Number(opt(args, '--tolerance', '0'));
+    const regression = compareMatrixBaseline(result.summary, baseline, { tolerance: Number.isFinite(tolerance) ? tolerance : 0 });
+    const regressionPath = path.join(path.dirname(result.summaryPath), 'regression.json');
+    await fs.writeFile(regressionPath, `${JSON.stringify(regression, null, 2)}\n`, 'utf8');
+    console.log(`[matrix] regression: ${regression.ok ? 'ok' : 'regressed'} (${regression.regressions.length} regression(s), ${regression.missing.length} missing)`);
+    if (!regression.ok) process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

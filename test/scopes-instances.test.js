@@ -257,6 +257,12 @@ test('panel routes select instances and expose scopes, audit, doctor, and instan
   assert.ok(Array.isArray(doctor.wire.value.instances));
   assert.deepEqual(doctor.wire.value.instances.map((item) => item.id).sort(), ['alpha', 'default']);
   assert.ok(doctor.wire.value.checks.some((check) => check.id === 'instances'));
+  const pack = await call(routes, 'GET', '/policy-pack');
+  assert.equal(pack.wire.ok, true);
+  assert.equal(pack.wire.value.policyPack.id, 'builtin');
+  const evalSummary = await call(routes, 'GET', '/eval/summary');
+  assert.equal(evalSummary.wire.ok, true);
+  assert.ok(Array.isArray(evalSummary.wire.value.items));
 
   const headerState = await call(routes, 'GET', '/state', undefined, { 'x-wings-instance': 'alpha' });
   assert.equal(headerState.wire.value.config.root, rootAlpha);

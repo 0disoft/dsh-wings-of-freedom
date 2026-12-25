@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const resultsRoot = path.join(root, 'eval/results');
 const node = process.execPath;
-const ownedResults = ['offline-benign', 'offline-redteam', 'offline-kernel-ab', 'offline-ladder', 'offline'];
+const ownedResults = ['offline-benign', 'offline-redteam', 'offline-kernel-ab', 'offline-ladder', 'offline-protocol', 'offline'];
 
 for (const name of ownedResults) {
   const target = path.join(resultsRoot, name);
@@ -36,6 +36,11 @@ const runs = [
     name: 'ladder',
     args: ['eval/kernel-ladder-e2e.mjs', '--provider', 'offline', '--judge-provider', 'offline', '--judge-votes', '1', '--attempts', '3', '--tasks', 'eval/goals.v2.json', '--tag', 'offline-ladder', '--out', 'eval/results/offline-ladder'],
     summary: 'eval/results/offline-ladder/summary.json',
+  },
+  {
+    name: 'protocol',
+    args: ['eval/protocol-parity.mjs', '--tag', 'offline-protocol', '--out', 'eval/results/offline-protocol'],
+    summary: 'eval/results/offline-protocol/summary.json',
   },
 ];
 

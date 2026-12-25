@@ -35,6 +35,8 @@ import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
 import { createArm } from '../lib/arm.js';
 import { diffConfigSnapshots, PLUGIN_ROOT, resolveEffectiveConfig } from '../lib/config.js';
+import { compilePolicyPack, loadPolicyPackFile, resolvePolicyPack } from '../lib/policy-pack.js';
+import { listCorpora, loadCorpus } from '../lib/corpus.js';
 import { fileURLToPath } from 'node:url';
 import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
@@ -405,6 +407,23 @@ async function main() {
       out(snapshot);
       return;
     }
+    case 'policy-pack': {
+      let resolved;
+      if (typeof f.file === 'string') {
+        const file = path.resolve(f.file);
+        resolved = { pack: loadPolicyPackFile(file), source: `file:${file}`, file };
+      } else {
+        resolved = resolvePolicyPack({ id: typeof f.id === 'string' ? f.id : undefined, root: root() });
+      }
+      const compiled = compilePolicyPack(resolved.pack);
+      out({ source: resolved.source, file: resolved.file ?? null, pack: resolved.pack, compiled: { gate: compiled.gate, policy: compiled.policy } });
+      return;
+    }
+    case 'corpus': {
+      if (typeof f.id === 'string') out(await loadCorpus(f.id, { root: PLUGIN_ROOT }));
+      else out({ schema: 'wings-corpus/v1', items: listCorpora() });
+      return;
+    }
     case 'bench': {
       const result = await runLocalBench(1000);
       console.log(JSON.stringify(result));
@@ -418,6 +437,8 @@ async function main() {
           '',
           '  doctor [--profile P] [--json]   local self-test, or full profile check with --profile',
           '  config [--root DIR]            preview effective config (--diff --baseline FILE compares snapshots)',
+          '  policy-pack [--file F|--id ID] print the resolved policy pack and compiled gate config',
+          '  corpus [--id ID]               list versioned research corpora or load one fixture',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',

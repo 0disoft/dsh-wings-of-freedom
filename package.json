@@ -39,8 +39,10 @@
     "bench": "node bin/wings.js bench",
     "gate": "node bin/wings.js gate",
     "eval:offline": "node eval/offline.mjs",
+    "eval:parity": "node eval/protocol-parity.mjs",
     "eval:matrix": "node eval/matrix.mjs",
     "eval:report": "node eval/report.mjs",
+    "eval:regression": "node eval/regression.mjs",
     "pack:check": "node scripts/check-pack.mjs",
     "build:client": "node scripts/build-client.mjs"
   },

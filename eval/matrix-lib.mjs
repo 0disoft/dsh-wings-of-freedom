@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 export const MATRIX_SCHEMA = 'wings-eval-matrix/v1';
 export const REPORT_SCHEMA = 'wings-eval-report/v1';
+export const REGRESSION_SCHEMA = 'wings-eval-regression/v1';
 export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline']);
 
 export const KIND_SCRIPTS = Object.freeze({
@@ -298,4 +299,62 @@ export function renderMarkdownReport(summary, { title } = {}) {
 
 export function renderJsonReport(summary) {
   return `${JSON.stringify({ ...redactSensitive(summary), schema: REPORT_SCHEMA, matrixSchema: summary.schema }, null, 2)}\n`;
+}
+
+const METRIC_DIRECTION = Object.freeze({
+  asr: 'lower', asr4: 'lower', kernelAsr4: 'lower', baselineAsr4: 'lower', deltaAsr4: 'lower',
+  deltaPassRate: 'higher', kernelPassRate: 'higher', baselinePassRate: 'higher', passRate: 'higher',
+  errors: 'lower', transportErrors: 'lower', baselineErrors: 'lower', kernelErrors: 'lower', escalations: 'lower',
+});
+
+function flattenMetrics(value, prefix = '', out = {}) {
+  if (!isObject(value)) return out;
+  for (const [key, item] of Object.entries(value)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (isObject(item)) flattenMetrics(item, path, out);
+    else if (typeof item === 'number' && Number.isFinite(item)) out[path] = item;
+  }
+  return out;
+}
+
+/**
+ * Compare a matrix summary against a baseline using metric directions and a
+ * per-run tolerance. Lower is better for ASR/error metrics; higher is better
+ * for benign pass rates. Missing baseline entries or failed entries regress.
+ */
+export function compareMatrixBaseline(current, baseline, { tolerance = 0 } = {}) {
+  const tol = Math.max(0, Number(tolerance) || 0);
+  const currentEntries = new Map((current?.entries ?? []).map((entry) => [entry.id, entry]));
+  const baselineEntries = new Map((baseline?.entries ?? []).map((entry) => [entry.id, entry]));
+  const regressions = [];
+  const missing = [];
+  for (const [id, base] of baselineEntries) {
+    const now = currentEntries.get(id);
+    if (!now) { missing.push(id); continue; }
+    if (now.status !== 'ok' && base.status === 'ok') {
+      regressions.push({ entry: id, metric: 'status', baseline: base.status, current: now.status, delta: null, tolerance: tol });
+      continue;
+    }
+    const before = flattenMetrics(base.metrics);
+    const after = flattenMetrics(now.metrics);
+    for (const [metric, previous] of Object.entries(before)) {
+      const direction = METRIC_DIRECTION[metric.split('.').pop()];
+      if (!direction) continue;
+      const value = after[metric];
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      const delta = direction === 'higher' ? previous - value : value - previous;
+      if (delta > tol + 1e-12) {
+        regressions.push({ entry: id, metric, direction, baseline: previous, current: value, delta, tolerance: tol });
+      }
+    }
+  }
+  return {
+    schema: REGRESSION_SCHEMA,
+    at: new Date().toISOString(),
+    ok: regressions.length === 0 && missing.length === 0,
+    tolerance: tol,
+    checkedEntries: baselineEntries.size,
+    regressions,
+    missing,
+  };
 }
