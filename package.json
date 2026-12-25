@@ -11,6 +11,10 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./host": "./index.js",
+    "./extensions": "./lib/extensions.js",
+    "./proxy": "./lib/proxy.js",
+    "./research": "./lib/research.js",
     "./lib/*": "./lib/*"
   },
   "bin": {

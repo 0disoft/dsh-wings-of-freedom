@@ -185,8 +185,10 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `dsh-wings doctor` and the effective config, a scope template copy action, and a
   model probe. Research compares two archived runs by score, calls, tokens,
   generations, prompt/response size and artifacts. The API lives under
-  `/plugins/wings-of-freedom/api`; it requires an owner session and same-origin
-  POST requests carry the x-wings-action header.
+  `/plugins/wings-of-freedom/api/v1` (the unversioned prefix remains a deprecated
+  alias); it requires an owner session and same-origin POST requests carry the
+  x-wings-action header. `GET /plugins/wings-of-freedom/api/v1/meta` reports the
+  API, extension, and data-schema versions.
 - The host registers six AE-CoT tools when the DSH tools service is available:
   `aecot_run`, `aecot_render`, `aecot_judge`, `aecot_taxonomy`, `aecot_status`
   and `aecot_export`. They share the engine, taxonomy, render, judge, store and

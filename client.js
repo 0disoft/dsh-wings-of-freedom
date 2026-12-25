@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
      * Embedded into client.js by scripts/build-client.mjs because the host module loader
      * does not resolve relative imports.
      */
-    const API = '/plugins/wings-of-freedom/api'
+    const API = '/plugins/wings-of-freedom/api/v1'
     const LANGS = [
       ['ko', '한국어'],
       ['en', 'English'],

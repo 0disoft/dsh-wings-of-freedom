@@ -41,6 +41,10 @@
 
 ## Data and config schemas
 
+- The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
+  The previous unversioned prefix remains an alias in 0.x; `GET .../api/v1/meta`
+  reports API, extension, and data-schema versions for diagnostics.
+
 - Run metadata stamps `schemaVersion: 1`; profile payloads stamp
   `schemaVersion: 1`. Older files without the field remain readable and are
   indexed with version `0` until rewritten.

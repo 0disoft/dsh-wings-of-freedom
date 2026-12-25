@@ -18,13 +18,30 @@ Everything else under `lib/` is an internal implementation detail of Wing's
 request pipeline, research engine, storage, and console. Internal helpers may
 change without a separate deprecation window.
 
+## Package subpaths
+
+Use the explicit subpaths for new integrations:
+
+| Subpath | Surface |
+| --- | --- |
+| `@0disoft/dsh-wings-of-freedom/host` | Host plugin entry (`apply`, `route`) |
+| `@0disoft/dsh-wings-of-freedom/client` | DSH browser client module |
+| `@0disoft/dsh-wings-of-freedom/extensions` | Protocol adapters, endpoint rules, backends, answer extraction, conformance kit |
+| `@0disoft/dsh-wings-of-freedom/proxy` | Standalone kernel proxy (`createKernelProxy`) |
+| `@0disoft/dsh-wings-of-freedom/research` | AE-CoT candidate, engine, taxonomy, render, judge, profile, and run helpers |
+
+The existing `@0disoft/dsh-wings-of-freedom/lib/*` wildcard stays available as
+a deprecated compatibility alias in 0.x; prefer the explicit subpaths above.
+The panel API advertises its versions at `GET /plugins/wings-of-freedom/api/v1/meta`;
+the unversioned `/plugins/wings-of-freedom/api/...` prefix remains a deprecated
+alias for the same handlers.
+
 ## Protocol adapter contract
 
 Register a narrow adapter and a path suffix rule:
 
 ```js
-import { registerProtocolAdapter } from '@0disoft/dsh-wings-of-freedom/lib/adapters.js'
-import { registerProtocolRule } from '@0disoft/dsh-wings-of-freedom/lib/endpoint.js'
+import { registerProtocolAdapter, registerProtocolRule } from '@0disoft/dsh-wings-of-freedom/extensions'
 
 const disposeAdapter = registerProtocolAdapter('example', {
   protocol: 'example',
@@ -61,7 +78,7 @@ not a general streaming SDK yet.
 Register a factory for AE-CoT, console, probe, and judge calls:
 
 ```js
-import { registerBackend } from '@0disoft/dsh-wings-of-freedom/lib/backends.js'
+import { registerBackend } from '@0disoft/dsh-wings-of-freedom/extensions'
 
 const dispose = registerBackend('my-endpoint', async ({ ctx, cfg }) => ({
   id: 'my-endpoint',
