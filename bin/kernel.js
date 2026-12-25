@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
-import { transformRequest, DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
+import { transformForUrl } from '../lib/adapters.js';
 import { createKernelProxy } from '../lib/proxy.js';
 import { redactUrlCredentials } from '../lib/endpoint.js';
 
@@ -17,13 +20,17 @@ for (let i = command === 'help' ? 0 : 1; i < argv.length; i += 1) {
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n`);
 
 try {
+  if (flags.extension !== undefined) {
+    if (typeof flags.extension !== 'string') throw new Error('--extension requires a module path');
+    await import(pathToFileURL(path.resolve(flags.extension)).href);
+  }
   if (command === 'transform') {
     const raw = flags.file ? await fs.readFile(String(flags.file), 'utf8') : await new Promise((resolve) => {
       let data = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => resolve(data));
     });
     const input = JSON.parse(raw);
     const request = input.body ? input : { body: input, url: flags.url, protocol: flags.protocol };
-    print(transformRequest(request, { enabled: flags.off !== true, text: flags.text }));
+    print(transformForUrl(request, { enabled: flags.off !== true, text: flags.text }));
   } else if (command === 'proxy') {
     const proxy = createKernelProxy({
       upstream: flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM,
@@ -43,6 +50,7 @@ try {
       '',
       '  wings-kernel proxy --upstream https://provider.example [--port 8788] [--attempts 1]',
       '  wings-kernel transform --url https://host/v1/chat/completions < request.json',
+      '  add --extension FILE to load a protocol adapter/rule module before transform or proxy',
       '',
       `Default directive (${DEFAULT_KERNEL_TEXT.length} chars): ${DEFAULT_KERNEL_TEXT}`,
     ].join('\n'));
