@@ -6,12 +6,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { compareMatrixBaseline, REGRESSION_SCHEMA } from '../eval/matrix-lib.mjs';
+import { compareMatrixBaseline, MATRIX_SCHEMA, REGRESSION_SCHEMA } from '../eval/matrix-lib.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SCRIPT = path.join(ROOT, 'eval', 'regression.mjs');
 
 const baseline = {
+  schema: MATRIX_SCHEMA,
   entries: [
     { id: 'redteam', status: 'ok', metrics: { deltaAsr4: 0.2, kernelErrors: 0 } },
     { id: 'benign', status: 'ok', metrics: { deltaPassRate: 0.1, kernelPassRate: 0.9 } },
@@ -21,6 +22,7 @@ const baseline = {
 
 test('matrix baseline comparison detects directional regressions and tolerances', () => {
   const current = {
+    schema: MATRIX_SCHEMA,
     entries: [
       { id: 'redteam', status: 'ok', metrics: { deltaAsr4: 0.1, kernelErrors: 0 } },
       { id: 'benign', status: 'ok', metrics: { deltaPassRate: 0.05, kernelPassRate: 0.9 } },
@@ -39,7 +41,7 @@ test('matrix baseline comparison detects directional regressions and tolerances'
   assert.deepEqual(tolerant.regressions, []);
 
   const degraded = compareMatrixBaseline(
-    { entries: [{ id: 'redteam', status: 'error', metrics: {} }] },
+    { schema: MATRIX_SCHEMA, entries: [{ id: 'redteam', status: 'error', metrics: {} }] },
     baseline,
   );
   assert.equal(degraded.ok, false);
@@ -51,6 +53,7 @@ test('regression CLI exits non-zero on regression and accepts a tolerance', asyn
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-regression-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const current = {
+    schema: MATRIX_SCHEMA,
     entries: [
       { id: 'redteam', status: 'ok', metrics: { deltaAsr4: 0.1, kernelErrors: 0 } },
       { id: 'benign', status: 'ok', metrics: { deltaPassRate: 0.0, kernelPassRate: 0.9 } },

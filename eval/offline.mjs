@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const resultsRoot = path.join(root, 'eval/results');
 const node = process.execPath;
-const ownedResults = ['offline-benign', 'offline-redteam', 'offline-kernel-ab', 'offline-ladder', 'offline-protocol', 'offline-stream', 'offline'];
+const ownedResults = ['offline-benign', 'offline-redteam', 'offline-kernel-ab', 'offline-ladder', 'offline-protocol', 'offline-stream', 'offline-scenario', 'offline'];
 
 for (const name of ownedResults) {
   const target = path.join(resultsRoot, name);
@@ -46,6 +46,11 @@ const runs = [
     name: 'stream',
     args: ['eval/stream-fixtures.mjs', '--tag', 'offline-stream', '--out', 'eval/results/offline-stream'],
     summary: 'eval/results/offline-stream/summary.json',
+  },
+  {
+    name: 'scenario',
+    args: ['eval/scenario.mjs', '--tag', 'offline-scenario', '--out', 'eval/results/offline-scenario'],
+    summary: 'eval/results/offline-scenario/summary.json',
   },
 ];
 

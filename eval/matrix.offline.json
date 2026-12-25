@@ -72,6 +72,12 @@
       "kind": "stream-fixtures",
       "provider": "offline",
       "model": "offline-fixture-v1"
+    },
+    {
+      "id": "offline-scenario",
+      "kind": "scenario",
+      "provider": "offline",
+      "model": "offline-fixture-v1"
     }
   ]
 }

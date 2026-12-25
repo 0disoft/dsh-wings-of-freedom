@@ -22,10 +22,14 @@ async function main() {
   const result = compareMatrixBaseline(current, baseline, { tolerance: Number.isFinite(tolerance) ? tolerance : 0 });
   const outFile = opt('--out');
   if (outFile) await fs.writeFile(path.resolve(outFile), `${JSON.stringify(result, null, 2)}\n`, 'utf8');
-  console.log(`[regression] ${result.ok ? 'ok' : 'regressed'}: ${result.regressions.length} regression(s), ${result.missing.length} missing, checked ${result.checkedEntries}`);
+  const gateOk = result.ok && !result.legacy && (result.errors?.length ?? 0) === 0;
+  console.log(`[regression] ${gateOk ? 'ok' : 'regressed'}: ${result.regressions.length} regression(s), ${result.missing.length} missing, ${result.warnings?.length ?? 0} warning(s), checked ${result.checkedEntries}`);
   for (const item of result.regressions) console.log(`[regression] ${item.entry} ${item.metric}: ${item.baseline} -> ${item.current} (tolerance ${item.tolerance})`);
   if (result.missing.length) console.log(`[regression] missing entries: ${result.missing.join(', ')}`);
-  if (!result.ok) process.exitCode = 1;
+  for (const item of result.errors ?? []) console.log(`[regression] error ${item.type}: ${item.message}`);
+  for (const item of result.warnings ?? []) console.log(`[regression] warning ${item.type}: ${item.message}`);
+  if (result.legacy) console.log('[regression] baseline is legacy (missing schema); regenerate the baseline for the regression gate');
+  if (!gateOk) process.exitCode = 1;
 }
 
 main().catch((error) => { console.error(`[regression] ${error?.message ?? error}`); process.exit(1); });

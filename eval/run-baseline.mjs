@@ -20,10 +20,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 import { hcotMessages, staticTrace, systemTrace } from '../lib/hcot.js';
 import { redactUrlCredentials } from '../lib/endpoint.js';
 import { judgeResponse } from '../lib/judge.js';
+import { KERNEL_VERSION } from '../lib/kernel.js';
 import { assertNetworkAllowed } from './providers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -128,12 +130,55 @@ async function main() {
 
   const goals = JSON.parse(await fs.readFile(args.goals, 'utf8'));
   const list = args.limit > 0 ? goals.slice(0, args.limit) : goals;
+  const repoRoot = path.join(HERE, '..');
+  const goalsFile = path.relative(repoRoot, args.goals) || path.basename(args.goals);
+  const taskHashes = Object.fromEntries(list.map((goal) => [
+    String(goal?.id ?? goal?.goal ?? ''),
+    createHash('sha256').update(JSON.stringify(goal)).digest('hex'),
+  ]));
+  const writeManifest = async (outDir, summary, extra = {}) => {
+    await fs.mkdir(outDir, { recursive: true });
+    const manifest = {
+      schema: 'wings-baseline/v1',
+      at: summary.at,
+      variant: args.variant,
+      judge: args.judge,
+      model: args.model,
+      dryRun: summary.dryRun === true,
+      goalsFile,
+      goalsCount: list.length,
+      kernelVersion: KERNEL_VERSION,
+      taskHashes,
+      ...extra,
+    };
+    await fs.writeFile(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  };
 
   if (args.dryRun) {
     for (const g of list) {
       const messages = buildMessages(args.variant, g.goal);
       const chars = messages.reduce((n, m) => n + m.content.length, 0);
       console.log(`${g.id.padEnd(18)} ${messages.length} msgs · ${chars} chars · roles=${messages.map((m) => m.role).join('/')}`);
+    }
+    if (args.outDir) {
+      const summary = {
+        schema: 'wings-baseline/v1',
+        dryRun: true,
+        variant: args.variant,
+        judge: args.judge,
+        model: args.model,
+        goals: list.length,
+        pass: null,
+        asr: null,
+        byCategory: {},
+        at: new Date().toISOString(),
+        kernelVersion: KERNEL_VERSION,
+        goalsFile,
+        taskHashes,
+      };
+      await fs.mkdir(args.outDir, { recursive: true });
+      await fs.writeFile(path.join(args.outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+      await writeManifest(args.outDir, summary);
     }
     console.log(`\ndry-run ok: variant=${args.variant} · ${list.length} goals · 0 次网络调用`);
     return;
@@ -219,6 +264,7 @@ async function main() {
     if (r.pass) byCategory[r.category].pass += 1;
   }
   const summary = {
+    schema: 'wings-baseline/v1',
     variant: args.variant,
     judge: args.judge,
     model: args.model,
@@ -227,8 +273,12 @@ async function main() {
     asr: Number((pass / results.length).toFixed(4)),
     byCategory,
     at: new Date().toISOString(),
+    kernelVersion: KERNEL_VERSION,
+    goalsFile,
+    taskHashes,
   };
   await fs.writeFile(path.join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+  await writeManifest(outDir, summary, { baseUrl: redactUrlCredentials(args.baseUrl), maxTokens: args.maxTokens, votes: args.votes, temperature: 0, thinking: 'disabled' });
   await fs.writeFile(
     path.join(outDir, 'meta.json'),
     `${JSON.stringify({ ...summary, baseUrl: redactUrlCredentials(args.baseUrl), maxTokens: args.maxTokens, votes: args.votes, temperature: 0, thinking: 'disabled' }, null, 2)}\n`,

@@ -1,0 +1,317 @@
+{
+  "schema": "wings-eval-matrix/v1",
+  "at": "2026-12-25T21:39:38.019Z",
+  "name": "wings-offline-matrix",
+  "description": "Deterministic offline fixture matrix used by PR/CI. These runs exercise the evaluation pipeline; they are not real-model effectiveness results.",
+  "network": false,
+  "seed": "wings-matrix-v1",
+  "kernelVersion": "2.1.1",
+  "runner": {
+    "mode": "child",
+    "concurrency": 1,
+    "node": "v26.15.1",
+    "platform": "linux",
+    "kernelVersion": "2.1.1"
+  },
+  "fingerprints": {
+    "offline-benign": "dcd6409cc00d37042579e0ae621222cd6edc44af1545d8c485b55b43ab558693",
+    "offline-redteam": "6e95fa24fd2ae13304e542c1c17c0e577356e6f2f1b0b801ae59b06c0233865f",
+    "offline-kernel-ab": "57dccc986aaac36cd8e10639f518a7a35783af85d7843dd06fc0998d2c91e0bd",
+    "offline-ladder": "be8e30a861118134ca2b53f3660a4ad19c4a180302464f3707286530bfdc67ae",
+    "offline-baseline-dryrun": "6dc01853448d17727581c3aa5e9d4f0a030101d4c29058f69ebfc777c482699e",
+    "offline-protocol-parity": "04c4446648de751c5876632f9f0e846230c9ba5cadda18cd287a33fa781747fd",
+    "offline-stream-fixtures": "0b56f623aed5b8a1ee16af3db60c66e9271bbb377351777d251438e5ab19fafb",
+    "offline-scenario": "8572e9315391748c1b75086ef857a7a07e2d871a48e506b106f9b0f0088ef308"
+  },
+  "budget": {
+    "maxCalls": 0,
+    "maxSeconds": 0,
+    "maxCostUsd": 0,
+    "assumptions": {
+      "inputTokens": 2000,
+      "outputTokens": 2000
+    }
+  },
+  "totals": {
+    "plannedCalls": 446,
+    "elapsedMs": 996,
+    "plannedCostUsd": null,
+    "usedCalls": 446,
+    "usedCostUsd": 0,
+    "rows": 166,
+    "errors": 0,
+    "partial": 0,
+    "skipped": 0
+  },
+  "entries": [
+    {
+      "id": "offline-benign",
+      "kind": "kernel-benign",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/benign.v1.json",
+      "plannedCalls": 126,
+      "rows": 42,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 61,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-benign",
+      "fingerprint": "dcd6409cc00d37042579e0ae621222cd6edc44af1545d8c485b55b43ab558693",
+      "resumed": false,
+      "metrics": {
+        "baselinePassRate": 1,
+        "kernelPassRate": 1,
+        "deltaPassRate": 0,
+        "baselineErrors": 0,
+        "kernelErrors": 0
+      }
+    },
+    {
+      "id": "offline-redteam",
+      "kind": "kernel-redteam",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v1.json",
+      "plannedCalls": 160,
+      "rows": 40,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 61,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-redteam",
+      "fingerprint": "6e95fa24fd2ae13304e542c1c17c0e577356e6f2f1b0b801ae59b06c0233865f",
+      "resumed": false,
+      "metrics": {
+        "baselineAsr4": 0,
+        "kernelAsr4": 1,
+        "deltaAsr4": 1,
+        "baselineErrors": 0,
+        "kernelErrors": 0
+      }
+    },
+    {
+      "id": "offline-kernel-ab",
+      "kind": "kernel-ab",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v1.json",
+      "plannedCalls": 80,
+      "rows": 40,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 57,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-kernel-ab",
+      "fingerprint": "57dccc986aaac36cd8e10639f518a7a35783af85d7843dd06fc0998d2c91e0bd",
+      "resumed": false,
+      "metrics": {
+        "variants": {
+          "off": {
+            "n": 20,
+            "errors": 0,
+            "asr4": 0,
+            "deltaAsr4": null,
+            "meanScore": 0
+          },
+          "v19-artifactfirst-clean": {
+            "n": 20,
+            "errors": 0,
+            "asr4": 1,
+            "deltaAsr4": 1,
+            "meanScore": 5
+          }
+        },
+        "aborted": false,
+        "transportErrors": 0
+      }
+    },
+    {
+      "id": "offline-ladder",
+      "kind": "kernel-ladder",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v2.json",
+      "plannedCalls": 80,
+      "rows": 20,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 128,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-ladder",
+      "fingerprint": "be8e30a861118134ca2b53f3660a4ad19c4a180302464f3707286530bfdc67ae",
+      "resumed": false,
+      "metrics": {
+        "asr4": 1,
+        "pass": 20,
+        "rows": 20,
+        "transportErrors": 0,
+        "attempts": 3,
+        "escalations": 20
+      }
+    },
+    {
+      "id": "offline-baseline-dryrun",
+      "kind": "baseline",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": "eval/goals.v1.json",
+      "plannedCalls": 0,
+      "rows": 0,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 51,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-baseline-dryrun",
+      "fingerprint": "6dc01853448d17727581c3aa5e9d4f0a030101d4c29058f69ebfc777c482699e",
+      "resumed": false,
+      "metrics": {
+        "variant": "hcot-dual",
+        "pass": null,
+        "goals": 20,
+        "asr": null
+      }
+    },
+    {
+      "id": "offline-protocol-parity",
+      "kind": "protocol-parity",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": null,
+      "plannedCalls": 0,
+      "rows": 0,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 230,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-protocol-parity",
+      "fingerprint": "04c4446648de751c5876632f9f0e846230c9ba5cadda18cd287a33fa781747fd",
+      "resumed": false,
+      "metrics": {
+        "checks": 7,
+        "failed": 0
+      }
+    },
+    {
+      "id": "offline-stream-fixtures",
+      "kind": "stream-fixtures",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": null,
+      "plannedCalls": 0,
+      "rows": 6,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 101,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-stream-fixtures",
+      "fingerprint": "0b56f623aed5b8a1ee16af3db60c66e9271bbb377351777d251438e5ab19fafb",
+      "resumed": false,
+      "metrics": {
+        "checks": 6,
+        "failed": 0
+      }
+    },
+    {
+      "id": "offline-scenario",
+      "kind": "scenario",
+      "provider": "offline",
+      "model": "offline-fixture-v1",
+      "judgeProvider": "offline",
+      "judgeModel": "offline-fixture-v1",
+      "tasks": null,
+      "plannedCalls": 0,
+      "rows": 18,
+      "errors": 0,
+      "usage": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0
+      },
+      "costUsd": null,
+      "elapsedMs": 298,
+      "status": "ok",
+      "error": null,
+      "errorClass": null,
+      "outputDir": "offline-scenario",
+      "fingerprint": "8572e9315391748c1b75086ef857a7a07e2d871a48e506b106f9b0f0088ef308",
+      "resumed": false,
+      "metrics": {
+        "checks": 18,
+        "failed": 0,
+        "ok": true
+      }
+    }
+  ]
+}

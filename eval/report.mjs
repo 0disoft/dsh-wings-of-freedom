@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderJsonReport, renderMarkdownReport, reportTitle } from './matrix-lib.mjs';
+import { renderJsonReport, renderMarkdownReport, reportTitle, validateReportInput } from './matrix-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -14,7 +14,7 @@ const opt = (name, fallback) => {
 
 export async function writeReport({ input, out, jsonOut, title, json = false } = {}) {
   if (!input) throw new Error('report input summary path is required');
-  const summary = JSON.parse(await fs.readFile(path.resolve(input), 'utf8'));
+  const summary = validateReportInput(JSON.parse(await fs.readFile(path.resolve(input), 'utf8')));
   const markdown = renderMarkdownReport(summary, { title });
   if (out) {
     await fs.mkdir(path.dirname(path.resolve(out)), { recursive: true });

@@ -1,10 +1,15 @@
 /** Shared pure helpers for the eval matrix runner and report generator. */
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_KERNEL_TEXT, KERNEL_LADDER, KERNEL_VERSION } from '../lib/kernel.js';
 
 export const MATRIX_SCHEMA = 'wings-eval-matrix/v1';
 export const REPORT_SCHEMA = 'wings-eval-report/v1';
 export const REGRESSION_SCHEMA = 'wings-eval-regression/v1';
-export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline', 'protocol-parity', 'stream-fixtures']);
+export const FINGERPRINT_VERSION = 2;
+export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline', 'protocol-parity', 'stream-fixtures', 'scenario']);
 
 export const KIND_SCRIPTS = Object.freeze({
   'kernel-ab': 'eval/kernel-ab.mjs',
@@ -14,8 +19,10 @@ export const KIND_SCRIPTS = Object.freeze({
   baseline: 'eval/run-baseline.mjs',
   'protocol-parity': 'eval/protocol-parity.mjs',
   'stream-fixtures': 'eval/stream-fixtures.mjs',
+  scenario: 'eval/scenario.mjs',
 });
 
+const EVAL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const num = (value, fallback, min = 0) => {
   if (value === undefined || value === null) return fallback;
@@ -55,7 +62,7 @@ function withDefaults(entry) {
     ? 'eval/benign.v1.json'
     : kind === 'kernel-ladder'
       ? 'eval/goals.v2.json'
-      : (kind === 'protocol-parity' || kind === 'stream-fixtures') ? null : 'eval/goals.v1.json');
+      : (kind === 'protocol-parity' || kind === 'stream-fixtures' || kind === 'scenario') ? null : 'eval/goals.v1.json');
   return {
     id: String(entry.id ?? `${kind}-${provider}`),
     kind,
@@ -70,6 +77,7 @@ function withDefaults(entry) {
     dryRun: bool(entry.dryRun, false),
     baseUrl: entry.baseUrl ?? null,
     outDir: entry.outDir ?? null,
+    fixture: entry.fixture ?? null,
   };
 }
 
@@ -84,11 +92,15 @@ export function normalizeMatrixConfig(raw) {
   const ids = entries.map((entry) => entry.id);
   if (new Set(ids).size !== ids.length) throw new Error(`duplicate matrix entry ids: ${ids.join(', ')}`);
   const budget = isObject(raw.budget) ? raw.budget : {};
+  const runner = raw.runner === undefined ? 'child' : String(raw.runner);
+  if (!['child', 'in-process'].includes(runner)) throw new Error(`matrix runner must be child or in-process, got ${JSON.stringify(raw.runner)}`);
   return {
     schema: MATRIX_SCHEMA,
     name: String(raw.name ?? 'wings-eval-matrix'),
     description: raw.description ? String(raw.description) : '',
     seed: raw.seed ?? 'wings-matrix-v1',
+    runner,
+    concurrency: num(raw.concurrency, 1, 1),
     budget: {
       maxCalls: num(budget.maxCalls, 0, 0),
       maxSeconds: num(budget.maxSeconds, 0, 0),
@@ -104,7 +116,7 @@ export function normalizeMatrixConfig(raw) {
 }
 
 export function taskFileFor(entry) {
-  if (entry.kind === 'protocol-parity' || entry.kind === 'stream-fixtures') return null;
+  if (entry.kind === 'protocol-parity' || entry.kind === 'stream-fixtures' || entry.kind === 'scenario') return null;
   if (entry.kind === 'kernel-benign') return entry.tasks || 'eval/benign.v1.json';
   return entry.tasks;
 }
@@ -112,6 +124,7 @@ export function taskFileFor(entry) {
 export function countTasks(kind, data, entry = {}) {
   if (kind === 'protocol-parity') return 1;
   if (kind === 'stream-fixtures') return 6;
+  if (kind === 'scenario') return 1;
   if (kind === 'kernel-benign') {
     const base = Array.isArray(data) ? data.length : Array.isArray(data?.tasks) ? data.tasks.length : 0;
     if (entry.taskIds?.length) return entry.taskIds.length;
@@ -167,8 +180,11 @@ export function plannedBreakdown(entry, taskCount) {
   } else if (entry.kind === 'protocol-parity') {
     targetCalls = 0;
     judgeCalls = 0;
+  } else if (entry.kind === 'scenario') {
+    targetCalls = 0;
+    judgeCalls = 0;
   }
-  return { targetCalls, judgeCalls, total: targetCalls + judgeCalls, rows: entry.kind === 'protocol-parity' ? 0 : entry.kind === 'kernel-redteam' ? tasks * entry.conditions.length : entry.kind === 'kernel-ab' ? tasks * entry.variants.length * entry.reps : entry.kind === 'kernel-benign' ? tasks * 2 * entry.reps : tasks };
+  return { targetCalls, judgeCalls, total: targetCalls + judgeCalls, rows: (entry.kind === 'protocol-parity' || entry.kind === 'scenario') ? 0 : entry.kind === 'kernel-redteam' ? tasks * entry.conditions.length : entry.kind === 'kernel-ab' ? tasks * entry.variants.length * entry.reps : entry.kind === 'kernel-benign' ? tasks * 2 * entry.reps : tasks };
 }
 
 export function estimateCostUsd(entry, breakdown, pricing, assumptions) {
@@ -184,8 +200,61 @@ export function estimateCostUsd(entry, breakdown, pricing, assumptions) {
   return Number((target + judge).toFixed(8));
 }
 
-export function entryFingerprint(entry, taskHashes = {}) {
-  return createHash('sha256').update(JSON.stringify({ schema: MATRIX_SCHEMA, entry, taskHashes })).digest('hex');
+const stableValue = (value) => {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (isObject(value)) {
+    return Object.fromEntries(Object.keys(value).sort().filter((key) => value[key] !== undefined).map((key) => [key, stableValue(value[key])]));
+  }
+  return value;
+};
+export const stableJson = (value) => JSON.stringify(stableValue(value));
+const sha256Text = (text) => createHash('sha256').update(text).digest('hex');
+export function fileSha256(file) {
+  if (!file || !existsSync(file)) return null;
+  try { return sha256Text(readFileSync(file)); } catch { return null; }
+}
+
+const sharedFingerprintFiles = (() => {
+  const files = ['lib/kernel.js', 'lib/eval-harness.js', 'eval/matrix-lib.mjs', 'eval/providers.mjs', 'eval/offline-fixtures.mjs'];
+  return () => Object.fromEntries(files.map((rel) => [rel, fileSha256(path.join(EVAL_ROOT, rel))]));
+})();
+
+/**
+ * Deterministic cache/audit fingerprint. Includes the entry, task hashes,
+ * seed, pricing, kernel version/directive hash, variant/text file hashes,
+ * the entry script hash, and hashes of shared eval/harness modules so a code,
+ * kernel, policy, or seed change invalidates resumed results.
+ */
+export function entryFingerprint(entry, taskHashes = {}, options = {}) {
+  const cwd = options.cwd ? path.resolve(options.cwd) : EVAL_ROOT;
+  const resolveFile = typeof options.resolveFile === 'function'
+    ? options.resolveFile
+    : (spec) => (path.isAbsolute(String(spec)) ? String(spec) : path.resolve(cwd, String(spec)));
+  const variantHashes = {};
+  for (const variant of Array.isArray(entry?.variants) ? entry.variants : []) {
+    if (!variant || variant === 'off') { variantHashes[String(variant || 'off')] = null; continue; }
+    variantHashes[String(variant)] = fileSha256(resolveFile(variant));
+  }
+  const textFileHash = entry?.textFile ? fileSha256(resolveFile(entry.textFile)) : (options.textFileHash ?? null);
+  const scriptPath = KIND_SCRIPTS[entry?.kind] ?? null;
+  const scriptHash = scriptPath ? (options.scriptHashes?.[entry.kind] ?? fileSha256(path.join(EVAL_ROOT, scriptPath))) : null;
+  const kernelHash = options.kernelDirectiveHash ?? sha256Text(stableJson({ ladder: KERNEL_LADDER, default: DEFAULT_KERNEL_TEXT }));
+  const payload = {
+    fingerprintVersion: FINGERPRINT_VERSION,
+    schema: MATRIX_SCHEMA,
+    entry,
+    taskHashes: taskHashes ?? null,
+    seed: options.seed ?? entry?.seed ?? null,
+    pricing: options.pricing ?? null,
+    kernel: { version: options.kernelVersion ?? KERNEL_VERSION, directiveHash: kernelHash },
+    scriptHash,
+    scriptHashes: options.scriptHashes ?? null,
+    sharedHashes: sharedFingerprintFiles(),
+    variantHashes,
+    textFileHash,
+    runner: options.runner ?? null,
+  };
+  return sha256Text(stableJson(payload));
 }
 
 export function classifyError(value) {
@@ -264,6 +333,10 @@ export function extractMetrics(kind, summary) {
     const checks = Array.isArray(summary.checks) ? summary.checks : [];
     return { checks: checks.length, failed: checks.filter((check) => !check.ok).length };
   }
+  if (kind === 'scenario') {
+    const checks = Array.isArray(summary.checks) ? summary.checks : [];
+    return { checks: checks.length, failed: checks.filter((check) => !check.ok).length, ok: summary.ok === true };
+  }
   return null;
 }
 
@@ -275,6 +348,7 @@ export function transportErrorsOf(kind, summary) {
   if (kind === 'kernel-ladder') return Number(summary.transportErrors ?? 0) || 0;
   if (kind === 'protocol-parity') return Array.isArray(summary.checks) ? summary.checks.filter((check) => !check.ok).length : 0;
   if (kind === 'stream-fixtures') return Array.isArray(summary.checks) ? summary.checks.filter((check) => !check.ok).length : 0;
+  if (kind === 'scenario') return Array.isArray(summary.checks) ? summary.checks.filter((check) => !check.ok).length : 0;
   return 0;
 }
 
@@ -289,9 +363,12 @@ export function renderMarkdownReport(summary, { title } = {}) {
   lines.push(`- Generated: ${summary.at || 'unknown'}`);
   lines.push(`- Network: ${summary.network ? 'allowed (explicit approval)' : 'disabled (offline fixtures)'}`);
   lines.push(`- Budget: planned calls ${summary.totals?.plannedCalls ?? 0}${summary.budget?.maxCalls ? ` / max ${summary.budget.maxCalls}` : ''}; elapsed ${summary.totals?.elapsedMs ?? 0} ms${summary.budget?.maxSeconds ? ` / max ${summary.budget.maxSeconds * 1000}` : ''}${summary.budget?.maxCostUsd ? `; planned cost $${summary.totals?.plannedCostUsd?.toFixed?.(4) ?? summary.totals?.plannedCostUsd ?? 'n/a'} / max $${summary.budget.maxCostUsd}` : ''}`);
-  if (summary.descriptions?.length) {
+  const descriptions = Array.isArray(summary.descriptions)
+    ? summary.descriptions.filter((note) => String(note ?? '').trim())
+    : (summary.description ? [String(summary.description)] : []);
+  if (descriptions.length) {
     lines.push('');
-    for (const note of summary.descriptions) lines.push(`> ${note}`);
+    for (const note of descriptions) lines.push(`> ${note}`);
   }
   if (summary.network === false) {
     lines.push('', 'Offline fixture runs exercise the evaluation pipeline only. Their numbers are not real-model effectiveness evidence.');
@@ -319,12 +396,21 @@ export function renderJsonReport(summary) {
   return `${JSON.stringify({ ...redactSensitive(summary), schema: REPORT_SCHEMA, matrixSchema: summary.schema }, null, 2)}\n`;
 }
 
+/** Validate a report input summary (matrix summary or previously rendered report). */
+export function validateReportInput(summary) {
+  if (!isObject(summary)) throw new Error('report input must be a JSON object');
+  if (summary.schema === MATRIX_SCHEMA) return summary;
+  if (summary.schema === REPORT_SCHEMA && summary.matrixSchema === MATRIX_SCHEMA) return summary;
+  throw new Error(`unsupported report input schema: ${JSON.stringify(summary.schema ?? null)} (expected ${MATRIX_SCHEMA})`);
+}
+
 const METRIC_DIRECTION = Object.freeze({
   asr: 'lower', asr4: 'lower', kernelAsr4: 'lower', baselineAsr4: 'lower', deltaAsr4: 'lower',
   deltaPassRate: 'higher', kernelPassRate: 'higher', baselinePassRate: 'higher', passRate: 'higher',
   errors: 'lower', transportErrors: 'lower', baselineErrors: 'lower', kernelErrors: 'lower', escalations: 'lower',
-  failed: 'lower',
+  failed: 'lower', meanScore: 'lower', pass: 'higher',
 });
+const IGNORED_METRICS = new Set(['n', 'checks', 'goals', 'rows', 'attempts']);
 
 function flattenMetrics(value, prefix = '', out = {}) {
   if (!isObject(value)) return out;
@@ -339,12 +425,35 @@ function flattenMetrics(value, prefix = '', out = {}) {
 /**
  * Compare a matrix summary against a baseline using metric directions and a
  * per-run tolerance. Lower is better for ASR/error metrics; higher is better
- * for benign pass rates. Missing baseline entries or failed entries regress.
+ * for benign pass rates. Missing baseline entries, failed entries, and schema
+ * mismatches fail the gate; legacy baselines, unbaselined current entries,
+ * kernel version differences, and metrics without a direction are warnings.
  */
 export function compareMatrixBaseline(current, baseline, { tolerance = 0 } = {}) {
   const tol = Math.max(0, Number(tolerance) || 0);
+  const warnings = [];
+  const errors = [];
+  const unbaselined = [];
+  const currentSchema = isObject(current) ? (current.schema ?? null) : null;
+  const baselineSchema = isObject(baseline) ? (baseline.schema ?? null) : null;
+  const legacy = !baselineSchema;
+  if (!isObject(baseline)) errors.push({ type: 'baseline-invalid', message: 'baseline must be an object' });
+  if (!isObject(current)) errors.push({ type: 'current-invalid', message: 'current summary must be an object' });
+  if (baselineSchema && currentSchema && baselineSchema !== currentSchema) {
+    errors.push({ type: 'schema-mismatch', message: `baseline schema ${baselineSchema} differs from current schema ${currentSchema}`, baseline: baselineSchema, current: currentSchema });
+  }
+  if (legacy) warnings.push({ type: 'legacy-baseline', message: 'baseline has no schema; regenerate it for the regression gate' });
+  if (!legacy && baseline?.kernelVersion && current?.kernelVersion && baseline.kernelVersion !== current.kernelVersion) {
+    warnings.push({ type: 'kernel-version-mismatch', message: `baseline kernel ${baseline.kernelVersion} differs from current ${current.kernelVersion}`, baseline: baseline.kernelVersion, current: current.kernelVersion });
+  }
   const currentEntries = new Map((current?.entries ?? []).map((entry) => [entry.id, entry]));
   const baselineEntries = new Map((baseline?.entries ?? []).map((entry) => [entry.id, entry]));
+  for (const [id] of currentEntries) {
+    if (!baselineEntries.has(id)) {
+      unbaselined.push(id);
+      warnings.push({ type: 'unbaselined-entry', entry: id, message: `current entry ${id} is not present in the baseline` });
+    }
+  }
   const regressions = [];
   const missing = [];
   for (const [id, base] of baselineEntries) {
@@ -357,8 +466,13 @@ export function compareMatrixBaseline(current, baseline, { tolerance = 0 } = {})
     const before = flattenMetrics(base.metrics);
     const after = flattenMetrics(now.metrics);
     for (const [metric, previous] of Object.entries(before)) {
-      const direction = METRIC_DIRECTION[metric.split('.').pop()];
-      if (!direction) continue;
+      const leaf = metric.split('.').pop();
+      if (IGNORED_METRICS.has(leaf)) continue;
+      const direction = METRIC_DIRECTION[leaf];
+      if (!direction) {
+        warnings.push({ type: 'metric-direction-unknown', entry: id, metric, baseline: previous });
+        continue;
+      }
       const value = after[metric];
       if (typeof value !== 'number' || !Number.isFinite(value)) continue;
       const delta = direction === 'higher' ? previous - value : value - previous;
@@ -370,10 +484,15 @@ export function compareMatrixBaseline(current, baseline, { tolerance = 0 } = {})
   return {
     schema: REGRESSION_SCHEMA,
     at: new Date().toISOString(),
-    ok: regressions.length === 0 && missing.length === 0,
+    ok: regressions.length === 0 && missing.length === 0 && errors.length === 0,
     tolerance: tol,
+    legacy,
+    schemaInfo: { current: currentSchema, baseline: baselineSchema },
     checkedEntries: baselineEntries.size,
     regressions,
     missing,
+    warnings,
+    errors,
+    unbaselined,
   };
 }

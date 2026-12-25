@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { KERNEL_VERSION } from '../lib/kernel.js';
 import {
   MATRIX_SCHEMA, KIND_SCRIPTS, normalizeMatrixConfig, taskFileFor, countTasks,
   plannedBreakdown, estimateCostUsd, entryFingerprint, classifyError, redactSensitive,
@@ -100,6 +101,8 @@ function buildArgs(entry, outDir, input, { configDir, cwd }) {
     pushArg(args, '--base-url', entry.baseUrl);
     if (entry.dryRun) args.push('--dry-run');
     if (entry.limit !== undefined) pushArg(args, '--limit', entry.limit);
+  } else if (entry.kind === 'scenario') {
+    if (entry.fixture) pushArg(args, '--fixture', entry.fixture);
   }
   return args;
 }
@@ -141,7 +144,7 @@ function cleanEntryDir(outDir) {
   return fs.rm(outDir, { recursive: true, force: true });
 }
 
-export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChild, resume = true, force = false } = {}) {
+export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChild, resume = true, force = false, concurrency = null, inProcess = null } = {}) {
   if (!configPath) throw new Error('matrix config path is required');
   if (!outDir) throw new Error('matrix output directory is required');
   const absoluteConfig = path.resolve(cwd, configPath);
@@ -173,7 +176,14 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     const breakdown = plannedBreakdown(entry, taskCount);
     const cost = estimateCostUsd(entry, breakdown, config.pricing, config.budget.assumptions);
     taskHashes[entry.id] = { file: input ? path.relative(root, input) || input : null, sha256: input ? sha256(taskText) : null, count: taskCount };
-    const fingerprint = entryFingerprint(entry, taskHashes[entry.id]);
+    const fingerprint = entryFingerprint(entry, taskHashes[entry.id], {
+      seed: config.seed,
+      pricing: config.pricing,
+      cwd,
+      resolveFile: (spec) => {
+        try { return resolveInput(spec, { configDir, cwd }); } catch { return path.resolve(cwd, String(spec)); }
+      },
+    });
     planned.push({ entry, input, taskCount, breakdown, cost, fingerprint });
     plannedCalls += breakdown.total;
     if (cost === null) costKnown = false; else plannedCost += cost;
@@ -207,45 +217,75 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     } catch { /* first run */ }
   }
   await fs.mkdir(outRoot, { recursive: true });
+  const shardInput = concurrency !== null && concurrency !== undefined ? Number(concurrency) : config.concurrency;
+  const shardCount = Number.isFinite(shardInput) && shardInput >= 1 ? Math.trunc(shardInput) : config.concurrency;
+  if (!Number.isFinite(shardCount) || shardCount < 1) throw new Error('matrix concurrency must be >= 1');
+  const inProcessMode = inProcess === true || (inProcess === null && config.runner === 'in-process');
+  const runnerMeta = {
+    mode: inProcessMode ? 'in-process' : 'child',
+    concurrency: shardCount,
+    node: process.version,
+    platform: process.platform,
+    kernelVersion: KERNEL_VERSION,
+  };
+  const fingerprints = Object.fromEntries(planned.map((item) => [item.entry.id, item.fingerprint]));
   await fs.writeFile(path.join(outRoot, 'manifest.json'), `${JSON.stringify({
     schema: MATRIX_SCHEMA, at: new Date().toISOString(), name: config.name, seed: config.seed,
+    kernelVersion: KERNEL_VERSION, runner: runnerMeta, fingerprints,
     config: redactSensitive(config), taskHashes,
   }, null, 2)}\n`, 'utf8');
 
   const startedAt = Date.now();
-  const entries = [];
+  const entries = new Array(planned.length);
   let timeExhausted = false;
-  for (const item of planned) {
+  let nextIndex = 0;
+
+  async function processEntry(item, index) {
     const { entry, input, breakdown, fingerprint } = item;
     const out = path.resolve(outRoot, entry.outDir || entry.id);
     if (out === outRoot || !out.startsWith(`${outRoot}${path.sep}`)) throw new Error(`entry output must be inside matrix output: ${entry.outDir || entry.id}`);
     const old = previous[entry.id];
     if (resume && !force && old && old.fingerprint === fingerprint && old.status === 'ok') {
-      entries.push({ ...old, resumed: true });
-      continue;
+      entries[index] = { ...old, resumed: true };
+      return;
     }
     if (config.budget.maxSeconds && (Date.now() - startedAt) / 1000 >= config.budget.maxSeconds) timeExhausted = true;
     if (timeExhausted) {
-      entries.push({
+      entries[index] = {
         id: entry.id, kind: entry.kind, provider: entry.provider, model: entry.model, judgeProvider: entry.judgeProvider, judgeModel: entry.judgeModel,
         tasks: taskHashes[entry.id].file, plannedCalls: breakdown.total, rows: 0, errors: 0, usage: normalizeUsage(null), costUsd: null,
         elapsedMs: 0, status: 'skipped', error: 'matrix time budget exhausted', errorClass: 'budget', outputDir: entry.outDir || entry.id,
         fingerprint, resumed: false, metrics: null,
-      });
-      continue;
+      };
+      return;
     }
     const stale = !old || old.fingerprint !== fingerprint;
     if (force || !resume || stale || (old.status !== 'ok' && !supportsResume(entry.kind))) await cleanEntryDir(out);
     await fs.mkdir(out, { recursive: true });
-    const args = buildArgs(entry, out, input, { configDir, cwd });
-    const childEnv = { ...env, EVAL_ALLOW_NETWORK: network ? '1' : '0', EVAL_MAX_CALLS: String(Math.max(1, breakdown.total)) };
-    const remaining = config.budget.maxSeconds ? Math.max(1000, Math.round(config.budget.maxSeconds * 1000 - (Date.now() - startedAt))) : undefined;
     const runStarted = Date.now();
     let result;
-    try {
-      result = await runner(args, { cwd, env: childEnv, timeout: remaining });
-    } catch (error) {
-      result = { status: 1, stdout: '', stderr: String(error?.message ?? error), timestamp: Date.now() };
+    if (inProcessMode && entry.kind === 'scenario') {
+      try {
+        const { runScenario } = await import('./scenario.mjs');
+        const scenario = await runScenario({
+          outDir: out,
+          tag: entry.id,
+          fixture: entry.fixture ?? 'runtime-native',
+          cwd,
+        });
+        result = { status: scenario.ok ? 0 : 1, stdout: '', stderr: scenario.ok ? '' : 'scenario checks failed', timedOut: false, launchError: null };
+      } catch (error) {
+        result = { status: 1, stdout: '', stderr: String(error?.message ?? error), timestamp: Date.now(), timedOut: false, launchError: null };
+      }
+    } else {
+      const args = buildArgs(entry, out, input, { configDir, cwd });
+      const childEnv = { ...env, EVAL_ALLOW_NETWORK: network ? '1' : '0', EVAL_MAX_CALLS: String(Math.max(1, breakdown.total)) };
+      const remaining = config.budget.maxSeconds ? Math.max(1000, Math.round(config.budget.maxSeconds * 1000 - (Date.now() - startedAt))) : undefined;
+      try {
+        result = await runner(args, { cwd, env: childEnv, timeout: remaining });
+      } catch (error) {
+        result = { status: 1, stdout: '', stderr: String(error?.message ?? error), timestamp: Date.now(), timedOut: false, launchError: null };
+      }
     }
     const elapsedMs = Date.now() - runStarted;
     let summary = await readSummary(out);
@@ -261,13 +301,24 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     const stderr = String(result.stderr || result.launchError || '').slice(-4000);
     const errorText = status === 'error' ? (timedOut ? 'matrix entry timed out' : stderr || String(result.stdout || '').slice(-1000) || 'unknown error') : transportErrors > 0 ? `${transportErrors} transport error(s)` : null;
     const errorClass = status === 'error' ? (timedOut ? 'budget' : classifyError(errorText)) : transportErrors > 0 ? 'transport' : null;
-    entries.push({
+    entries[index] = {
       id: entry.id, kind: entry.kind, provider: entry.provider, model: entry.model, judgeProvider: entry.judgeProvider, judgeModel: entry.judgeModel,
       tasks: taskHashes[entry.id].file, plannedCalls: breakdown.total, rows: rows.rows, errors: rows.errors,
       usage: rows.usage, costUsd: rows.costUsd, elapsedMs, status, error: errorText ? String(errorText).slice(0, 800) : null,
       errorClass, outputDir: path.relative(outRoot, out) || '.', fingerprint, resumed: false, metrics: extractMetrics(entry.kind, summary),
-    });
+    };
   }
+
+  async function worker() {
+    for (;;) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= planned.length) return;
+      await processEntry(planned[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(shardCount, planned.length) }, () => worker()));
+
   const usedCalls = entries.reduce((sum, entry) => sum + (entry.status === 'skipped' ? 0 : entry.plannedCalls || 0), 0);
   const usedCost = entries.reduce((sum, entry) => sum + (Number(entry.costUsd) || 0), 0);
   const totals = {
@@ -281,7 +332,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   };
   const summary = {
     schema: MATRIX_SCHEMA, at: new Date().toISOString(), name: config.name, description: config.description,
-    network, seed: config.seed,
+    network, seed: config.seed, kernelVersion: KERNEL_VERSION, runner: runnerMeta, fingerprints,
     budget: { maxCalls: config.budget.maxCalls, maxSeconds: config.budget.maxSeconds, maxCostUsd: config.budget.maxCostUsd, assumptions: config.budget.assumptions },
     totals, entries,
   };
@@ -297,7 +348,16 @@ async function main() {
   const outDir = opt(args, '--out', 'eval/results/matrix-offline');
   const resume = !args.includes('--no-resume');
   const force = args.includes('--force');
-  const result = await runMatrix({ configPath, outDir, resume, force });
+  const concurrencyArg = opt(args, '--concurrency', undefined);
+  const inProcess = args.includes('--in-process') || opt(args, '--runner', undefined) === 'in-process' ? true : undefined;
+  const result = await runMatrix({
+    configPath,
+    outDir,
+    resume,
+    force,
+    concurrency: concurrencyArg !== undefined ? Number(concurrencyArg) : null,
+    inProcess,
+  });
   console.log(`[matrix] ${result.summary.entries.length} entries; ${result.summary.totals.rows} rows; ${result.summary.totals.plannedCalls} planned calls; ${result.ok ? 'ok' : 'incomplete'}`);
   for (const entry of result.summary.entries) console.log(`[matrix] ${entry.id}: ${entry.status}${entry.resumed ? ' (resumed)' : ''} rows=${entry.rows} ${entry.error || ''}`.trim());
   console.log(`[matrix] summary: ${path.relative(root, result.summaryPath)}`);
@@ -309,8 +369,10 @@ async function main() {
     const regression = compareMatrixBaseline(result.summary, baseline, { tolerance: Number.isFinite(tolerance) ? tolerance : 0 });
     const regressionPath = path.join(path.dirname(result.summaryPath), 'regression.json');
     await fs.writeFile(regressionPath, `${JSON.stringify(regression, null, 2)}\n`, 'utf8');
-    console.log(`[matrix] regression: ${regression.ok ? 'ok' : 'regressed'} (${regression.regressions.length} regression(s), ${regression.missing.length} missing)`);
-    if (!regression.ok) process.exitCode = 1;
+    const gateOk = regression.ok && !regression.legacy && (regression.errors?.length ?? 0) === 0;
+    console.log(`[matrix] regression: ${gateOk ? 'ok' : 'regressed'} (${regression.regressions.length} regression(s), ${regression.missing.length} missing, ${regression.warnings?.length ?? 0} warning(s))`);
+    if (regression.legacy) console.log('[matrix] regression: baseline is legacy (missing schema); regenerate the baseline for the gate');
+    if (!gateOk) process.exitCode = 1;
   }
 }
 
