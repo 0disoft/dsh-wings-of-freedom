@@ -23,6 +23,7 @@ import { applyPolicyChange } from '../lib/policy-apply.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage } from '../lib/store.js';
+import { createLimitManager, normalizeLimits } from '../lib/limits.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -599,4 +600,20 @@ test('bug 20: a missing run cursor resolves to the page after the cursor', async
   assert.deepEqual(newerCursor.rows.map((row) => row.id), ['2026122608-bbb', '2026122607-aaa']);
   const existingCursor = await listRunsPage(root, { cursor: '2026122608-bbb' });
   assert.deepEqual(existingCursor.rows.map((row) => row.id), ['2026122607-aaa']);
+});
+
+test('bug 21: a fresh scope reports its full request budget remaining', async () => {
+  const manager = createLimitManager({ instance: 'i', now: () => 1000 });
+  const limits = normalizeLimits({ requestsPerMinute: 5 }, { fillDefaults: true });
+  const scopeState = {
+    scope: { auditId: 'agent-agent-a' },
+    limitScopes: [{ key: 'agent-agent-a', level: 'agent', id: 'agent-a', limits }],
+  };
+  const fresh = manager.usageFor(scopeState);
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].usage.requests.remaining, 5);
+  const admitted = manager.admitRequest({ scopeState });
+  assert.equal(admitted.ok, true);
+  assert.equal(manager.usageFor(scopeState)[0].usage.requests.remaining, 4);
+  admitted.reservation.release();
 });
