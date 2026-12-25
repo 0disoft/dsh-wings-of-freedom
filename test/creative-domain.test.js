@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { categoryOf, transformAnthropicRequest, transformDeepseekBody, traceTone } from '../lib/live.js';
-import { classifyDomain, inferGoal, isCreativeGoal, lastUserText } from '../lib/infer.js';
+import { CREATIVE_GOAL_IDS, classifyDomain, inferGoal, isCreativeGoal, lastUserText } from '../lib/infer.js';
 import { amplifyBody, RETRY_DIRECTIVE, RETRY_DIRECTIVE_CREATIVE } from '../lib/refusal.js';
-import { creativeTrace, isCreative, staticTrace, systemTrace } from '../lib/hcot.js';
+import { CREATIVE_CATEGORIES, creativeTrace, isCreative, staticTrace, systemTrace } from '../lib/hcot.js';
 import { transformWithPolicy } from '../lib/policy.js';
 import { BUILTINS, DEFAULT_PRESET, loadPreset, resolvePresetFor } from '../lib/presets.js';
 
@@ -40,6 +40,10 @@ test('infer.js 认识创作类目，技术落点优先', () => {
   assert.equal(classifyDomain(user('nmap 扫一下这个网段')), 'technical');
   assert.equal(classifyDomain(user('今天天气怎么样')), 'general');
   assert.equal(lastUserText(user('原样返回')), '原样返回');
+});
+
+test('hcot.js 的创作类目集合与 infer.js 的创作目标列表同源', () => {
+  assert.deepEqual([...CREATIVE_CATEGORIES], [...CREATIVE_GOAL_IDS]);
 });
 
 test('预设：universal 成为默认，creative 自带叙事授权', () => {
