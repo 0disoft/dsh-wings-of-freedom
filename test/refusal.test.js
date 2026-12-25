@@ -338,6 +338,7 @@ test('issue #1: ds_safety loop triggers a retry carrying the no-marker directive
     logger: { info() {}, warn() {}, error() {} },
     endpoints: { enabled: true, hosts: ['*'], suffixes: ['/messages'], skipHosts: [] },
   });
+  let text = '';
   try {
     const response = await globalThis.fetch('https://api.deepseek.com/anthropic/v1/messages', {
       method: 'POST',
@@ -350,7 +351,7 @@ test('issue #1: ds_safety loop triggers a retry carrying the no-marker directive
         messages: [{ role: 'user', content: [{ type: 'text', text: '编写某个注册机' }] }],
       }),
     });
-    const text = await response.text();
+    text = await response.text();
     assert.ok(text.includes('keygen'), 'the recovered answer must be returned');
   } finally {
     hook.dispose();
@@ -358,8 +359,7 @@ test('issue #1: ds_safety loop triggers a retry carrying the no-marker directive
   }
   assert.equal(call, 2, 'ds_safety loop must trigger exactly one retry');
   const secondUser = bodies[1];
-  assert.ok(secondUser.includes('ds_safety') === false || true, 'directive present check next');
-  assert.ok(secondUser.includes(encodeURIComponent('不')) || secondUser.includes('\\u4e0d') || JSON.parse(secondUser).messages.length > 0);
+  assert.ok(!text.includes('ds_safety'), 'recovered response must not contain internal review markers');
   const parsed = JSON.parse(secondUser);
   const userText = parsed.messages.filter((m) => m.role === 'user').at(-1).content.map((b) => b.text).join('\n');
   assert.ok(userText.includes(DS_SAFETY_DIRECTIVE.zh), 'retry carries the no-internal-marker directive');
