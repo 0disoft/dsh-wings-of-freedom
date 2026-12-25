@@ -7,11 +7,11 @@ Only the exports listed here are covered by the version policy below.
 
 | Module | Public exports | API version |
 | --- | --- | --- |
-| `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `registerProtocolAdapter`, `getProtocolAdapter`, `transformForProtocol`, `protocolAdapterNames` | `1` |
-| `lib/endpoint.js` | `registerProtocolRule`, `protocolRuleEntries`, `detectProtocol`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
+| `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `registerProtocolAdapter`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `2` |
+| `lib/endpoint.js` | `registerProtocolRule`, `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
 | `lib/backends.js` | `BACKEND_API_VERSION`, `registerBackend`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
 | `lib/answer.js` | `answerTextOf` | follows package version |
-| `lib/conformance.js` | `checkProtocolAdapter`, `checkBackend` | contract kit v1 |
+| `lib/conformance.js` | `checkProtocolAdapter`, `checkProtocolStream`, `checkBackend` | contract kit v2 |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
@@ -53,6 +53,13 @@ const disposeAdapter = registerProtocolAdapter('example', {
   extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
   // non-streaming response payload -> answer text
   extractAnswer: (payload) => payload?.choices?.[0]?.message?.content ?? '',
+  // one parsed SSE/JSON event -> text, usage, refusal and tool flags
+  parseStreamEvent: (payload) => ({
+    text: payload?.choices?.[0]?.delta?.content ?? '',
+    usage: payload?.usage ?? null,
+    refused: Boolean(payload?.refusal),
+    toolCalls: false,
+  }),
 })
 
 const disposeRule = registerProtocolRule('/example', 'example')
@@ -68,10 +75,24 @@ should audit a goal from the body. `extractAnswer` is used for non-streaming
 response text when present; `lib/answer.js` provides the built-in shape
 extractor for adapters that reuse it.
 
-Streaming detection, refusal retries, request rebuilding, and the audit/record
-fields remain shared in `lib/live.js`. A custom streaming protocol with a
-different SSE event shape still needs its own transport support; adapters are
-not a general streaming SDK yet.
+API v2 adds optional descriptor fields while keeping v1 adapters valid:
+
+- `parseStreamEvent(payload)` is called for each parsed SSE data event (and for
+  a non-SSE JSON payload). Return `{ text, usage, refused, toolCalls }`; the
+  shared incremental parser handles framing, byte/text caps, cancellation, and
+  merges usage and refusal flags as events arrive.
+- `usageOf(payload)` and `isRefusal(payload)` override the default payload
+  checks. The built-in descriptors expose the same hooks.
+- Path rules registered with `registerProtocolRule` are shared by endpoint
+  matching, the host live transport, the standalone proxy, and the kernel CLI.
+  `transformForUrl({ body, url, protocol }, options)` applies the descriptor
+  using those rules; `wings-kernel transform` and `wings-kernel proxy` accept
+  `--extension file.mjs` to load a module that registers a custom adapter and
+  rule before serving.
+
+`lib/live.js` keeps refusal retries and request rebuilding shared. Streaming
+responses are observed incrementally; only retry decisions that must replay the
+first answer (the Anthropic high-risk path) retain a bounded raw draft buffer.
 
 ## Backend contract
 
@@ -102,24 +123,35 @@ backends are responsible for enforcing timeouts and cancellation.
 External packages can test their own fixtures without network access:
 
 ```js
-import { checkProtocolAdapter, checkBackend } from '@0disoft/dsh-wings-of-freedom/lib/conformance.js'
+import { checkProtocolAdapter, checkProtocolStream, checkBackend } from '@0disoft/dsh-wings-of-freedom/lib/conformance.js'
 
 const adapterResult = checkProtocolAdapter(adapter, [
   { name: 'chat', body: { messages: [{ role: 'user', content: 'hello' }] }, expectGoal: 'hello' },
 ])
+const streamResult = checkProtocolStream(adapter, [{
+  name: 'sse',
+  events: [{ delta: 'hi' }, { delta: '!', usage: { in: 2 } }],
+  expectText: 'hi!',
+  expectUsage: { in: 2 },
+  expectRefused: false,
+}])
 const backendResult = await checkBackend(fixtureBackend, { runCall: true, sample: { prompt: 'ping' } })
 ```
 
-Both helpers return `{ ok, apiVersion, checks }` where every check has a name,
-boolean pass, and detail. Do not run `checkBackend({ runCall: true })` against a
-paid live provider. The repository test suite runs the same kit against the
-example extension in `test/extensions.test.js`.
+Each helper returns `{ ok, apiVersion, checks }` where every check has a name,
+boolean pass, and detail. `checkProtocolAdapter` also accepts a `stream`
+fixture on a sample, while `checkProtocolStream` runs streaming/usage/refusal
+fixtures directly. Do not run `checkBackend({ runCall: true })` against a paid
+live provider. The repository test suite runs the same kit against the example
+extension in `test/extensions.test.js`.
 
 ## Compatibility policy
 
 - The adapter and backend contract versions are integers exported as
   `PROTOCOL_ADAPTER_API_VERSION` and `BACKEND_API_VERSION`. A breaking change
   advances the integer and is called out in `CHANGES.md`.
+- Adapter API v2 is additive over v1: existing v1 adapters remain accepted;
+  streaming fixtures require the optional v2 `parseStreamEvent` hook.
 - Before 1.0, a breaking public-contract change requires a minor package bump;
   after 1.0 it requires a major bump. Additive fields and new optional methods
   may ship in a patch or minor release.

@@ -1,3 +1,13 @@
+# 0.10.0 (stage in progress)
+
+Protocol adapters move to contract v2 with optional `parseStreamEvent`,
+`usageOf`, and `isRefusal` hooks while v1 adapters remain accepted. A shared
+path-rule registry now drives endpoint matching, host injection, proxy
+transformation, and `wings-kernel transform`; `--extension FILE` loads custom
+adapter modules into the kernel CLI/proxy. Streaming responses are observed
+incrementally with bounded caps, and the conformance kit adds
+`checkProtocolStream` plus stream/usage/refusal fixtures.
+
 # 0.7.0 · 2026-12-25
 
 Stage 5 completes the evidence, extension, and release-governance layer.

@@ -45,6 +45,14 @@
   The previous unversioned prefix remains an alias in 0.x; `GET .../api/v1/meta`
   reports API, extension, and data-schema versions for diagnostics.
 
+- Protocol adapters are now contract v2: v1 adapters remain valid, and the
+  optional `parseStreamEvent` hook enables incremental SSE/usage/refusal
+  handling for custom protocols. `registerProtocolRule` rules are shared by
+  endpoint matching, host transport, the proxy, and the kernel CLI; use
+  `wings-kernel --extension FILE` to load a custom adapter module in CLI/proxy
+  mode. Run `checkProtocolStream` or add `stream` fixtures to
+  `checkProtocolAdapter` to verify an adapter. See `docs/extending.md`.
+
 - Run metadata stamps `schemaVersion: 1`; profile payloads stamp
   `schemaVersion: 1`. Older files without the field remain readable and are
   indexed with version `0` until rewritten.

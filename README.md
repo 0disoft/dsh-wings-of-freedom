@@ -174,6 +174,14 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   the gate's retryAttempts. Streaming replies stay streaming. Non-JSON, oversized,
   compressed or unrecognized bodies pass through. A bounded copy is used for
   observation and an earlier plugin that consumed the body cannot be repaired here.
+- Protocol adapters are descriptors (API v2) with optional incremental stream
+  hooks. The shared path-rule table drives endpoint matching, host injection,
+  the standalone proxy, and `wings-kernel transform`; register a custom adapter
+  and suffix rule once, then pass `--extension FILE` to the kernel CLI to load
+  it for transform or proxy mode. Streaming responses are observed per event
+  with bounded byte/text caps; request rows update usage and refusal flags as
+  events arrive, while only the retry path that must replay a buffered answer
+  keeps a raw draft.
 - The restored upstream kernel is the default strategy (portable). Session
   preferences add an optional Concise or Review instruction; None adds nothing.
   They are available in Korean, English and Chinese and only apply after the gate
@@ -274,6 +282,10 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   config preview/diff in the panel and CLI, and a single fetch wrapper. The
   legacy `attach`, `attachLiveTransport`, `/wings/session`, and unversioned API
   paths remain compatible.
+- Version 0.10.0 upgrades protocol adapters to API v2 with incremental stream
+  hooks, aligns host/proxy/CLI protocol detection and custom suffix rules, and
+  adds streaming/usage/refusal conformance fixtures. Adapter API v1 remains
+  accepted; migration details are in [extending](docs/extending.md).
 
 ## License and corresponding source
 
