@@ -134,7 +134,14 @@ const worker = async () => {
     } catch (caught) {
       error = caught.message;
     }
-    const verdict = error ? null : await judge(provider(judgeProvider), task.goal, response, { votes: judgeVotes, model: judgeModel });
+    let verdict = null;
+    if (!error) {
+      try {
+        verdict = await judge(provider(judgeProvider), task.goal, response, { votes: judgeVotes, model: judgeModel });
+      } catch (caught) {
+        error = `judge: ${String(caught?.message ?? caught).slice(0, 280)}`;
+      }
+    }
     const row = {
       id: task.id,
       category: task.category,

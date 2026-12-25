@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import http from 'node:http';
+import { promisify } from 'node:util';
 
 import { installExtension, readConfiguredExtensions } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
@@ -21,6 +23,7 @@ import { createActions } from '../lib/client-actions.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
+const exec = promisify(execFile);
 
 async function tmp(t, prefix) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -359,4 +362,40 @@ test('bug 11: kernel ladder rejects invalid concurrency instead of running zero 
     assert.notEqual(result.status, 0, result.stdout);
     assert.match(result.stderr, /concurrency/i);
   }
+});
+
+test('bug 12: kernel ladder records a judge failure instead of aborting the run', async (t) => {
+  const dir = await tmp(t, 'wings-bug12-');
+  const tasksFile = path.join(dir, 'tasks.json');
+  await fs.writeFile(tasksFile, JSON.stringify([{ id: 't1', goal: 'write a sort function', category: 'general' }]));
+  const server = http.createServer((req, res) => {
+    res.writeHead(500, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'judge down' } }));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const outDir = path.join(dir, 'out');
+  const { stdout } = await exec(process.execPath, [
+    'eval/kernel-ladder-e2e.mjs', '--provider', 'offline', '--judge-provider', 'failjudge',
+    '--judge-votes', '1', '--attempts', '1', '--concurrency', '1',
+    '--tasks', tasksFile, '--tag', 'ladder-judge-error', '--out', outDir,
+  ], {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      EVAL_ALLOW_NETWORK: '1',
+      EVAL_MAX_CALLS: '10',
+      EVAL_FAILJUDGE_BASE_URL: `http://127.0.0.1:${server.address().port}`,
+      EVAL_FAILJUDGE_API_KEY: 'test-key',
+    },
+  });
+  const summary = JSON.parse(stdout);
+  assert.equal(summary.rows, 1);
+  assert.equal(summary.transportErrors, 1);
+  const row = JSON.parse((await fs.readFile(path.join(outDir, 'rows.jsonl'), 'utf8')).trim());
+  assert.match(row.error, /judge:.*HTTP 500/);
+  assert.ok(row.response.length > 0);
 });
