@@ -29,7 +29,7 @@
    migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.2.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.3.0
    dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
    dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
@@ -95,6 +95,22 @@
   part of backup v2; runs stay authoritative and can be reindexed. To roll back
   to 1.1, stop active jobs and leave or delete `jobs/`; existing config, policy,
   and run data are unaffected.
+
+- Since 1.3.0 streaming responses use the native `lib/pipeline.js` observer.
+  Default `pass-through` forwards the upstream stream without cloning and
+  observes adapter events with bounded read-ahead; `stream.retryMode` is
+  opt-in and defaults to `pass-through`. Set `stream.retryMode: 'draft-buffer'`
+  (gate/config or proxy `stream`, or `--stream-retry draft-buffer`) to enable
+  bounded draft buffering and refusal retries; revert to `pass-through` to
+  return to the 1.2 streaming behavior (the legacy Anthropic high-risk buffered
+  path remains available). The proxy now defaults `attempts` to the host policy
+  default `3`; pass `--attempts 1` or `kernel: { attempts: 1 }` for the old
+  1.2 default. SSE parsing now supports multi-line `data:`, `event:`, `id:`,
+  `retry:`, and delta usage, and `usageOf`/`isRefusal` descriptor hooks are
+  called by the shared observer. Manual `observeResponse`, non-streaming
+  retries, and all data schemas are unchanged. `npm run eval:stream` (also
+  included in `npm run eval:offline` and the offline matrix) covers normal,
+  refusal, cancel, disconnect, oversized, and usage stream fixtures.
 
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
   The previous unversioned prefix remains an alias; `GET .../api/v1/meta`

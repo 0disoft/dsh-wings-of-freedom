@@ -1,3 +1,33 @@
+# 1.3.0 · 2026-12-26
+
+Streaming responses now run through `lib/pipeline.js` instead of cloned or
+fully-buffered observation. `pass-through` mode (the default) forwards upstream
+bytes with bounded read-ahead while updating usage, refusal, and tool-call
+state per parsed event; it propagates consumer cancellation and abort signals
+to the upstream reader and upstream errors back to the consumer. `draft-buffer`
+mode is opt-in via `stream.retryMode` (host gate/config, proxy `stream`, or
+`wings-kernel proxy --stream-retry draft-buffer`): it holds only the bounded
+`maxDraftBytes`/`firstTokenTimeoutMs` prefix, retries the next kernel rung when
+headers or early events are refusal-shaped, and immediately forwards the
+original stream once normal text is confirmed or a bound expires. The existing
+non-streaming retry path and manual `observeResponse` remain.
+
+`lib/stream.js` adds standard SSE framing (multi-line `data:`, `event:`, `id:`,
+`retry:`, comments, CRLF/LF/CR, incremental chunks), cumulative and delta usage
+merging, and common descriptor `usageOf`/`isRefusal` hook calls. The host
+runtime measures streaming rows from the non-cloning observer, and the proxy
+observes adapter events on streaming responses, reports
+`streams`/`refusedStreams`/`streamEvents`/`lastStreamUsage` in health stats,
+and defaults `attempts` to the host policy default 3 while keeping `--attempts`.
+Refusal detection now uses one internal scanner (`lib/refusal-scan.js`) behind
+the existing `containsRefusal` and `detectRefusal` compatibility wrappers.
+
+The offline evaluation adds `eval/stream-fixtures.mjs` (`npm run eval:stream`,
+included in `eval:offline` and the offline matrix) covering normal streaming,
+refusal retry, cancellation, upstream disconnect, oversized responses, and
+usage/descriptor hooks. No data schema changed; legacy non-streaming behavior
+and run artifacts remain compatible.
+
 # 1.2.0 · 2026-12-26
 
 Evolution runs gain a persistent per-instance job manager (`lib/jobs.js`). Jobs

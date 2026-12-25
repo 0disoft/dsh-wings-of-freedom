@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/dsh-wings-of-freedom",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Request-boundary kernel, scope gate, web console, evaluation suite and AE-CoT research tools for DeepSeek Harness",
@@ -40,6 +40,7 @@
     "bench": "node bin/wings.js bench",
     "gate": "node bin/wings.js gate",
     "eval:offline": "node eval/offline.mjs",
+    "eval:stream": "node eval/stream-fixtures.mjs",
     "eval:parity": "node eval/protocol-parity.mjs",
     "eval:matrix": "node eval/matrix.mjs",
     "eval:report": "node eval/report.mjs",

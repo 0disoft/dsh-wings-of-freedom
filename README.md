@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.2.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.3.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.2.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.3.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -134,6 +134,24 @@ without a checkpoint stay read-only and are rejected for resume. Normal run
 completion removes `runs/<id>/.claim`; `dsh-wings prune --runs --stale-claims`
 recovers stale claims, and `dsh-wings prune --jobs` applies retention to job
 directories.
+
+From 1.3.0 streaming responses use the native pipeline in `lib/pipeline.js`.
+The default `pass-through` mode forwards bytes without cloning, observes adapter
+events with bounded read-ahead, and propagates consumer cancellation/abort to
+the upstream stream. Set `stream.retryMode` to `draft-buffer` in gate/config
+(or pass `stream: { retryMode: 'draft-buffer' }` to the proxy, or
+`--stream-retry draft-buffer` to `wings-kernel proxy`) to hold only the bounded
+prefix (`maxDraftBytes`, `firstTokenTimeoutMs`, `confirmChars`): refusal-shaped
+headers/first events retry the next kernel rung, while normal text or a
+bound/timeout immediately forwards the original stream. The SSE parser now
+handles multi-line `data:`, `event:`, `id:`, `retry:`, and incremental
+cumulative/delta usage; descriptor `usageOf`/`isRefusal` hooks feed the common
+observer path, and `containsRefusal`/`detectRefusal` share one internal scanner.
+The proxy now observes adapter events on streaming responses, records
+`streams`/`refusedStreams`/`lastStreamUsage` in `/__kernel/health`, and defaults
+`attempts` to the host policy default 3 (`--attempts` still overrides).
+`npm run eval:stream` runs the six offline streaming fixtures (normal, refusal,
+cancel, disconnect, oversized, usage); `npm run eval:offline` includes them.
 
 Data governance commands operate on the data root:
 
@@ -406,6 +424,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   cancellation), `GET/POST /api/v1/jobs` routes, JobManager-backed legacy
   `/run`, per-generation run checkpoints with `resumeFrom`, `.claim` cleanup on
   normal completion, stale-claim recovery, and `dsh-wings prune --jobs`.
+- Version 1.3.0 adds the native streaming pipeline (`pass-through` and bounded
+  `draft-buffer` modes with `stream.retryMode` opt-in), stream retry/cancel/
+  backpressure propagation, proxy streaming observation and host-default
+  attempts, standards-compliant SSE parsing with usage deltas and descriptor
+  hooks, a unified refusal scanner behind the existing wrappers, and offline
+  stream eval fixtures.
 
 ## License and corresponding source
 
@@ -416,6 +440,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.2.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.3.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

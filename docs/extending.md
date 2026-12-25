@@ -20,6 +20,8 @@ Only the exports listed here are covered by the version policy below.
 | `lib/policy-lock.js` | `POLICY_LOCK_FILE`, `POLICY_LOCK_SCHEMA`, `createPolicyLock`, `readPolicyLock`, `verifyPolicyLock`, `writePolicyLock` | follows package version |
 | `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy` | follows package version |
 | `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
+| `lib/stream.js` | `createSseParser`, `createStreamCollector`, `parseSseText`, `observeResponse` | follows package version |
+| `lib/pipeline.js` | `STREAM_RETRY_MODES`, `STREAM_DEFAULTS`, `normalizeStreamConfig`, `streamRetryEnabled`, `createStreamInspector`, `observeResponseStream`, `draftResponse`, `streamObservationOf`, `createNodeStreamObserver` | follows package version |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `registerCorpus`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
@@ -115,12 +117,16 @@ extractor for adapters that reuse it.
 
 API v2 adds optional descriptor fields while keeping v1 adapters valid:
 
-- `parseStreamEvent(payload)` is called for each parsed SSE data event (and for
-  a non-SSE JSON payload). Return `{ text, usage, refused, toolCalls }`; the
-  shared incremental parser handles framing, byte/text caps, cancellation, and
-  merges usage and refusal flags as events arrive.
+- `parseStreamEvent(payload, frame)` is called for each parsed SSE event (and
+  for a non-SSE JSON payload). Return `{ text, usage, refused, toolCalls }` and
+  optionally `usageDelta: true` for per-event usage increments; `frame` carries
+  `{ data, event, id, retry }`. The shared parser handles multi-line `data:`,
+  `event:`, `id:`, `retry:`, comments, CRLF/LF/CR framing, byte/text caps, and
+  cancellation, and merges cumulative or delta usage and refusal flags live.
 - `usageOf(payload)` and `isRefusal(payload)` override the default payload
-  checks. The built-in descriptors expose the same hooks.
+  checks and are called by the shared collector, host observer, and proxy even
+  when `parseStreamEvent` is present. `isRefusalHeaders(headers)` is an optional
+  early refusal signal for the draft-buffer pipeline.
 - Path rules registered on the active extension host or default host are shared
   by endpoint matching, the host live transport, the standalone proxy, and the kernel CLI.
   `transformForUrl({ body, url, protocol }, options)` applies the descriptor
@@ -129,8 +135,33 @@ API v2 adds optional descriptor fields while keeping v1 adapters valid:
   rule before serving.
 
 `lib/live.js` keeps refusal retries and request rebuilding shared. Streaming
-responses are observed incrementally; only retry decisions that must replay the
-first answer (the Anthropic high-risk path) retain a bounded raw draft buffer.
+responses are observed incrementally through `lib/pipeline.js`; only retry
+decisions that must replay the first answer retain a bounded raw draft buffer.
+
+### Native streaming pipeline
+
+`observeResponseStream(response, adapter, options)` wraps a Web `Response`
+with a non-cloning observer stream: bytes pass through to the consumer while
+`usage`, `refusal`, `toolCalls`, and event counts update from the shared SSE
+collector. The wrapper honors `maxObserveBytes`, bounded read-ahead, consumer
+cancellation, upstream errors, and `options.signal` in both directions.
+`streamObservationOf(response)` returns the live observation (`snapshot()`,
+`subscribe(listener)`, `done`) for the runtime panel; `createNodeStreamObserver`
+does the same for Node streams used by the standalone proxy.
+
+`draftResponse(response, adapter, options)` implements the bounded
+`draft-buffer` decision. It holds at most `maxDraftBytes` and waits at most
+`firstTokenTimeoutMs` for a refusal signal; once normal text reaches
+`confirmChars`, a tool call appears, or a bound expires, it returns a replayable
+`Response` containing the buffered prefix plus the remaining upstream stream.
+On a refusal it cancels the upstream reader and returns `{ retry: true,
+signals }` so the caller can send the next kernel rung. `stream.retryMode`
+defaults to `pass-through`; set it to `draft-buffer` in gate/config or pass
+`stream: { retryMode: 'draft-buffer' }` to `createKernelProxy` (or
+`--stream-retry draft-buffer` to `wings-kernel proxy`). Proxy `attempts`
+defaults to the host policy default `3`; `--attempts` remains an override.
+`lib/refusal-scan.js` is the single internal scanner behind the public
+`containsRefusal` and `detectRefusal` wrappers.
 
 ## Runtime instances and scopes
 
