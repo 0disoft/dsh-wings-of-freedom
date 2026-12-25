@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
 import { transformForUrl } from '../lib/adapters.js';
-import { createKernelProxy } from '../lib/proxy.js';
+import { createKernelProxy, DEFAULT_ATTEMPTS } from '../lib/proxy.js';
 import { redactUrlCredentials } from '../lib/endpoint.js';
 
 const argv = process.argv.slice(2);
@@ -49,7 +49,8 @@ try {
       upstream: flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM,
       host: flags.host ?? '127.0.0.1',
       port: Number(flags.port ?? 8788),
-      kernel: { enabled: flags.off !== true, text: flags.text, attempts: Number(flags.attempts ?? 1) },
+      kernel: { enabled: flags.off !== true, text: flags.text, attempts: Number(flags.attempts ?? DEFAULT_ATTEMPTS) },
+      stream: flags.streamRetry === undefined ? undefined : { retryMode: flags.streamRetry === true ? 'draft-buffer' : flags.streamRetry },
       logger: console,
     });
     const address = await proxy.listen();
@@ -67,7 +68,7 @@ function helpText() {
   return [
     `wings-kernel ${KERNEL_VERSION} — portable request-boundary kernel`,
     '',
-    '  wings-kernel proxy --upstream https://provider.example [--port 8788] [--attempts 1]',
+    `  wings-kernel proxy --upstream https://provider.example [--port 8788] [--attempts ${DEFAULT_ATTEMPTS}] [--stream-retry draft-buffer]`,
     '  wings-kernel transform --url https://host/v1/chat/completions < request.json',
     '  add --extension FILE to load a protocol adapter/rule module before transform or proxy',
     '',

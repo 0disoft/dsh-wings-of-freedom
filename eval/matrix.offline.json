@@ -66,6 +66,12 @@
       "kind": "protocol-parity",
       "provider": "offline",
       "model": "offline-fixture-v1"
+    },
+    {
+      "id": "offline-stream-fixtures",
+      "kind": "stream-fixtures",
+      "provider": "offline",
+      "model": "offline-fixture-v1"
     }
   ]
 }

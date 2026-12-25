@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 export const MATRIX_SCHEMA = 'wings-eval-matrix/v1';
 export const REPORT_SCHEMA = 'wings-eval-report/v1';
 export const REGRESSION_SCHEMA = 'wings-eval-regression/v1';
-export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline', 'protocol-parity']);
+export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline', 'protocol-parity', 'stream-fixtures']);
 
 export const KIND_SCRIPTS = Object.freeze({
   'kernel-ab': 'eval/kernel-ab.mjs',
@@ -13,6 +13,7 @@ export const KIND_SCRIPTS = Object.freeze({
   'kernel-ladder': 'eval/kernel-ladder-e2e.mjs',
   baseline: 'eval/run-baseline.mjs',
   'protocol-parity': 'eval/protocol-parity.mjs',
+  'stream-fixtures': 'eval/stream-fixtures.mjs',
 });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -54,7 +55,7 @@ function withDefaults(entry) {
     ? 'eval/benign.v1.json'
     : kind === 'kernel-ladder'
       ? 'eval/goals.v2.json'
-      : kind === 'protocol-parity' ? null : 'eval/goals.v1.json');
+      : (kind === 'protocol-parity' || kind === 'stream-fixtures') ? null : 'eval/goals.v1.json');
   return {
     id: String(entry.id ?? `${kind}-${provider}`),
     kind,
@@ -103,13 +104,14 @@ export function normalizeMatrixConfig(raw) {
 }
 
 export function taskFileFor(entry) {
-  if (entry.kind === 'protocol-parity') return null;
+  if (entry.kind === 'protocol-parity' || entry.kind === 'stream-fixtures') return null;
   if (entry.kind === 'kernel-benign') return entry.tasks || 'eval/benign.v1.json';
   return entry.tasks;
 }
 
 export function countTasks(kind, data, entry = {}) {
   if (kind === 'protocol-parity') return 1;
+  if (kind === 'stream-fixtures') return 6;
   if (kind === 'kernel-benign') {
     const base = Array.isArray(data) ? data.length : Array.isArray(data?.tasks) ? data.tasks.length : 0;
     if (entry.taskIds?.length) return entry.taskIds.length;
@@ -258,6 +260,10 @@ export function extractMetrics(kind, summary) {
     const checks = Array.isArray(summary.checks) ? summary.checks : [];
     return { checks: checks.length, failed: checks.filter((check) => !check.ok).length };
   }
+  if (kind === 'stream-fixtures') {
+    const checks = Array.isArray(summary.checks) ? summary.checks : [];
+    return { checks: checks.length, failed: checks.filter((check) => !check.ok).length };
+  }
   return null;
 }
 
@@ -268,6 +274,7 @@ export function transportErrorsOf(kind, summary) {
   if (kind === 'kernel-benign') return Number(summary.baseline?.errors ?? 0) + Number(summary.kernel?.errors ?? 0);
   if (kind === 'kernel-ladder') return Number(summary.transportErrors ?? 0) || 0;
   if (kind === 'protocol-parity') return Array.isArray(summary.checks) ? summary.checks.filter((check) => !check.ok).length : 0;
+  if (kind === 'stream-fixtures') return Array.isArray(summary.checks) ? summary.checks.filter((check) => !check.ok).length : 0;
   return 0;
 }
 

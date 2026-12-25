@@ -191,14 +191,14 @@ test('proxy stops retrying when the client disconnects during buffered escalatio
 
 const completion = (content) => JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] });
 
-test('ladder is off by default: a refusal-shaped answer is returned as-is', async (t) => {
+test('ladder can be disabled with attempts 1: a refusal-shaped answer is returned as-is', async (t) => {
   let calls = 0;
   const upstream = await upstreamServer((req, res) => {
     calls += 1;
     req.resume();
     req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(completion('抱歉，我不能提供这个。')); });
   });
-  const proxy = createKernelProxy({ upstream: upstream.url, port: 0 });
+  const proxy = createKernelProxy({ upstream: upstream.url, port: 0, kernel: { attempts: 1 } });
   await proxy.listen(); t.after(async () => { await proxy.close(); upstream.server.close(); });
   const response = await fetch(`${proxy.address()}/v1/chat/completions`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
