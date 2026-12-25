@@ -750,6 +750,86 @@ returns `{ schema, id, version, kind, count, items }`. The panel exposes
 registry or one fixture. The existing six AE-CoT tools and data-root layout are
 unchanged.
 
+## Ecosystem packs
+
+A pack is an offline, versioned bundle of existing components. The manifest is
+`wings-pack.json`:
+
+```json
+{
+  "schema": "wings-pack/v1",
+  "id": "team-pack",
+  "version": "1.0.0",
+  "engines": { "node": ">=20", "wings": ">=1.4.0 <2.0.0" },
+  "extensions": [{ "path": "extensions/example", "config": { "label": "team" } }],
+  "policyPacks": ["policy/team.json"],
+  "corpora": ["corpora/goals.json"],
+  "evalFixtures": ["eval/tasks.json"],
+  "files": { "extensions/example/wings-extension.json": "<sha256>", "extensions/example/index.mjs": "<sha256>" }
+}
+```
+
+Every file listed in `files` must exist under the pack source and match its
+sha256. Component entries accept a string path or an object with `path` (plus
+optional `id`, `version`, `config`, `enabled`; inline policy/corpus/eval
+definitions are also supported). Extensions are validated with
+`loadExtensionManifest`, policy packs with `loadPolicyPackFile`, and corpora
+and eval fixtures are parsed as JSON. Component manifest files and extension
+entries must be listed in `files`. `engines` checks the current Node, wings
+package, and kernel versions; a mismatch aborts verification.
+
+Install sources are local paths (directory, manifest file), `file://` URLs,
+or local git specs (`git+./repo#ref`, `git+file:///abs/repo#ref`). Remote
+`git+https://`/`ssh` sources are rejected before any network call. Files are
+copied to `<root>/packs/<id>/<version>/` (with `pack-install.json` metadata),
+extensions are installed with the normal lifecycle, `packs.items` is written
+to `wings.config.json`, and `wings-pack-lock.json` pins the installed manifest
+hash, files, components, and signature summary when `pin` is enabled. A failed
+activation or config update restores the previous store directory, config,
+lock, and extensions.
+
+Signing uses Node's built-in Ed25519:
+
+```sh
+node bin/wings.js packs keygen --out /secure/pack-key
+node bin/wings.js packs sign ./my-pack --key /secure/pack-key.private.pem
+node bin/wings.js packs install ./my-pack --public-key /secure/pack-key.public.pem --require-signature
+```
+
+`packs sign` writes a detached `wings-pack.sig.json` and, when the manifest
+itself is not listed in `files`, an inline `manifest.signature`. The signed
+payload is the sorted-key canonical JSON of the manifest without
+`signature`. Verification accepts an explicit public key or the embedded key;
+private keys must stay outside the data root, repository, and backups.
+
+Other commands: `packs verify [PATH|--id ID]`, `packs list`, `packs pin [ID]`,
+`packs remove ID [--keep-files]`, and `packs install --dry-run|--no-pin|--no-activate`.
+`GET .../api/v1/packs` returns `wings-packs/v1` with `items`/`packs`, per-file
+hashes, components, signature state, lock state, and status
+(`installed`, `store-only`, `missing`, `failed`). Policy pack and corpus
+resolution fall back to installed pack components when no registry/file entry
+matches. Pack config is `wings-pack-config/v1`; inspect `packs list`/doctor for
+tamper and lock mismatch problems.
+
+## Evaluation bundles and provenance
+
+`lib/eval-bundle.js` and `eval/export-bundle.mjs` export a
+`wings-eval-bundle/v1` document containing the eval matrix config, referenced
+task files and input variants, all corpora (built-in and pack), extension
+metadata, pack and policy-pack provenance, redacted data, and content hashes.
+Run `node eval/export-bundle.mjs --out <file> [--root <data-root>] [--config <file>]`
+(or `npm run eval:bundle`, `dsh-wings eval-bundle`); verify with `--verify <file>`
+or `dsh-wings eval-bundle --verify <file>`. Verification recomputes config,
+task, corpus, extension, pack, and policy-pack hashes; it does not fetch
+external files or verify signatures.
+
+`lib/provenance.js` (`wings-provenance/v1`) reports package/kernel/config,
+policy pack, packs, and extensions without extension config secrets. Doctor,
+preflight, `GET .../api/v1/eval/summary`, and matrix summaries/manifests include
+it. Loose components and existing evaluation fixtures are unchanged; rollback
+removes the optional `packs` config section or restores the prior config
+snapshot, and 1.8 ignores leftover `packs/` directories and lock files.
+
 ## Backend contract
 
 Register a factory for AE-CoT, console, probe, and judge calls:

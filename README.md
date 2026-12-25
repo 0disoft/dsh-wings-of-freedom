@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.8.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.9.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.8.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.9.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -56,7 +56,8 @@ sources into the single `client.js` factory; after editing any source, run
 current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
-`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
+`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`,
+`taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
@@ -176,6 +177,23 @@ support cursor pagination (`GET .../api/v1/runs?cursor=` adds
 four-second toast stack, and keyboard-navigable tabs with `aria-controls` and
 `role="tabpanel"`. Slots, API paths, `{ok,value}` envelopes, three languages,
 and existing labels are unchanged.
+
+From 1.9.0 ecosystem packs (`wings-pack/v1`, `wings-pack.json`) bundle one or
+more extensions, policy packs, corpora, and evaluation fixtures with per-file
+sha256 hashes and optional Ed25519 signatures. `dsh-wings packs
+install|verify|list|remove|pin|sign|keygen` work offline from local
+directories, manifests, `file://` URLs, or local `git+` specs (remote git
+URLs are rejected); installed packs live under `<root>/packs/<id>/<version>/`,
+record `packs.items` in `wings.config.json`, and pin hashes in
+`wings-pack-lock.json`. `GET .../api/v1/packs` lists and verifies packs;
+`dsh-wings eval-bundle` (`npm run eval:bundle`) exports a
+`wings-eval-bundle/v1` reproduction bundle with config, task, corpus,
+extension, and pack hashes (`--verify` checks it). Doctor, preflight,
+`GET .../api/v1/eval/summary`, and matrix summaries include
+`wings-provenance/v1`. Loose extension files, policy packs, corpora, and
+evaluation fixtures keep working; rolling back removes the optional `packs`
+section or restores the 1.8 config snapshot, and signing keys are never stored
+in the data root or backup bundles.
 
 `dsh-wings corpus [--id ID]` lists or loads
 the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
@@ -563,6 +581,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   request cancellation, a four-second toast stack, and keyboard-accessible
   tabs. `GET /api/v1/runs` adds cursor/nextCursor fields and
   `GET /api/v1/eval/summary` reports baseline and scenario metadata.
+- Version 1.9.0 adds offline ecosystem packs (`wings-pack/v1`) with
+  content-addressed storage, per-file sha256 checks, lock pinning, optional
+  Ed25519 signatures, local directory/file/git sources, extension/policy/corpus
+  component validation, `dsh-wings packs`, and `GET /api/v1/packs`; adds
+  `wings-eval-bundle/v1` export/verify (`eval/export-bundle.mjs`) and
+  `wings-provenance/v1` in doctor, preflight, eval summary, and matrix outputs.
 
 ## License and corresponding source
 
@@ -573,6 +597,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.8.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.9.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

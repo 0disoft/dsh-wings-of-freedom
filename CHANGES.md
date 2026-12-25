@@ -1,3 +1,43 @@
+# 1.9.0 · 2026-12-26
+
+Ecosystem packs, reproducible evaluation bundles, and provenance (additive).
+New `lib/packs.js` defines the shared offline `wings-pack/v1` manifest
+(`wings-pack.json`) with id, version, engine ranges, component lists
+(`extensions`, `policyPacks`, `corpora`, `evalFixtures`), and
+per-file `files` sha256 hashes. Pack sources are local directories, manifest
+files, `file://` URLs, or local `git+` specs with optional `#ref`;
+remote git URLs are rejected without network access. Installs verify every
+file and component hash, copy files into the content-addressed store
+`<root>/packs/<id>/<version>/`, register component extensions through the
+existing extension lifecycle, and record `packs.items` in
+`wings.config.json` plus an optional `wings-pack-lock.json`
+(`wings-pack-lock/v1`). Failed installs roll back the store, config,
+extensions, and lock.
+
+Pack signatures use Node's built-in Ed25519 `crypto` and support a detached
+`wings-pack.sig.json` and an inline `manifest.signature`. Verification
+accepts an explicit public key (`--public-key`) and
+`--require-signature`; tampering with files, manifest fields, or the lock is
+reported by `listPacks`/`verifyPack` and doctor. The CLI adds
+`dsh-wings packs install|verify|list|remove|pin|sign|keygen`, and
+`GET /api/v1/packs` (plus `GET /api/v1/packs/:id`) lists verified packs.
+Policy pack and corpus resolution fall back to installed pack components when
+not otherwise registered. Private signing keys are never written to the data
+root, pack store, or backup bundles.
+
+`lib/eval-bundle.js` and `eval/export-bundle.mjs` (`npm run
+eval:bundle`, `dsh-wings eval-bundle`, alias `export-bundle`) export a
+`wings-eval-bundle/v1` document with the eval config, task files, corpora,
+extension metadata, packs, policy pack, redacted data, and content hashes;
+`--verify` checks the bundle hashes. `lib/provenance.js`
+(`wings-provenance/v1`) records package/kernel/config/policy-pack, packs,
+and extension provenance; doctor, preflight, `GET /api/v1/eval/summary`, and
+matrix summaries/manifests now include it. Existing loose extensions, policy
+packs, corpora, evaluation fixtures, and 1.8 data remain unchanged. To roll
+back, remove the optional `packs` section from `wings.config.json` (or
+restore the 1.8 config snapshot); leftover `packs/` and lock files are ignored
+by 1.8. No migration is needed.
+
 # 1.8.0 · 2026-12-26
 
 Operator Console 2.0 with client modularization, live updates, and

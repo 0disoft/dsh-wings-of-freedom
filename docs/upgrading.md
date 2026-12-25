@@ -147,6 +147,24 @@
   `limits` fields from scopes/policy packs (or restore the previous
   `wings.config.json` snapshot); leftover fields are harmless to 1.5.
 
+- Since 1.9.0 ecosystem packs (`wings-pack/v1`, `wings-pack.json`) install
+  offline from local directories, manifests, `file://` URLs, or local `git+`
+  specs into `<root>/packs/<id>/<version>/` after verifying per-file sha256
+  hashes and component manifests. `dsh-wings packs install|verify|list|remove|pin`
+  and `GET .../api/v1/packs` manage them; `wings.config.json` gains an optional
+  `packs` section (`wings-pack-config/v1`) and `wings-pack-lock.json` pins
+  installed hashes. Optional Ed25519 signatures (`--public-key`,
+  `--require-signature`) are checked with Node's built-in crypto; private keys
+  are never written to the data root, pack store, or backup bundles.
+  `dsh-wings eval-bundle` exports `wings-eval-bundle/v1` and doctor, preflight,
+  `GET .../api/v1/eval/summary`, and matrix summaries add
+  `wings-provenance/v1`. Existing loose extensions, policy packs, corpora,
+  evaluation fixtures, and 1.8 data keep working, and installing a pack is
+  optional. To roll back, remove the optional `packs` section from
+  `wings.config.json` (or restore the previous 1.8 config snapshot) and
+  reinstall the 1.8 package; leftover `packs/` and lock files are ignored by
+  1.8. No data migration is required.
+
 - Since 1.8.0 the panel views live in `lib/client-views/` and are statically
   bundled into `client.js` by `npm run build:client`; the console subscribes
   to `GET .../api/v1/events` (SSE) for live request/job updates and falls back
