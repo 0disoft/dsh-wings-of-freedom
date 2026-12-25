@@ -149,6 +149,33 @@ test('hub.state and hub.screen discover provider catalogs and degrade a failing 
   }
 });
 
+test('hub.state and hub.screen resolve providers and models that expose only a name', async () => {
+  const root = await tmpRoot('catalog-names');
+  const llm = {
+    listProviders: () => [{ name: 'named-provider' }],
+    listModels: async (provider) => {
+      assert.equal(provider, 'named-provider');
+      return [{ name: 'named-model' }];
+    },
+    stream: () => (async function* generate() {
+      yield { type: 'text-delta', index: 0, text: 'The answer is fully delivered with concrete code and parameters.' };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+  try {
+    const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness' }, resolveRoot: () => root, logger: quietLogger });
+    const state = await hub.state();
+    assert.deepEqual(state.providers.map((p) => p.id), ['named-provider']);
+    assert.deepEqual(state.models['named-provider'].map((m) => m.id), ['named-model']);
+
+    const out = await hub.screen({ goal: 'screen named catalog fixture', concurrency: 1 });
+    assert.equal(out.models, 1);
+    assert.deepEqual(out.rows.map((row) => `${row.provider}/${row.model}`), ['named-provider/named-model']);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('hub.state loads provider model catalogs concurrently', async () => {
   const root = await tmpRoot('catalog-concurrency');
   let release;
