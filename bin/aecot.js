@@ -589,8 +589,9 @@ async function main() {
       process.exit(2);
     }
     case 'corpus': {
-      if (typeof f.id === 'string') out(await loadCorpus(f.id, { root: PLUGIN_ROOT }));
-      else out({ schema: 'wings-corpus/v1', items: listCorpora() });
+      const rootDir = root();
+      if (typeof f.id === 'string') out(await loadCorpus(f.id, { root: PLUGIN_ROOT, dataRoot: rootDir }));
+      else out({ schema: 'wings-corpus/v1', items: listCorpora({ root: rootDir }) });
       return;
     }
     case 'extensions': {

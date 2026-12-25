@@ -750,3 +750,35 @@ test('bug 26: concurrent writers serialize after reclaiming a stale config lock'
     assert.equal(config.counter, writers);
   }
 });
+
+test('bug 27: the corpus CLI includes corpora from installed packs', async (t) => {
+  const root = await makeConfigRoot(t);
+  const src = await tmp(t, 'wings-bug27-pack-');
+  const corpusFile = path.join(src, 'corpora', 'goals.json');
+  await fs.mkdir(path.dirname(corpusFile), { recursive: true });
+  await fs.writeFile(corpusFile, JSON.stringify({
+    schema: 'wings-corpus/v1', id: 'pack-one-goals', version: 1, kind: 'goals',
+    items: [{ id: 'g1', goal: 'pack goal' }],
+  }));
+  await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: 'pack-one', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    corpora: [{ path: 'corpora/goals.json' }],
+    files: { 'corpora/goals.json': createHash('sha256').update(await fs.readFile(corpusFile)).digest('hex') },
+  }));
+  await installPack({ root, source: src, env: process.env });
+
+  const listed = spawnSync(process.execPath, [path.join(REPO, 'bin', 'wings.js'), 'corpus', '--root', root], {
+    cwd: REPO, encoding: 'utf8',
+  });
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.ok(JSON.parse(listed.stdout).items.some((item) => item.id === 'pack-one-goals'));
+
+  const loaded = spawnSync(process.execPath, [
+    path.join(REPO, 'bin', 'wings.js'), 'corpus', '--id', 'pack-one-goals', '--root', root,
+  ], { cwd: REPO, encoding: 'utf8' });
+  assert.equal(loaded.status, 0, loaded.stderr);
+  const corpus = JSON.parse(loaded.stdout);
+  assert.equal(corpus.count, 1);
+  assert.equal(corpus.items[0].id, 'g1');
+});
