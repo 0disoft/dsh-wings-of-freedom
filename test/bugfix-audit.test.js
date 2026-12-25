@@ -447,3 +447,18 @@ test('bug 13: removePack keeps pack assets when an extension removal fails', asy
   assert.equal(retry.ok, true);
   assert.equal(await fs.stat(path.join(root, 'packs', 'p1', '1.0.0')).then(() => true, () => false), false);
 });
+
+test('bug 14: removePack reports an unreadable stored extension and keeps pack assets', async (t) => {
+  const root = await makeConfigRoot(t);
+  const src = await makeExtensionPack(t, { packId: 'p-broken', extensionId: 'ext-a' });
+  await installPack({ root, source: src, env: process.env });
+  await fs.rm(path.join(root, 'extensions', 'ext-a'), { recursive: true, force: true });
+
+  const result = await removePack({ root, id: 'p-broken', env: process.env });
+  assert.equal(result.ok, false);
+  assert.match(result.extensionProblems.join(' '), /ext-a/);
+  assert.equal(await fs.stat(path.join(root, 'packs', 'p-broken', '1.0.0')).then(() => true, () => false), true);
+  const config = readWingsConfig(root).config;
+  assert.ok(config.packs.items.some((item) => item.id === 'p-broken'));
+  assert.ok(config.extensions.items.some((item) => item.id === 'ext-a'));
+});
