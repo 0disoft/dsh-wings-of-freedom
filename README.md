@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.6.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.7.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.6.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.7.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -147,6 +147,20 @@ reports configured limits and current usage, and
 (including denied rows). The panel scope editor edits limit fields and shows
 current usage. Counters are process-memory only and reset on restart; no quota
 files are persisted, and removing the optional `limits` fields rolls back.
+
+From 1.7.0 an instance-scoped event bus (`lib/events.js`) keeps a bounded
+in-memory ring with monotonic sequence numbers and publishes request, policy,
+stream, retry, audit, quota, and job lifecycle events. `GET .../api/v1/events`
+streams them as SSE (`id`/`event`/`data`) with `cursor`/`Last-Event-ID`
+replay, scope/instance filters, and an explicit slow-consumer policy
+(`disconnect` by default or `drop-oldest`). `GET .../api/v1/metrics` returns
+Prometheus text by default and JSON with `?format=json` (requests, jobs,
+scopes, in-flight, retries, refusals, quota, bytes, elapsed). Audit writes emit
+`audit.written` after a successful append, and `GET .../audit` adds optional
+`cursor`/`nextCursor` fields alongside `offset`. Host and proxy responses
+include `x-wings-request-id` (forwarded through the proxy;
+`wings-kernel transform` prints `requestId`). Existing polling APIs and audit
+files are unchanged; events and metrics are memory-only and vanish on restart.
 
 `dsh-wings corpus [--id ID]` lists or loads
 the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
@@ -518,6 +532,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   and summary `runner`/`fingerprints` metadata, `wings-baseline/v1` summary
   fields plus `manifest.json`, report input schema validation, and the
   committed `eval/baseline/offline.json` with a required CI regression gate.
+- Version 1.7.0 adds the instance-scoped event bus (`lib/events.js`) with a
+  bounded monotonic ring, SSE `GET /api/v1/events` cursor/Last-Event-ID replay
+  and slow-consumer policies, Prometheus/JSON `GET /api/v1/metrics`,
+  request/policy/stream/retry/audit/quota/job events, audit
+  `cursor`/`nextCursor`, and `x-wings-request-id` correlation on host, proxy,
+  and CLI responses. Existing polling routes and files are unchanged.
 
 ## License and corresponding source
 
@@ -528,6 +548,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.6.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.7.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

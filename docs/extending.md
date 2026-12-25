@@ -566,6 +566,111 @@ To roll back, remove `limits` from scope patches and policy packs or restore
 the previous `wings.config.json`; 1.4 ignores the fields and routes, and no
 data migration is needed.
 
+## Events, metrics, and audit streaming
+
+`lib/events.js` provides an instance-scoped `EventBus` (`createEventBus`,
+`new EventBus`). Each bus keeps the last `limit` (default 500) events in a
+bounded ring with a monotonically increasing `seq`; events are process-memory
+only. The envelope fields are `schema` (`wings-event/v1`), `seq`, `id`,
+`type`, `event`, `at`, `instance`, `scope`, `scopeLevel`, `context`,
+`requestId`, `jobId`, and `data`. Options are `instance`,
+`limit`/`capacity`/`bufferSize`, `slowConsumer` (`disconnect` default or
+`drop-oldest`), `maxQueue` (default 256), `maxBufferedBytes` (default
+64 KiB), `keepaliveMs` (default 15000), and `now`. `publish`/`emit`,
+`history`, `replay`, `metrics`, `subscribe`, `unsubscribe`, `clear`,
+`recordDropped`, and `dispose` are exported along with
+`publishEvent(bus, type, data, meta)`, `formatEventSse(event)`, and
+`renderPrometheusMetrics(metrics)`. Subscriptions accept `scope`, `types`,
+`requestId`, `jobId`, `maxQueue`, `async`/`queue`, `slowConsumer`, and
+`onClose`. An async listener that returns a promise queues later events; on
+overflow `disconnect` closes the subscription and calls
+`onClose("slow-consumer")`, while `drop-oldest` drops the oldest queued
+events. `dispose()` closes subscribers and clears the ring.
+
+The runtime handle exposes the bus as `events` (aliases `eventBus`, `bus`),
+plus `metrics()` and `eventHistory(options)`. `attachLiveTransport` and
+`createJobManager` accept an `events` bus; the panel route hub shares the
+runtime bus, and routes-only hosts create a fallback bus. Hub and route
+instances are isolated by `?instance=` / `x-wings-instance`.
+
+Published events:
+
+- `request.matched` — endpoint matched before admission (`protocol`,
+  `model`, `stream`, `method`).
+- `policy.decided`, `request.transformed`, `retry` — gate/transform
+  decisions, changed requests, and retry attempts (including stream
+  draft-buffer and thinking-passback retries). The kernel proxy also publishes
+  `retry` when it is given an `events` bus.
+- `stream.usage`, `stream.refused` — observed streaming usage and refusals
+  (including intermediate refusals before a retry).
+- `response.completed` — final response with `status`, `stream`,
+  `changed`, `refused`, `limited`, `usage`,
+  `bytes: {request, response, total}`, and `elapsedMs`; admission denials
+  and transport errors complete with their status too.
+- `audit.written` — emitted by the audit writer after a row is successfully
+  appended (`log`, `requestId`, `scope`, `at`, and the redacted `entry`).
+- `job.queued`, `job.running`, `job.progress`, `job.done`, `job.error`,
+  `job.cancelled` — job lifecycle and per-`emit` progress events with
+  `jobId` and the job scope/context.
+- `quota.rejected` — limit admission, upstream-call, response-byte, and run
+  slot denials with `phase`, `field`, `scopeKey`, `limit`,
+  `retryAfter`, `used`, `violations`, and `denyMode`
+  (`queued: true` for queued run slots).
+
+`GET /api/v1/events` opens an SSE stream (`text/event-stream`) with `id`,
+`event`, and JSON `data` frames. Query parameters are `cursor` (last
+received `seq`), `scope` (`level:id`, a bare level, or an audit scope id),
+`instance` (selects the runtime instance like other routes), optional
+`types`/`type`, `requestId`/`jobId`, and
+`slowConsumer=disconnect|drop-oldest`. Without a cursor and without
+`Last-Event-ID`, retained events are replayed before live events;
+`Last-Event-ID` takes precedence over `cursor`. When the cursor has fallen
+behind the ring, the available range is replayed and the response includes
+`x-wings-events-truncated: true`; `x-wings-cursor`, `x-wings-instance`,
+and `x-wings-slow-consumer` describe the stream. A slow consumer is
+disconnected by default (queue overflow or buffered bytes above
+`maxBufferedBytes`); `drop-oldest` drops the oldest queued frames instead.
+Disconnecting or ending the response unsubscribes the bus listener; a
+`: keepalive` comment is written every `keepaliveMs`. SSE is additive and
+existing polling routes (`/wings/status`, `/progress`, `/audit`, `/runs`)
+keep their shapes.
+
+`GET /api/v1/metrics` returns Prometheus text
+(`text/plain; version=0.0.4`) by default and JSON with `?format=json` (or
+`Accept: application/json`). JSON uses the standard `{ok:true,value}`
+envelope and also exposes the metrics fields at the top level. Metrics cover
+matched/completed/failed/limited/transformed/streamed requests, in-flight
+requests, retries, refusals, quota rejections, request and response bytes,
+elapsed time, jobs by status/active/progress, scopes (requests, in-flight,
+retries, refusals, quota, bytes, elapsed, jobs), audit writes, and event bus
+buffer/subscriber/drop counters. Prometheus names include
+`wings_requests_total`, `wings_requests_in_flight`, `wings_retries_total`,
+`wings_refusals_total`, `wings_quota_rejections_total`,
+`wings_request_bytes_total`, `wings_response_bytes_total`,
+`wings_bytes_total`, `wings_request_elapsed_seconds_{sum,count,avg}`,
+`wings_jobs_*`, and `wings_scope_*{scope="..."}`.
+
+`GET /api/v1/audit` still accepts `offset` and now also accepts a numeric
+`cursor` (count of matching rows skipped; `cursor` takes precedence over
+`offset`). Responses keep the existing fields and add `cursor` and
+`nextCursor` (`offset + items.length`), so existing offset callers are
+unchanged. The audit writer invokes the bus hook only after a successful
+append, preserving existing files and rotation.
+
+Host and proxy responses include an `x-wings-request-id` header. A valid
+incoming `x-wings-request-id` (letters, digits, `.`, `_`, `-`, up to 128
+chars) is reused; otherwise a UUID is generated. The kernel proxy forwards the
+header upstream so a proxy request and the host request share an id in logs
+and events. `wings-kernel transform` prints `requestId` (override with
+`--request-id VALUE`). Existing audit/request records and `/wings/status`
+events remain unchanged.
+
+Events, metrics, replay history, and SSE queues are process-memory only and
+are cleared when the runtime is disposed; job event journals keep using the
+1.2 files. No data migration is needed. 1.6 ignores the new routes, headers,
+and response fields; rollback by returning to the previous package version
+(existing polling clients keep working).
+
 ## Research corpora
 
 `lib/corpus.js` registers versioned research fixtures and KB metadata. Built-in
@@ -626,6 +731,11 @@ arguments), `lane: 'job' | 'legacy'`, `signal`, `goal`, `runId`, `instance`,
 `listJobs({ limit, offset, status })` paginates persisted metadata. Jobs left in
 `queued`/`running` by a dead process are reconciled as `error` with
 `interrupted: true`.
+
+Passing an optional `events` bus to `createJobManager` (the route hub does
+this) publishes `job.queued`, `job.running`, `job.progress`, `job.done`,
+`job.error`, and `job.cancelled` events without changing `events.jsonl` or
+the existing job APIs.
 
 Runs write `runs/<id>/checkpoint.json` after every completed generation.
 `executeEvolutionRun({ resumeFrom })` loads that checkpoint, continues from its

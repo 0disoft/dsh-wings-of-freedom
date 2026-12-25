@@ -1,3 +1,57 @@
+# 1.7.0 · 2026-12-26
+
+Instance event bus, SSE streaming, metrics, and audit correlation (additive).
+`lib/events.js` adds `EventBus` / `createEventBus` with a bounded
+in-memory ring (default 500), monotonically increasing `seq`, filters
+(`scope`, `types`, `requestId`, `jobId`, `instance`), replay/history,
+metrics aggregation, subscription queues, and an explicit slow-consumer policy
+(`disconnect` default, `drop-oldest` optional, `maxQueue` 256,
+`maxBufferedBytes` 64 KiB). Event envelopes use schema
+`wings-event/v1` (`seq`/`id`, `type`/`event`, `at`, `instance`,
+`scope`, `scopeLevel`, `context`, `requestId`, `jobId`, `data`).
+`publishEvent`, `formatEventSse`, and `renderPrometheusMetrics` are exported;
+`lib/extensions.js` re-exports the event helpers.
+
+The runtime handle exposes `events` (aliases `eventBus`, `bus`),
+`metrics()`, and `eventHistory()`, and shares its bus with the panel hub and
+limit manager. Published events include `request.matched`, `policy.decided`,
+`request.transformed`, `retry`, `stream.usage`, `stream.refused`,
+`response.completed`, `audit.written`, `job.queued`, `job.running`,
+`job.progress`, `job.done`, `job.error`, `job.cancelled`, and
+`quota.rejected`. `createJobManager` and `attachLiveTransport` accept an
+optional `events` bus; limits emit `quota.rejected` for admission,
+upstream-call, response-byte, and run-slot denials; the audit writer invokes
+its hook only after a successful append. The kernel proxy also publishes
+`retry` events when given a bus.
+
+`GET /api/v1/events` is an SSE endpoint (`id`/`event`/`data`) with
+`cursor`, `scope`, `instance`, `types`, `requestId`, `jobId`, and
+`slowConsumer` parameters. `Last-Event-ID` overrides `cursor`; retained
+events after the cursor are replayed (with `x-wings-events-truncated: true`
+when older events were evicted) and then live events stream. Slow subscribers
+are either disconnected (default) or drop the oldest queued frames; client
+disconnects and stream ends unsubscribe the listener and clear keepalive
+timers. Response headers include `x-wings-instance`, `x-wings-cursor`, and
+`x-wings-slow-consumer`.
+
+`GET /api/v1/metrics` returns Prometheus text by default and JSON with
+`?format=json` (or `Accept: application/json`), covering requests, in-flight
+requests, retries, refusals, quota rejections, bytes, elapsed time, jobs,
+per-scope usage, audit writes, and event buffer/subscriber/drop counters.
+JSON keeps the standard `{ok:true,value}` envelope and also exposes the fields
+at the top level. `GET /api/v1/audit` preserves offset pagination and adds a
+numeric `cursor` input plus `cursor`/`nextCursor` fields in the existing
+response shape.
+
+Host and kernel proxy responses include `x-wings-request-id`; a valid incoming
+id is reused, otherwise a UUID is generated. The proxy forwards the id to the
+upstream so proxy and host rows share correlation; `wings-kernel transform`
+prints `requestId` (override with `--request-id`). Existing polling APIs
+(`/wings/status`, `/progress`, `/audit`, `/runs`), job journals, and audit
+files keep their shapes. Events, metrics, and SSE queues are process-memory
+only and clear on dispose/restart; rolling back to 1.6 ignores the new surfaces
+without data loss.
+
 # 1.6.0 · 2026-12-26
 
 Runtime-native evaluation scenarios and baseline governance. `lib/eval-harness.js`

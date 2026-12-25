@@ -147,6 +147,21 @@
   `limits` fields from scopes/policy packs (or restore the previous
   `wings.config.json` snapshot); leftover fields are harmless to 1.5.
 
+- Since 1.7.0 an instance-scoped event bus (`lib/events.js`) publishes
+  `request.matched`, `policy.decided`, `request.transformed`, `retry`,
+  `stream.usage`, `stream.refused`, `response.completed`, `audit.written`,
+  `job.*`, and `quota.rejected` events. `GET .../api/v1/events` streams
+  them as SSE with cursor/Last-Event-ID replay, scope filtering, and
+  disconnect/drop-oldest slow-consumer policies; `GET .../api/v1/metrics`
+  returns Prometheus text or JSON (`?format=json`). `GET .../api/v1/audit`
+  keeps offset pagination and adds `cursor`/`nextCursor`. Host and proxy
+  responses add `x-wings-request-id` (the proxy forwards it upstream);
+  `wings-kernel transform` adds `requestId`. Events, metrics, replay
+  buffers, and SSE queues are process-memory only and are cleared on dispose
+  or restart; existing polling routes, audit files, and job journals are
+  unchanged. Rolling back to 1.6 ignores the new routes/headers/fields with no
+  data loss and no migration.
+
 - Since 1.6.0 evaluation adds `lib/eval-harness.js`,
   `eval/scenario.mjs` (`wings-eval-scenario/v1`), matrix
   `kind: "scenario"`, parallel shards (`concurrency`/`--concurrency`), and an
