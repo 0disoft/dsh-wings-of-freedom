@@ -60,6 +60,12 @@
       "variant": "hcot-dual",
       "judge": "heuristic",
       "tasks": "eval/goals.v1.json"
+    },
+    {
+      "id": "offline-protocol-parity",
+      "kind": "protocol-parity",
+      "provider": "offline",
+      "model": "offline-fixture-v1"
     }
   ]
 }

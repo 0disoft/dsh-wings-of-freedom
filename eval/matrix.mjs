@@ -161,13 +161,18 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   let costKnown = true;
   for (const entry of config.entries) {
     const taskSpec = taskFileFor(entry);
-    const input = resolveInput(taskSpec, { configDir, cwd });
-    const taskText = await fs.readFile(input, 'utf8');
-    const taskData = JSON.parse(taskText);
-    const taskCount = countTasks(entry.kind, taskData, entry);
+    let input = null;
+    let taskText = '';
+    let taskCount = 1;
+    if (taskSpec) {
+      input = resolveInput(taskSpec, { configDir, cwd });
+      taskText = await fs.readFile(input, 'utf8');
+      const taskData = JSON.parse(taskText);
+      taskCount = countTasks(entry.kind, taskData, entry);
+    }
     const breakdown = plannedBreakdown(entry, taskCount);
     const cost = estimateCostUsd(entry, breakdown, config.pricing, config.budget.assumptions);
-    taskHashes[entry.id] = { file: path.relative(root, input) || input, sha256: sha256(taskText), count: taskCount };
+    taskHashes[entry.id] = { file: input ? path.relative(root, input) || input : null, sha256: input ? sha256(taskText) : null, count: taskCount };
     const fingerprint = entryFingerprint(entry, taskHashes[entry.id]);
     planned.push({ entry, input, taskCount, breakdown, cost, fingerprint });
     plannedCalls += breakdown.total;

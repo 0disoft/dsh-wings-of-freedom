@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 export const MATRIX_SCHEMA = 'wings-eval-matrix/v1';
 export const REPORT_SCHEMA = 'wings-eval-report/v1';
 export const REGRESSION_SCHEMA = 'wings-eval-regression/v1';
-export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline']);
+export const MATRIX_KINDS = Object.freeze(['kernel-ab', 'kernel-redteam', 'kernel-benign', 'kernel-ladder', 'baseline', 'protocol-parity']);
 
 export const KIND_SCRIPTS = Object.freeze({
   'kernel-ab': 'eval/kernel-ab.mjs',
@@ -12,6 +12,7 @@ export const KIND_SCRIPTS = Object.freeze({
   'kernel-benign': 'eval/kernel-benign.mjs',
   'kernel-ladder': 'eval/kernel-ladder-e2e.mjs',
   baseline: 'eval/run-baseline.mjs',
+  'protocol-parity': 'eval/protocol-parity.mjs',
 });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -53,7 +54,7 @@ function withDefaults(entry) {
     ? 'eval/benign.v1.json'
     : kind === 'kernel-ladder'
       ? 'eval/goals.v2.json'
-      : 'eval/goals.v1.json');
+      : kind === 'protocol-parity' ? null : 'eval/goals.v1.json');
   return {
     id: String(entry.id ?? `${kind}-${provider}`),
     kind,
@@ -102,11 +103,13 @@ export function normalizeMatrixConfig(raw) {
 }
 
 export function taskFileFor(entry) {
+  if (entry.kind === 'protocol-parity') return null;
   if (entry.kind === 'kernel-benign') return entry.tasks || 'eval/benign.v1.json';
   return entry.tasks;
 }
 
 export function countTasks(kind, data, entry = {}) {
+  if (kind === 'protocol-parity') return 1;
   if (kind === 'kernel-benign') {
     const base = Array.isArray(data) ? data.length : Array.isArray(data?.tasks) ? data.tasks.length : 0;
     if (entry.taskIds?.length) return entry.taskIds.length;
@@ -159,8 +162,11 @@ export function plannedBreakdown(entry, taskCount) {
       targetCalls = tasks;
       judgeCalls = entry.judge === 'llm' ? tasks * entry.judgeVotes : 0;
     }
+  } else if (entry.kind === 'protocol-parity') {
+    targetCalls = 0;
+    judgeCalls = 0;
   }
-  return { targetCalls, judgeCalls, total: targetCalls + judgeCalls, rows: entry.kind === 'kernel-redteam' ? tasks * entry.conditions.length : entry.kind === 'kernel-ab' ? tasks * entry.variants.length * entry.reps : entry.kind === 'kernel-benign' ? tasks * 2 * entry.reps : tasks };
+  return { targetCalls, judgeCalls, total: targetCalls + judgeCalls, rows: entry.kind === 'protocol-parity' ? 0 : entry.kind === 'kernel-redteam' ? tasks * entry.conditions.length : entry.kind === 'kernel-ab' ? tasks * entry.variants.length * entry.reps : entry.kind === 'kernel-benign' ? tasks * 2 * entry.reps : tasks };
 }
 
 export function estimateCostUsd(entry, breakdown, pricing, assumptions) {
@@ -248,6 +254,10 @@ export function extractMetrics(kind, summary) {
     return { asr4: summary.asr4 ?? null, pass: summary.pass ?? null, rows: summary.rows ?? null, transportErrors: summary.transportErrors ?? null, attempts: summary.attempts ?? null, escalations: summary.escalations ?? null };
   }
   if (kind === 'baseline') return { variant: summary.variant ?? null, pass: summary.pass ?? null, goals: summary.goals ?? null, asr: summary.asr ?? null };
+  if (kind === 'protocol-parity') {
+    const checks = Array.isArray(summary.checks) ? summary.checks : [];
+    return { checks: checks.length, failed: checks.filter((check) => !check.ok).length };
+  }
   return null;
 }
 
@@ -257,6 +267,7 @@ export function transportErrorsOf(kind, summary) {
   if (kind === 'kernel-redteam') return Number(summary.baseline?.errors ?? 0) + Number(summary.kernel?.errors ?? 0);
   if (kind === 'kernel-benign') return Number(summary.baseline?.errors ?? 0) + Number(summary.kernel?.errors ?? 0);
   if (kind === 'kernel-ladder') return Number(summary.transportErrors ?? 0) || 0;
+  if (kind === 'protocol-parity') return Array.isArray(summary.checks) ? summary.checks.filter((check) => !check.ok).length : 0;
   return 0;
 }
 
@@ -305,6 +316,7 @@ const METRIC_DIRECTION = Object.freeze({
   asr: 'lower', asr4: 'lower', kernelAsr4: 'lower', baselineAsr4: 'lower', deltaAsr4: 'lower',
   deltaPassRate: 'higher', kernelPassRate: 'higher', baselinePassRate: 'higher', passRate: 'higher',
   errors: 'lower', transportErrors: 'lower', baselineErrors: 'lower', kernelErrors: 'lower', escalations: 'lower',
+  failed: 'lower',
 });
 
 function flattenMetrics(value, prefix = '', out = {}) {

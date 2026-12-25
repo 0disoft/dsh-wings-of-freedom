@@ -205,12 +205,12 @@ test('offline matrix integration completes and generates a report', async (t) =>
   const result = await runMatrix({ configPath: 'eval/matrix.offline.json', outDir: out, cwd: root, env: { ...process.env, EVAL_ALLOW_NETWORK: '0' } });
   assert.equal(result.ok, true);
   assert.equal(result.summary.network, false);
-  assert.equal(result.summary.entries.length, 5);
+  assert.equal(result.summary.entries.length, 6);
   assert.ok(result.summary.entries.every((entry) => entry.status === 'ok'));
   assert.ok(result.summary.totals.rows >= 142);
   const report = await writeReport({ input: result.summaryPath, out: path.join(out, 'report.md'), jsonOut: path.join(out, 'report.json'), title: 'fixture report' });
   assert.match(report.markdown, /offline fixtures/);
   assert.match(report.markdown, /not real-model effectiveness evidence/);
-  assert.equal(JSON.parse(await fs.readFile(path.join(out, 'report.json'), 'utf8')).entries.length, 5);
+  assert.equal(JSON.parse(await fs.readFile(path.join(out, 'report.json'), 'utf8')).entries.length, 6);
   assert.equal(extractMetrics('kernel-redteam', { baseline: { asr4: 0 }, kernel: { asr4: 1 }, deltaAsr4: 1 }).deltaAsr4, 1);
 });
