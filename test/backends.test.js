@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels, redactConfig } from '../lib/backends.js';
+import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels, redactConfig, withTimeout } from '../lib/backends.js';
 
 function harnessCtx(chunks) {
   const llm = {
@@ -223,6 +223,30 @@ test('redactConfig masks API key aliases and nested judge credentials', () => {
   assert.equal(out.baseUrl, 'https://relay.example/v1');
   assert.equal(out.judgeConfig.baseUrl, 'https://judge.example/v1');
   assert.doesNotMatch(JSON.stringify(out), /sk-main|sk-alias|sk-judge|SECRET/);
+});
+
+test('withTimeout keeps a deadline when AbortSignal.any is unavailable', async () => {
+  const original = AbortSignal.any;
+  Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true, writable: true });
+  try {
+    const caller = new AbortController();
+    const timed = withTimeout(caller.signal, 20);
+    assert.notEqual(timed, caller.signal);
+    await new Promise((resolve) => {
+      if (timed.aborted) resolve();
+      else timed.addEventListener('abort', resolve, { once: true });
+    });
+    assert.equal(timed.aborted, true);
+    assert.equal(caller.signal.aborted, false);
+
+    const stopped = new AbortController();
+    const combined = withTimeout(stopped.signal, 100);
+    stopped.abort(new Error('caller stopped'));
+    assert.equal(combined.aborted, true);
+    assert.equal(combined.reason?.message, 'caller stopped');
+  } finally {
+    Object.defineProperty(AbortSignal, 'any', { value: original, configurable: true, writable: true });
+  }
 });
 
 test('harness backend aborts a stalled stream after the configured timeout', async () => {
