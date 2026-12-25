@@ -22,7 +22,7 @@ import { createInstance, createInstanceRegistry, registerInstance } from '../lib
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
-import { listRunsPage } from '../lib/store.js';
+import { listRunsPage, pruneRuns } from '../lib/store.js';
 import { createLimitManager, normalizeLimits } from '../lib/limits.js';
 import { createJobManager } from '../lib/jobs.js';
 
@@ -668,4 +668,26 @@ test('bug 23: concurrent submitJob calls with the same id are rejected', async (
   }
   assert.equal((await manager.getJob('job-dup')).status, 'done');
   assert.equal(starts, 1);
+});
+
+test('bug 24: pruneRuns keeps runs with a live claim', async (t) => {
+  const root = await tmp(t, 'wings-bug24-');
+  const activeDir = path.join(root, 'runs', 'old-active');
+  const finishedDir = path.join(root, 'runs', 'new-finished');
+  await fs.mkdir(activeDir, { recursive: true });
+  await fs.mkdir(finishedDir, { recursive: true });
+  await fs.writeFile(path.join(activeDir, '.claim'), JSON.stringify({
+    pid: process.pid, runId: 'old-active', startedAt: new Date().toISOString(),
+  }));
+  await fs.writeFile(path.join(activeDir, 'meta.json'), JSON.stringify({ goal: 'active' }));
+  await fs.writeFile(path.join(activeDir, 'events.jsonl'), '{}\n');
+  await fs.writeFile(path.join(finishedDir, 'best.json'), JSON.stringify({
+    goal: 'finished', best: { score: 1 }, history: [],
+  }));
+  const old = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+  await fs.utimes(activeDir, old, old);
+  const pruned = await pruneRuns(root, { keep: 1 });
+  assert.deepEqual(pruned.removed, []);
+  assert.equal(pruned.keptActive, 1);
+  assert.equal(await fs.stat(path.join(activeDir, '.claim')).then(() => true, () => false), true);
 });
