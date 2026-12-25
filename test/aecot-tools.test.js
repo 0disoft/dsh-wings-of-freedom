@@ -115,6 +115,18 @@ test('plugin: skips AE-CoT tools when another plugin already provides them', asy
   }
 });
 
+test('plugin: AE-CoT tool schemas do not advertise ignored root or endpoint args', async () => {
+  await withPlugin(async ({ registered }) => {
+    const runProperties = registered.get('aecot_run').parameters.properties;
+    for (const key of ['root', 'baseUrl', 'ollamaUrl']) {
+      assert.equal(Object.hasOwn(runProperties, key), false, `aecot_run must not advertise ${key}`);
+    }
+    for (const name of ['aecot_status', 'aecot_export']) {
+      assert.equal(Object.hasOwn(registered.get(name).parameters.properties, 'root'), false, `${name} must not advertise root`);
+    }
+  });
+});
+
 test('plugin: aecot_run creates a run directory offline, masks secrets, and supports status/export', async () => {
   await withPlugin(async ({ registered, root }) => {
     const { data } = await runTool(registered, 'aecot_run', {

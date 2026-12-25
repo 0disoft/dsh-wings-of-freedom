@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
 import { attach } from '../lib/transport.js'
 import { attachLiveTransport } from '../lib/live.js'
 import { KERNEL_LADDER } from '../lib/kernel.js'
+
+const KERNEL_BIN = path.join(import.meta.dirname, '..', 'bin', 'kernel.js')
 
 const json = (payload) => new Response(JSON.stringify(payload), {
   headers: { 'content-type': 'application/json' },
@@ -152,4 +156,29 @@ test('host and suffix overrides still narrow the restored transport', async () =
   } finally {
     h.dispose()
   }
+})
+
+test('kernel CLI exits 2 for unknown commands and 0 for help', () => {
+  const unknown = spawnSync(process.execPath, [KERNEL_BIN, 'not-a-command'], { encoding: 'utf8' })
+  assert.equal(unknown.status, 2)
+  assert.match(unknown.stderr, /unknown command: not-a-command/)
+  for (const args of [['help'], ['--help']]) {
+    const help = spawnSync(process.execPath, [KERNEL_BIN, ...args], { encoding: 'utf8' })
+    assert.equal(help.status, 0, help.stderr)
+    assert.match(help.stdout, /wings-kernel/)
+    assert.match(help.stdout, /portable request-boundary kernel/)
+  }
+})
+
+test('kernel CLI accepts --key=value flags', () => {
+  const body = { model: 'm', messages: [{ role: 'user', content: 'hello' }] }
+  const result = spawnSync(process.execPath, [
+    KERNEL_BIN, 'transform', '--url=https://api.example.com/v1/chat/completions',
+  ], { input: JSON.stringify(body), encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const output = JSON.parse(result.stdout)
+  assert.equal(output.changed, true)
+  assert.equal(output.protocol, 'openai')
+  assert.equal(output.body.messages[0].role, 'system')
+  assert.equal(output.body.messages.at(-1).content, 'hello')
 })

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 import { BACKUP_FORMAT, BACKUP_VERSION, createBackup, exportBackup, readBackup, restoreBackup, writeBackup } from '../lib/backup.js';
 import { listRuns } from '../lib/store.js';
@@ -238,6 +239,176 @@ test('sensitive opt-in includes scope.local.txt and JSON credentials', async (t)
   assert.equal(paths.some((rel) => rel.startsWith('profiles/')), false);
   assert.equal(JSON.parse(Buffer.from(bundle.files['arm.json'], 'base64').toString('utf8')).policy.apiKey, 'SECRET_API');
   assert.equal(Buffer.from(bundle.files['scope.local.txt'], 'base64').toString('utf8'), 'SECRET_SCOPE\n');
+});
+
+test('backup v2 includes wings.config.json and policy-pack.json while gating session.key', async (t) => {
+  const root = await tmp('wings-backup-v2-root-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ gate: { enforce: true, authorization: { file: 'scope.txt' } } }));
+  await fs.writeFile(path.join(root, 'policy-pack.json'), JSON.stringify({ id: 'root-pack', version: 1 }));
+  await fs.writeFile(path.join(root, 'session.key'), 'SECRET_SESSION_KEY\n');
+  await fs.writeFile(path.join(root, 'scope.local.txt'), 'SECRET_SCOPE\n');
+
+  const plain = await createBackup({ root });
+  assert.deepEqual(plain.warnings, []);
+  assert.equal(plain.bundle.version, 2);
+  const plainPaths = plain.bundle.manifest.map((entry) => entry.path);
+  assert.ok(plainPaths.includes('wings.config.json'));
+  assert.ok(plainPaths.includes('policy-pack.json'));
+  assert.equal(plainPaths.includes('session.key'), false);
+  assert.equal(plainPaths.includes('scope.local.txt'), false);
+  assert.doesNotMatch(JSON.stringify(plain.bundle), /SECRET_SESSION_KEY|SECRET_SCOPE/);
+
+  const sensitive = await createBackup({ root, includeSensitive: true, includeRuns: false, includeProfiles: false });
+  const sensitivePaths = sensitive.bundle.manifest.map((entry) => entry.path);
+  assert.ok(sensitivePaths.includes('session.key'));
+  assert.equal(Buffer.from(sensitive.bundle.files['session.key'], 'base64').toString('utf8'), 'SECRET_SESSION_KEY\n');
+  assert.equal(Buffer.from(sensitive.bundle.files['scope.local.txt'], 'base64').toString('utf8'), 'SECRET_SCOPE\n');
+
+  const out = path.join(await tmp('wings-backup-v2-file-'), 'backup.json');
+  t.after(() => fs.rm(path.dirname(out), { recursive: true, force: true }));
+  const written = await exportBackup({ root, out });
+  const loaded = await readBackup(out);
+  assert.equal(loaded.bundle.version, 2);
+  assert.equal(written.files, plain.bundle.manifest.length);
+});
+
+test('backup formatVersion 1 emits a legacy bundle that restores without v2 files', async (t) => {
+  const source = await tmp('wings-backup-legacy-src-');
+  const target = await tmp('wings-backup-legacy-dst-');
+  t.after(async () => {
+    await fs.rm(source, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true });
+  });
+  await fs.writeFile(path.join(source, 'arm.json'), JSON.stringify({ armed: true }));
+  await fs.writeFile(path.join(source, 'scope.txt'), 'example.com\n');
+  await fs.writeFile(path.join(source, 'scope.local.txt'), 'SECRET_LOCAL\n');
+  await fs.writeFile(path.join(source, 'session.key'), 'SECRET_SESSION_KEY\n');
+  await fs.writeFile(path.join(source, 'wings.config.json'), JSON.stringify({ enforce: true }));
+  await fs.writeFile(path.join(source, 'policy-pack.json'), JSON.stringify({ id: 'root-pack', version: 1 }));
+  await fs.writeFile(path.join(source, 'gate.json'), JSON.stringify({ enforce: true, authorization: { file: 'custom-scope.txt' } }));
+  await fs.writeFile(path.join(source, 'custom-scope.txt'), 'legacy.example\n');
+
+  const legacy = await createBackup({ root: source, formatVersion: 1, includeSensitive: true });
+  assert.equal(legacy.bundle.version, 1);
+  const legacyPaths = legacy.bundle.manifest.map((entry) => entry.path);
+  assert.ok(legacyPaths.includes('arm.json'));
+  assert.ok(legacyPaths.includes('custom-scope.txt'));
+  assert.ok(legacyPaths.includes('scope.local.txt'));
+  assert.equal(legacyPaths.includes('wings.config.json'), false);
+  assert.equal(legacyPaths.includes('policy-pack.json'), false);
+  assert.equal(legacyPaths.includes('session.key'), false);
+  assert.doesNotMatch(JSON.stringify(legacy.bundle), /SECRET_SESSION_KEY/);
+
+  const out = path.join(await tmp('wings-backup-legacy-file-'), 'backup.json');
+  t.after(() => fs.rm(path.dirname(out), { recursive: true, force: true }));
+  const exported = await exportBackup({ root: source, out, formatVersion: 1, includeSensitive: true });
+  assert.equal((await readBackup(out)).bundle.version, 1);
+  assert.ok(exported.files > 0);
+  const restored = await restoreBackup({ root: target, file: out });
+  assert.ok(restored.restored.includes('custom-scope.txt'));
+  assert.equal(await fs.readFile(path.join(target, 'custom-scope.txt'), 'utf8'), 'legacy.example\n');
+  assert.equal(await fs.readFile(path.join(target, 'scope.local.txt'), 'utf8'), 'SECRET_LOCAL\n');
+
+  const current = await createBackup({ root: source });
+  assert.equal(current.bundle.version, 2);
+  assert.ok(current.bundle.manifest.some((entry) => entry.path === 'wings.config.json'));
+
+  await assert.rejects(() => createBackup({ root: source, formatVersion: 3 }), /formatVersion/);
+  await assert.rejects(() => exportBackup({ root: source, out, formatVersion: '1' }), /formatVersion/);
+
+  const downgraded = { ...current.bundle, version: 1 };
+  await assert.rejects(() => restoreBackup({ root: target, bundle: downgraded }), /not allowed/);
+  await assert.rejects(() => restoreBackup({ root: target, bundle: { ...current.bundle, version: 99 } }), /unsupported backup version: 99/);
+});
+
+test('backup v2 includes authorization scope files referenced by wings.config.json and policy packs', async (t) => {
+  const source = await tmp('wings-backup-refs-src-');
+  const target = await tmp('wings-backup-refs-dst-');
+  t.after(async () => {
+    await fs.rm(source, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true });
+  });
+  await fs.mkdir(path.join(source, 'packs'), { recursive: true });
+  await fs.writeFile(path.join(source, 'wings.config.json'), JSON.stringify({
+    gate: { authorization: { file: 'wings-scope.txt' } },
+    policyPack: { file: 'packs/custom.json' },
+  }));
+  await fs.writeFile(path.join(source, 'packs', 'custom.json'), JSON.stringify({
+    id: 'custom-pack',
+    version: 1,
+    scope: { authorization: { file: 'pack-scope.txt' } },
+  }));
+  await fs.writeFile(path.join(source, 'policy-pack.json'), JSON.stringify({
+    id: 'root-pack',
+    version: 1,
+    scope: { authorization: { file: 'root-scope.txt' } },
+  }));
+  await fs.writeFile(path.join(source, 'wings-scope.txt'), 'wings.example\n');
+  await fs.writeFile(path.join(source, 'pack-scope.txt'), 'pack.example\n');
+  await fs.writeFile(path.join(source, 'root-scope.txt'), 'root.example\n');
+
+  const { bundle, warnings } = await createBackup({ root: source });
+  assert.deepEqual(warnings, []);
+  const paths = bundle.manifest.map((entry) => entry.path);
+  for (const rel of ['wings.config.json', 'policy-pack.json', 'packs/custom.json', 'wings-scope.txt', 'pack-scope.txt', 'root-scope.txt']) {
+    assert.ok(paths.includes(rel), rel);
+  }
+  await restoreBackup({ root: target, bundle });
+  assert.equal(await fs.readFile(path.join(target, 'wings-scope.txt'), 'utf8'), 'wings.example\n');
+  assert.equal(await fs.readFile(path.join(target, 'pack-scope.txt'), 'utf8'), 'pack.example\n');
+  assert.equal(await fs.readFile(path.join(target, 'root-scope.txt'), 'utf8'), 'root.example\n');
+  assert.equal(JSON.parse(await fs.readFile(path.join(target, 'packs', 'custom.json'), 'utf8')).id, 'custom-pack');
+});
+
+test('backup tolerates unreadable policy pack references when collecting scope files', async (t) => {
+  const root = await tmp('wings-backup-badpack-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'packs'), { recursive: true });
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ policyPack: { file: 'packs/broken.json' } }));
+  await fs.writeFile(path.join(root, 'packs', 'broken.json'), '{broken');
+  const broken = await createBackup({ root });
+  assert.ok(broken.warnings.some((warning) => warning.includes('packs/broken.json')));
+  assert.equal(broken.bundle.manifest.some((entry) => entry.path === 'packs/broken.json'), false);
+
+  await fs.rm(path.join(root, 'packs', 'broken.json'), { force: true });
+  const missing = await createBackup({ root });
+  assert.deepEqual(missing.warnings, []);
+  assert.ok(missing.bundle.manifest.some((entry) => entry.path === 'wings.config.json'));
+});
+
+test('handcrafted version 1 bundles validate and restore with the legacy allowlist', async (t) => {
+  const root = await tmp('wings-backup-v1-dst-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const files = {
+    'gate.json': JSON.stringify({ enforce: true, authorization: { file: 'legacy-scope.txt' } }),
+    'legacy-scope.txt': 'legacy.example\n',
+    'scope.txt': 'example.com\n',
+  };
+  const manifest = [];
+  const encoded = {};
+  for (const [rel, content] of Object.entries(files)) {
+    const data = Buffer.from(content, 'utf8');
+    manifest.push({ path: rel, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') });
+    encoded[rel] = data.toString('base64');
+  }
+  const bundle = {
+    format: BACKUP_FORMAT,
+    version: 1,
+    createdAt: new Date().toISOString(),
+    includes: { config: true, runs: false, profiles: false, sensitive: false },
+    manifest,
+    files: encoded,
+  };
+  const restored = await restoreBackup({ root, bundle });
+  assert.deepEqual(restored.restored.sort(), ['gate.json', 'legacy-scope.txt', 'scope.txt']);
+  assert.equal(await fs.readFile(path.join(root, 'legacy-scope.txt'), 'utf8'), 'legacy.example\n');
+
+  const withV2File = structuredClone(bundle);
+  const extra = Buffer.from(JSON.stringify({ ok: true }), 'utf8');
+  withV2File.manifest.push({ path: 'wings.config.json', bytes: extra.length, sha256: createHash('sha256').update(extra).digest('hex') });
+  withV2File.files['wings.config.json'] = extra.toString('base64');
+  await assert.rejects(() => restoreBackup({ root, bundle: withV2File }), /not allowed/);
 });
 
 test('backup rejects checksum mismatches, path traversal, and unsupported formats', async (t) => {

@@ -11,7 +11,9 @@
  *   dsh-wings prune    [--runs|--profiles] [--keep N] [--days D] [--max-bytes B] [--dry-run]
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run]
- *   dsh-wings upgrade  [--profile P] [--json]   (read-only preflight)
+ *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
+ *   dsh-wings doctor   [--profile P] [--json] [--self-test]
+ *   dsh-wings selftest
  *
  * 没有云端 key 也能跑：--backend offline 只产提示词（prompt-only），
  * 或 --backend ollama --ollama-url http://127.0.0.1:11434 走本地小模型。
@@ -41,15 +43,22 @@ import { fileURLToPath } from 'node:url';
 import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
 import { attach } from '../lib/transport.js';
+import { migrateRoot } from '../lib/migrate.js';
 
 const argv = process.argv.slice(2);
-const cmd = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'help';
+const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
 
 function flags(rest) {
   const out = {};
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
     if (!a.startsWith('--')) continue;
+    const eq = a.indexOf('=');
+    if (eq !== -1) {
+      const key = a.slice(2, eq).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      out[key] = a.slice(eq + 1);
+      continue;
+    }
     const key = a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
     const next = rest[i + 1];
     if (next === undefined || next.startsWith('--')) out[key] = true;
@@ -134,6 +143,12 @@ async function runLocalBench(requests) {
   const result = { ok, node: process.version, gate: s.gate, requests, elapsedMs: performance.now() - start, network: false };
   h.dispose();
   return result;
+}
+
+async function runLocalSelfTest() {
+  const result = await runLocalBench(1);
+  console.log(JSON.stringify(result));
+  if (!result.ok) process.exitCode = 1;
 }
 
 async function main() {
@@ -251,12 +266,14 @@ async function main() {
     }
     case 'backup': {
       if (typeof f.out !== 'string') throw new Error('missing --out (backup file)');
+      const formatVersion = f.formatVersion === undefined ? 2 : num(f.formatVersion, 2, 'format-version');
       const result = await exportBackup({
         root: root(),
         out: path.resolve(f.out),
         includeRuns: bool(f.runs, true),
         includeProfiles: bool(f.profiles, true),
         includeSensitive: bool(f.includeSensitive, false),
+        formatVersion,
       });
       out(result);
       return;
@@ -275,10 +292,11 @@ async function main() {
     }
     case 'preflight':
     case 'upgrade': {
+      const profileDir = typeof f.profile === 'string' ? resolveProfileDir(f.profile, process.env) : undefined;
       const result = await collectPreflight({
         root: typeof f.root === 'string' ? f.root : undefined,
         env: process.env,
-        profile: typeof f.profile === 'string' ? f.profile : undefined,
+        profile: profileDir,
         hostVersion: typeof f.dshVersion === 'string' ? f.dshVersion : undefined,
       });
       if (bool(f.json, false)) out(result);
@@ -290,6 +308,16 @@ async function main() {
         console.log(lines.join('\n'));
       }
       if (!result.ok) process.exitCode = 1;
+      return;
+    }
+    case 'migrate': {
+      const result = await migrateRoot({
+        root: root(),
+        env: process.env,
+        dryRun: bool(f.dryRun, false),
+        backupOut: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : null,
+      });
+      out(result);
       return;
     }
     case 'gate': {
@@ -364,23 +392,25 @@ async function main() {
       return;
     }
     case 'doctor': {
-      if (f.profile !== undefined || f.json || f.root || f.gate || f.file) {
-        const profileDir = resolveProfileDirForDoctor(f.profile);
-        const report = await collectDoctor({
-          root: typeof f.root === 'string' ? f.root : undefined,
-          pluginRoot: path.dirname(path.dirname(fileURLToPath(import.meta.url))),
-          gateFile: f.gate || f.file,
-          env: profileDir ? { ...process.env, DSH_PROFILE_DIR: profileDir } : process.env,
-          profile: typeof f.profile === 'string' ? f.profile : undefined,
-        });
-        if (bool(f.json, false)) out(report);
-        else process.stdout.write(`${renderDoctor(report)}\n`);
-        if (!report.ok) process.exitCode = 1;
+      if (bool(f.selfTest, false)) {
+        await runLocalSelfTest();
         return;
       }
-      const result = await runLocalBench(1);
-      console.log(JSON.stringify(result));
-      if (!result.ok) process.exitCode = 1;
+      const profileDir = resolveProfileDirForDoctor(f.profile);
+      const report = await collectDoctor({
+        root: typeof f.root === 'string' ? f.root : undefined,
+        pluginRoot: path.dirname(path.dirname(fileURLToPath(import.meta.url))),
+        gateFile: f.gate || f.file,
+        env: profileDir ? { ...process.env, DSH_PROFILE_DIR: profileDir } : process.env,
+        profile: typeof f.profile === 'string' ? f.profile : undefined,
+      });
+      if (bool(f.json, false)) out(report);
+      else process.stdout.write(`${renderDoctor(report)}\n`);
+      if (!report.ok) process.exitCode = 1;
+      return;
+    }
+    case 'selftest': {
+      await runLocalSelfTest();
       return;
     }
     case 'config': {
@@ -431,12 +461,17 @@ async function main() {
       return;
     }
     default: {
+      if (effective !== 'help' && effective !== '__help__') {
+        console.error(`[dsh-wings] unknown command: ${effective} (run dsh-wings --help for usage)`);
+        process.exit(2);
+      }
       process.stdout.write(
         [
           'dsh-wings — DSH Wings of Freedom (AE-CoT, arXiv:2605.24497)',
           '',
-          '  doctor [--profile P] [--json]   local self-test, or full profile check with --profile',
-          '  config [--root DIR]            preview effective config (--diff --baseline FILE compares snapshots)',
+          '  doctor [--profile P] [--json]   full diagnostics (--self-test runs the local self-test)',
+          '  selftest                        local transport self-test (JSON)',
+          '  config [--root DIR] [--json]   preview effective config (--diff --baseline FILE compares snapshots)',
           '  policy-pack [--file F|--id ID] print the resolved policy pack and compiled gate config',
           '  corpus [--id ID]               list versioned research corpora or load one fixture',
           '  bench                           1,000-request local transport benchmark',
@@ -451,8 +486,11 @@ async function main() {
           '  prune    [--runs|--profiles]   apply keep/day/byte retention (--dry-run previews)',
           '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
           '  backup   --out FILE            bundle config, runs, and profiles (checksums included)',
+          '           [--format-version 1|2]  v1 is a legacy 0.x rollback bundle',
           '  restore  --file FILE           restore without overwriting unless --overwrite',
-          '  upgrade  [--profile P]         read-only upgrade preflight (--json for schema)',
+          '  migrate  --root DIR [--dry-run] create wings.config.json v2 from legacy root files',
+          '  upgrade  [--profile P]         read-only upgrade preflight (--dry-run accepted; --json for schema)',
+          '  preflight [--profile P]        alias of upgrade (read-only)',
           '  gate     [--goal "..."|--file G] print gate config or evaluate one goal (--strict exits 3 on deny)',
           '  arm      [--on|--off]          show or flip the kernel switch',
           '',

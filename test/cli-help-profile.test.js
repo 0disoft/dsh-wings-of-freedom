@@ -121,3 +121,41 @@ test('--profile 认名字也认路径（名字按 ~/.dsh/profiles/<名> 展开�
   assert.ok(!/profiles[\\/]web/.test(r.stdout.split('\n').find((l) => l.includes('profile 依赖')) ?? ''),
     'doctor 仍然在报 web profile');
 });
+
+test('doctor 无参数运行完整诊断，--json 输出诊断报告', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-doctor-full-'));
+  const root = path.join(home, 'data');
+  await fs.mkdir(root, { recursive: true });
+  const env = { HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '', AECOT_ROOT: root };
+  try {
+    const text = await runCli(['doctor'], { env });
+    assert.equal(text.code, 0, text.stderr);
+    assert.match(text.stdout, /dsh-wings doctor/);
+    assert.match(text.stdout, /插件文件/);
+    assert.equal(/^\s*\{/.test(text.stdout), false, 'doctor without --json must render text diagnostics');
+
+    const json = await runCli(['doctor', '--json'], { env });
+    assert.equal(json.code, 0, json.stderr);
+    const report = JSON.parse(json.stdout);
+    assert.equal(report.root, root);
+    assert.ok(Array.isArray(report.checks));
+    assert.ok(report.checks.some((check) => check.id === 'plugin'));
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('selftest 与 doctor --self-test 保留旧的本地自检输出形状', async () => {
+  for (const args of [['selftest'], ['doctor', '--self-test']]) {
+    const r = await runCli(args);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    const result = JSON.parse(r.stdout);
+    assert.deepEqual(Object.keys(result).sort(), ['elapsedMs', 'gate', 'network', 'node', 'ok', 'requests']);
+    assert.equal(result.ok, true);
+    assert.equal(result.gate, true);
+    assert.equal(result.requests, 1);
+    assert.equal(result.network, false);
+    assert.equal(typeof result.elapsedMs, 'number');
+  }
+});

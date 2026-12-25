@@ -5,6 +5,7 @@ import { attachRoutes, isAuthorizedRequest, ROUTE_PREFIX } from './lib/routes.js
 import { registerAecotTools } from './lib/aecot-tools.js'
 import { registerAbCommand } from './lib/command.js'
 import { registerInstance, runtimeRegistry } from './lib/instances.js'
+import { createExtensionHost } from './lib/extension-host.js'
 
 export { parseAbArgs, runAb } from './lib/command.js'
 export { createInstance, registerInstance, runtimeRegistry } from './lib/instances.js'
@@ -91,7 +92,8 @@ export function apply(ctx, config = {}) {
   const root = resolveDataRoot(null, config)
   const arm = createArm({ root, defaultArmed: config.armed !== false })
   const instanceId = String(config.instanceId ?? config.instance ?? 'default')
-  const handle = attach(globalThis, { ...config, root, arm, instanceId, scopedAudit: config.scopedAudit === true, watch: config.watch !== false })
+  const extensions = config.extensions ?? createExtensionHost()
+  const handle = attach(globalThis, { ...config, root, arm, instanceId, extensions, scopedAudit: config.scopedAudit === true, watch: config.watch !== false })
   registerInstance(instanceId, {
     handle,
     root,
@@ -137,7 +139,7 @@ export function apply(ctx, config = {}) {
   })
   const registerTools = (host) => {
     if (!host?.tools || typeof host.tools.register !== 'function') return
-    registerAecotTools(host, { ctx, config, root, gate: handle.gate })
+    registerAecotTools(host, { ctx, config, root, gate: handle.gate, extensions })
   }
   if (typeof ctx.inject === 'function') {
     ctx.inject(['tools'], (sub) => registerTools(sub))

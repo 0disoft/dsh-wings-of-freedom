@@ -7,9 +7,12 @@ import { spawn } from 'node:child_process';
 
 const BIN = path.join(import.meta.dirname, '..', 'bin', 'aecot.js');
 
-function runCli(args) {
+function runCli(args, { env } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [BIN, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [BIN, ...args], {
+      env: env ? { ...process.env, ...env } : process.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -118,4 +121,50 @@ test('CLI rejects non-numeric run limits', async (t) => {
   const maxCalls = await runCli(['run', '--root', root, '--goal', 'x', '--backend', 'offline', '--max-calls', 'abc']);
   assert.equal(maxCalls.code, 2);
   assert.match(maxCalls.stderr, /max-calls/);
+});
+
+test('CLI rejects unknown commands and keeps help at exit 0', async () => {
+  const unknown = await runCli(['not-a-command']);
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.stderr, /unknown command: not-a-command/);
+  assert.equal(unknown.stdout, '');
+  for (const args of [['help'], ['--help']]) {
+    const result = await runCli(args);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /dsh-wings — DSH Wings of Freedom/);
+    assert.match(result.stdout, /\bselftest\b/);
+  }
+});
+
+test('CLI accepts --key=value flags for config JSON and preflight dry-run', async (t) => {
+  const root = await tmp('wings-cli-contract-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const config = await runCli(['config', `--root=${root}`, '--json']);
+  assert.equal(config.code, 0, config.stderr);
+  const snapshot = JSON.parse(config.stdout);
+  assert.equal(snapshot.root.path, root);
+  assert.equal(snapshot.root.source, 'explicit');
+
+  const before = await fs.readdir(root);
+  const preflight = await runCli(['preflight', `--root=${root}`, '--dry-run', '--json']);
+  assert.equal(preflight.code, 0, preflight.stderr);
+  const report = JSON.parse(preflight.stdout);
+  assert.equal(report.schema, 'wings-preflight/v1');
+  assert.deepEqual(await fs.readdir(root), before);
+});
+
+test('CLI preflight resolves --profile names before collecting checks', async (t) => {
+  const root = await tmp('wings-cli-preflight-root-');
+  const home = await tmp('wings-cli-preflight-home-');
+  t.after(async () => {
+    for (const dir of [root, home]) await fs.rm(dir, { recursive: true, force: true });
+  });
+  const result = await runCli(['preflight', '--root', root, '--profile', 'web', '--json'], {
+    env: { HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '' },
+  });
+  assert.equal(result.code, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  const check = report.checks.find((item) => item.id === 'profile');
+  const expected = path.join(home, '.dsh', 'profiles', 'web');
+  assert.ok(check.detail.includes(expected), `preflight did not resolve profile path: ${check.detail}`);
 });
