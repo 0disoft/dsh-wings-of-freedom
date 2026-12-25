@@ -87,7 +87,7 @@ export function route(handle, routes) {
 export function apply(ctx, config = {}) {
   const root = resolveDataRoot(null, config)
   const arm = createArm({ root, defaultArmed: config.armed !== false })
-  const handle = attach(globalThis, { ...config, root, arm })
+  const handle = attach(globalThis, { ...config, root, arm, watch: config.watch !== false })
   let routes = null
   try {
     routes = attachRoutes(ctx, {
