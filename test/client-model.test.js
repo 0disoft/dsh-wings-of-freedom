@@ -229,6 +229,7 @@ test('action controller drives API calls and state setters', async () => {
     policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' },
     gateGoal: 'lab target', goal: 'a goal', form: { backend: 'auto' }, profileId: '', prog: null,
     audit: { items: [{ requestId: 'a', model: 'm' }] }, auditLog: 'live', auditQuery: '', auditModel: '', auditLevel: '', auditStatus: '', auditScope: 'agent-a',
+    scopeLevel: 'agent', scopeId: 'agent-editor', scopeArmed: 'off', scopePreset: 'creative',
     compareA: 'r1', compareB: 'r2', hub: { runs: [{ id: 'r1' }, { id: 'r2' }] },
   };
   const sets = {};
@@ -272,6 +273,11 @@ test('action controller drives API calls and state setters', async () => {
   assert.equal(sets.PolicyPack.at(-1).policyPack.id, 'builtin');
   await actions.loadEval();
   assert.equal(sets.EvalSummary.at(-1).items[0].id, 'offline');
+  await actions.saveScope();
+  assert.equal(sets.Scopes.at(-1).instance, 'default');
+  assert.equal(toasts.at(-1), STR.en.scopeSaved);
+  await actions.clearScope();
+  assert.equal(toasts.at(-1), STR.en.scopeCleared);
   await actions.copyAudit('csv');
   assert.match(copied.at(-1), /requestId/);
   actions.copyScopeTemplate();

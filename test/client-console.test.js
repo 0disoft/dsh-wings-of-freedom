@@ -211,6 +211,27 @@ test('Control tab shows onboarding steps and model probe feedback', async () => 
   await button('Copy scope template').props.onClick();
   await flush();
   assert.match(app.clipboard.at(-1), /Add authorized public targets/);
+  const scopeInput = walk(app.tree).find((node) => node.type === 'input' && node.props.placeholder === 'agent-id');
+  assert.ok(scopeInput, 'scope editor input should be visible in Control');
+  scopeInput.props.onChange({ target: { value: 'agent-editor' } });
+  const presetInput = walk(app.tree).find((node) => node.type === 'input' && node.props.placeholder === 'route');
+  assert.ok(presetInput, 'scope editor preset input should be visible in Control');
+  presetInput.props.onChange({ target: { value: 'creative' } });
+  app.requestRender();
+  await button('Save scope').props.onClick();
+  await flush();
+  app.requestRender();
+  const scopePost = app.fetchCalls.find((call) => call.url.endsWith('/scopes') && call.options?.method === 'POST');
+  assert.ok(scopePost, 'saving a scope should POST to the scopes route');
+  assert.match(scopePost.options.body, /agent-editor/);
+  assert.match(scopePost.options.body, /"preset":"creative"/);
+  assert.match(textOf(app.tree), /Scope saved/);
+  await button('Clear scope').props.onClick();
+  await flush();
+  app.requestRender();
+  const clearPost = app.fetchCalls.filter((call) => call.url.endsWith('/scopes') && call.options?.method === 'POST').at(-1);
+  assert.match(clearPost.options.body, /"action":"clear"/);
+  assert.match(textOf(app.tree), /Scope cleared/);
 });
 
 test('instance and scope selectors drive scoped API requests', async () => {

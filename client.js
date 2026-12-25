@@ -169,6 +169,15 @@ window.__ModuleLoader__.load({
             categories: '카테고리',
             evalSummary: '평가 요약',
             entries: '항목',
+            scopeLevel: '스코프 단계',
+            scopeId: '스코프 ID',
+            scopeArmed: '스코프 무장',
+            scopePreset: '스코프 프리셋',
+            saveScope: '스코프 저장',
+            clearScope: '스코프 삭제',
+            scopeSaved: '스코프를 저장했습니다',
+            scopeCleared: '스코프를 삭제했습니다',
+            inherit: '상속',
             instance: '인스턴스',
             scope: '스코프',
             allScopes: '전체 스코프',
@@ -345,6 +354,15 @@ window.__ModuleLoader__.load({
             categories: 'Categories',
             evalSummary: 'Eval summary',
             entries: 'Entries',
+            scopeLevel: 'Scope level',
+            scopeId: 'Scope ID',
+            scopeArmed: 'Scope arm',
+            scopePreset: 'Scope preset',
+            saveScope: 'Save scope',
+            clearScope: 'Clear scope',
+            scopeSaved: 'Scope saved',
+            scopeCleared: 'Scope cleared',
+            inherit: 'Inherit',
             instance: 'Instance',
             scope: 'Scope',
             allScopes: 'All scopes',
@@ -521,6 +539,15 @@ window.__ModuleLoader__.load({
             categories: '分类',
             evalSummary: '评估摘要',
             entries: '条目',
+            scopeLevel: '范围层级',
+            scopeId: '范围 ID',
+            scopeArmed: '范围开关',
+            scopePreset: '范围预设',
+            saveScope: '保存范围',
+            clearScope: '清除范围',
+            scopeSaved: '范围已保存',
+            scopeCleared: '范围已清除',
+            inherit: '继承',
             instance: '实例',
             scope: '范围',
             allScopes: '全部范围',
@@ -888,6 +915,7 @@ window.__ModuleLoader__.load({
         arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
         auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', auditScope = '', compareA = '', compareB = '',
         auditSince = '', auditUntil = '',
+        scopeLevel = 'agent', scopeId = '', scopeArmed = 'inherit', scopePreset = '',
         hub,
       } = state
       const toastNow = typeof toast === 'function' ? toast : () => {}
@@ -1081,6 +1109,25 @@ window.__ModuleLoader__.load({
         async loadScopes() {
           return busyRun(async () => {
             setScopes(await api('scopes'))
+          })
+        },
+
+        async saveScope() {
+          return busyRun(async () => {
+            const payload = { level: scopeLevel, id: String(scopeId || '').trim() }
+            if (scopeArmed !== 'inherit') payload.armed = scopeArmed === 'on'
+            if (String(scopePreset || '').trim()) payload.policy = { preset: String(scopePreset).trim() }
+            const out = await api('scopes', payload)
+            setScopes(out)
+            toastNow(t.scopeSaved)
+          })
+        },
+
+        async clearScope() {
+          return busyRun(async () => {
+            const out = await api('scopes', { action: 'clear', level: scopeLevel, id: String(scopeId || '').trim() })
+            setScopes(out)
+            toastNow(t.scopeCleared)
           })
         },
 
@@ -1337,6 +1384,10 @@ window.__ModuleLoader__.load({
       const [scopes, setScopes] = useState(null)
       const [policyPack, setPolicyPack] = useState(null)
       const [evalSummary, setEvalSummary] = useState(null)
+      const [scopeLevel, setScopeLevel] = useState('agent')
+      const [scopeId, setScopeId] = useState('')
+      const [scopeArmed, setScopeArmed] = useState('inherit')
+      const [scopePreset, setScopePreset] = useState('')
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
       const api = createApi({ query: instanceId && instanceId !== 'default' ? { instance: instanceId } : {} })
@@ -1362,6 +1413,7 @@ window.__ModuleLoader__.load({
         state: {
           arm, preset, policy, gateGoal, goal, form, profileId, prog,
           audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil, auditScope,
+          scopeLevel, scopeId, scopeArmed, scopePreset,
           compareA, compareB, hub,
         },
         setters: {
@@ -1653,6 +1705,16 @@ window.__ModuleLoader__.load({
           h('section', { className: 'wf-section' },
             h('div', { className: 'wf-section-head' },
               h('h3', { className: 'wf-h3' }, t.scopes),
+            ),
+            h('div', { className: 'wf-row' },
+              field(t.scopeLevel, selectEl(scopeLevel, [['instance', 'instance'], ['workspace', 'workspace'], ['agent', 'agent'], ['session', 'session']], setScopeLevel, { disabled: busy, 'aria-label': t.scopeLevel })),
+              field(t.scopeId, textInput(scopeId, setScopeId, 'agent-id')),
+              field(t.scopeArmed, selectEl(scopeArmed, [['inherit', t.inherit], ['on', t.armed], ['off', t.disarmed]], setScopeArmed, { disabled: busy, 'aria-label': t.scopeArmed })),
+              field(t.scopePreset, textInput(scopePreset, setScopePreset, 'route')),
+            ),
+            h('div', { className: 'wf-row' },
+              h('button', { className: 'wf-btn primary', disabled: busy || !String(scopeId).trim() || (scopeArmed === 'inherit' && !String(scopePreset).trim()), onClick: actions.saveScope }, t.saveScope),
+              h('button', { className: 'wf-btn', disabled: busy || !String(scopeId).trim(), onClick: actions.clearScope }, t.clearScope),
             ),
             scopeEntries.length
               ? h('div', { className: 'wf-stack' },
