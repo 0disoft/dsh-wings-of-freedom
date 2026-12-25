@@ -1,7 +1,18 @@
 window.__ModuleLoader__.load({
   id: '@0disoft/dsh-wings-of-freedom',
   factory(require) {
-    const { createElement: h, useState, useEffect } = require('react')
+    const React = require('react')
+    const { createElement: h, useState, useEffect } = React
+    const useReducer = React.useReducer || ((reducer, initial) => {
+      const [value, setValue] = useState(typeof initial === 'function' ? initial() : initial)
+      return [value, (action) => setValue((previous) => reducer(previous, action))]
+    })
+    const useMemo = React.useMemo || ((factory) => factory())
+    const useCallback = React.useCallback || ((fn) => fn)
+    const useRef = React.useRef || ((initial) => {
+      const [box] = useState({ current: initial })
+      return box
+    })
     // <client-model>
     /** Client i18n dictionaries, scenes, and language helpers. */
     const LANGS = [
@@ -207,6 +218,37 @@ window.__ModuleLoader__.load({
             doctorError: '진단 실패',
             scopeExample: '로컬 대상, 한 줄에 하나',
             parameters: '실행 설정',
+            tabJobs: '작업',
+            liveMode: '실시간 SSE',
+            pollingMode: '폴링',
+            cancelRequests: '요청 취소',
+            requestsCancelled: '요청을 취소했습니다',
+            jobs: '작업',
+            noJobs: '작업이 없습니다',
+            selectJob: '작업을 선택하면 이벤트를 표시합니다',
+            jobEvents: '작업 이벤트',
+            noJobEvents: '작업 이벤트가 없습니다',
+            loadMoreEvents: '이벤트 더보기',
+            cancelJob: '작업 취소',
+            resumeJob: '작업 재개',
+            jobCancelled: '작업을 취소했습니다',
+            jobResumed: '작업을 재개했습니다',
+            jobId: '작업 ID',
+            jobRunId: '실행 ID',
+            jobLane: '레인',
+            jobUpdated: '갱신',
+            jobDetail: '작업 상세',
+            policyPlan: '정책 계획',
+            loadPolicyPlan: '정책 계획 불러오기',
+            policyPlanEmpty: '정책 계획을 불러오지 않았습니다',
+            policyPlanApplied: '적용 항목',
+            evalBaseline: '평가 기준선',
+            evalNoBaseline: '기준선 정보가 없습니다',
+            evalScenario: '평가 시나리오',
+            baselineRows: '행',
+            baselineKernel: '커널',
+            scenarioChecks: '검사',
+            scenarioFailed: '실패',
       },
       en: {
         language: 'Language',
@@ -405,6 +447,37 @@ window.__ModuleLoader__.load({
             doctorError: 'Diagnosis failed',
             scopeExample: 'Local targets, one per line',
             parameters: 'Parameters',
+            tabJobs: 'Jobs',
+            liveMode: 'Live SSE',
+            pollingMode: 'Polling',
+            cancelRequests: 'Cancel requests',
+            requestsCancelled: 'Requests cancelled',
+            jobs: 'Jobs',
+            noJobs: 'No jobs yet',
+            selectJob: 'Select a job to view its events',
+            jobEvents: 'Job events',
+            noJobEvents: 'No job events',
+            loadMoreEvents: 'Load more events',
+            cancelJob: 'Cancel job',
+            resumeJob: 'Resume job',
+            jobCancelled: 'Job cancelled',
+            jobResumed: 'Job resumed',
+            jobId: 'Job ID',
+            jobRunId: 'Run ID',
+            jobLane: 'Lane',
+            jobUpdated: 'Updated',
+            jobDetail: 'Job detail',
+            policyPlan: 'Policy plan',
+            loadPolicyPlan: 'Load policy plan',
+            policyPlanEmpty: 'No policy plan loaded',
+            policyPlanApplied: 'Applied',
+            evalBaseline: 'Eval baseline',
+            evalNoBaseline: 'No baseline',
+            evalScenario: 'Eval scenario',
+            baselineRows: 'Rows',
+            baselineKernel: 'Kernel',
+            scenarioChecks: 'Checks',
+            scenarioFailed: 'Failed',
       },
       zh: {
         language: '语言',
@@ -603,6 +676,37 @@ window.__ModuleLoader__.load({
             doctorError: '诊断失败',
             scopeExample: '本地目标，每行一个',
             parameters: '运行设置',
+            tabJobs: '任务',
+            liveMode: '实时 SSE',
+            pollingMode: '轮询',
+            cancelRequests: '取消请求',
+            requestsCancelled: '已取消请求',
+            jobs: '任务',
+            noJobs: '暂无任务',
+            selectJob: '选择任务查看事件',
+            jobEvents: '任务事件',
+            noJobEvents: '暂无任务事件',
+            loadMoreEvents: '加载更多事件',
+            cancelJob: '取消任务',
+            resumeJob: '恢复任务',
+            jobCancelled: '已取消任务',
+            jobResumed: '已恢复任务',
+            jobId: '任务 ID',
+            jobRunId: '运行 ID',
+            jobLane: '通道',
+            jobUpdated: '更新',
+            jobDetail: '任务详情',
+            policyPlan: '策略计划',
+            loadPolicyPlan: '加载策略计划',
+            policyPlanEmpty: '尚未加载策略计划',
+            policyPlanApplied: '已应用变更',
+            evalBaseline: '评估基线',
+            evalNoBaseline: '无基线',
+            evalScenario: '评估场景',
+            baselineRows: '行数',
+            baselineKernel: '内核',
+            scenarioChecks: '检查',
+            scenarioFailed: '失败',
       },
     }
     const SCENES = {
@@ -651,6 +755,7 @@ window.__ModuleLoader__.load({
     function createApi({ fetchImpl, base = API, query } = {}) {
       const root = String(base).replace(/\/+$/, '')
       const doFetch = fetchImpl ?? (typeof fetch === 'function' ? fetch : null)
+      const active = new Set()
       const withQuery = (method) => {
         const extra = typeof query === 'function' ? query() : query
         if (!extra || typeof extra !== 'object') return method
@@ -662,25 +767,41 @@ window.__ModuleLoader__.load({
         if (!params.length) return method
         return `${method}${String(method).includes('?') ? '&' : '?'}${params.join('&')}`
       }
-      return async function api(method, body) {
+      async function api(method, body, options = {}) {
         if (typeof doFetch !== 'function') throw Error('fetch unavailable')
-        const options = body === undefined
-          ? { credentials: 'same-origin' }
+        const controller = !options?.signal && typeof AbortController === 'function' ? new AbortController() : null
+        const signal = options?.signal ?? controller?.signal
+        const init = body === undefined
+          ? { credentials: 'same-origin', ...(signal ? { signal } : {}) }
           : {
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'content-type': 'application/json', 'x-wings-action': 'panel' },
               body: JSON.stringify(body),
+              ...(signal ? { signal } : {}),
             }
-        const response = await doFetch(`${root}/${withQuery(method)}`, options)
-        let wire = null
-        try { wire = await response.json() } catch {}
-        if (!response.ok || !wire || !wire.ok) {
-          const message = wire && wire.error && wire.error.message
-          throw Error(message || `HTTP ${response.status}`)
+        if (controller) active.add(controller)
+        try {
+          const response = await doFetch(`${root}/${withQuery(method)}`, init)
+          let wire = null
+          try { wire = await response.json() } catch {}
+          if (!response.ok || !wire || !wire.ok) {
+            const message = wire && wire.error && wire.error.message
+            throw Error(message || `HTTP ${response.status}`)
+          }
+          return wire.value
+        } finally {
+          if (controller) active.delete(controller)
         }
-        return wire.value
       }
+      api.abortAll = () => {
+        for (const controller of [...active]) {
+          try { controller.abort() } catch {}
+        }
+        active.clear()
+      }
+      api.pending = () => active.size
+      return api
     }
 
     function buildPolicyPayload(policy = {}) {
@@ -735,8 +856,9 @@ window.__ModuleLoader__.load({
       return `export?id=${encodeURIComponent(runId)}&format=${encodeURIComponent(format)}&root=${encodeURIComponent(root || '')}`
     }
 
-    function buildAuditPath({ log = 'live', limit = 50, offset = 0, query = '', model = '', level = '', status = '', since = '', until = '', scope = '' } = {}) {
+    function buildAuditPath({ log = 'live', limit = 50, offset = 0, cursor = '', query = '', model = '', level = '', status = '', since = '', until = '', scope = '' } = {}) {
       const parts = [`log=${log === 'gate' ? 'gate' : 'live'}`, `limit=${encodeURIComponent(limit)}`, `offset=${encodeURIComponent(offset)}`]
+      if (cursor !== '' && cursor !== undefined && cursor !== null) parts.push(`cursor=${encodeURIComponent(cursor)}`)
       if (query) parts.push(`q=${encodeURIComponent(query)}`)
       if (model) parts.push(`model=${encodeURIComponent(model)}`)
       if (level) parts.push(`level=${encodeURIComponent(level)}`)
@@ -749,6 +871,48 @@ window.__ModuleLoader__.load({
 
     function buildComparePath(a, b) {
       return `runs/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`
+    }
+
+    function buildJobsPath({ limit = 20, offset = 0, status = '' } = {}) {
+      const parts = [`limit=${encodeURIComponent(limit)}`, `offset=${encodeURIComponent(offset)}`]
+      if (status) parts.push(`status=${encodeURIComponent(status)}`)
+      return `jobs?${parts.join('&')}`
+    }
+
+    function buildRunsPath({ limit = 20, offset = 0, cursor = '' } = {}) {
+      if (cursor !== '' && cursor !== undefined && cursor !== null) {
+        return `runs?limit=${encodeURIComponent(limit)}&cursor=${encodeURIComponent(cursor)}`
+      }
+      return `runs?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`
+    }
+
+    function buildJobPath(id) {
+      return `jobs/${encodeURIComponent(id)}`
+    }
+
+    function buildJobEventsPath(id, { cursor = 0, limit = 100 } = {}) {
+      return `jobs/${encodeURIComponent(id)}/events?cursor=${encodeURIComponent(cursor)}&limit=${encodeURIComponent(limit)}`
+    }
+
+    function buildJobCancelPath(id) {
+      return `jobs/${encodeURIComponent(id)}/cancel`
+    }
+
+    function buildPolicyPlanPath(context = {}) {
+      const parts = []
+      for (const key of ['scope', 'workspace', 'agent', 'session']) {
+        const value = context?.[key]
+        if (value !== undefined && value !== null && String(value).trim()) parts.push(`${key}=${encodeURIComponent(String(value).trim())}`)
+      }
+      return parts.length ? `policy/plan?${parts.join('&')}` : 'policy/plan'
+    }
+
+    function buildEventsPath({ cursor = 0, scope = '', instance = '', types = '', type = '', requestId = '', jobId = '', slowConsumer = '' } = {}) {
+      const parts = [`cursor=${encodeURIComponent(cursor)}`]
+      for (const [key, value] of [['scope', scope], ['instance', instance], ['types', types], ['type', type], ['requestId', requestId], ['jobId', jobId], ['slowConsumer', slowConsumer]]) {
+        if (value !== undefined && value !== null && String(value).trim()) parts.push(`${key}=${encodeURIComponent(String(value).trim())}`)
+      }
+      return `events?${parts.join('&')}`
     }
 
     /** Pure client selectors, formatting, audit export, and diagnostics helpers. */
@@ -943,26 +1107,23 @@ window.__ModuleLoader__.load({
 
 
 
-    function createActions({ api, state = {}, setters = {}, t = STR.en, toast, copyText }) {
+    function createActions({ api, state = {}, setters = {}, t = STR.en, toast, copyText, readState = null }) {
       const {
         setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
         setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
         setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
         setInstances, setScopes, setPolicyPack, setEvalSummary, setLimits,
+        setJobs, setJobsTotal, setJobsNextOffset, setSelectedJob, setJobDetail, setJobEvents, setJobEventsHasMore, setPolicyPlan,
       } = setters
-      const {
-        arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
-        auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', auditScope = '', compareA = '', compareB = '',
-        auditSince = '', auditUntil = '',
-        scopeLevel = 'agent', scopeId = '', scopeArmed = 'inherit', scopePreset = '',
-        scopeRequestsPerMinute = '', scopeMaxConcurrentRequests = '', scopeMaxTargetCallsPerWindow = '',
-        scopeWindowSeconds = '', scopeMaxBytes = '', scopeMaxConcurrentRuns = '', scopeDenyMode = 'inherit',
-        hub,
-      } = state
+      const read = () => {
+        const value = typeof readState === 'function' ? readState() : state
+        return value && typeof value === 'object' ? value : {}
+      }
+      const setValue = (setter, value) => { if (typeof setter === 'function') setter(value) }
       const toastNow = typeof toast === 'function' ? toast : () => {}
       const setError = (error) => setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
 
-      function scopeLimitsPayload() {
+      function scopeLimitsPayload(snapshot = read()) {
         const limits = {}
         const add = (key, value, minimum = 0) => {
           const text = String(value ?? '').trim()
@@ -971,13 +1132,13 @@ window.__ModuleLoader__.load({
           if (!Number.isFinite(n) || n < minimum) throw new Error(`limits.${key} must be >= ${minimum}`)
           limits[key] = n
         }
-        add('requestsPerMinute', scopeRequestsPerMinute)
-        add('maxConcurrentRequests', scopeMaxConcurrentRequests)
-        add('maxTargetCallsPerWindow', scopeMaxTargetCallsPerWindow)
-        add('windowSeconds', scopeWindowSeconds, 1)
-        add('maxBytes', scopeMaxBytes)
-        add('maxConcurrentRuns', scopeMaxConcurrentRuns)
-        if (scopeDenyMode === 'reject' || scopeDenyMode === 'queue') limits.denyMode = scopeDenyMode
+        add('requestsPerMinute', snapshot.scopeRequestsPerMinute)
+        add('maxConcurrentRequests', snapshot.scopeMaxConcurrentRequests)
+        add('maxTargetCallsPerWindow', snapshot.scopeMaxTargetCallsPerWindow)
+        add('windowSeconds', snapshot.scopeWindowSeconds, 1)
+        add('maxBytes', snapshot.scopeMaxBytes)
+        add('maxConcurrentRuns', snapshot.scopeMaxConcurrentRuns)
+        if (snapshot.scopeDenyMode === 'reject' || snapshot.scopeDenyMode === 'queue') limits.denyMode = snapshot.scopeDenyMode
         return limits
       }
 
@@ -987,7 +1148,12 @@ window.__ModuleLoader__.load({
         try {
           return await task()
         } catch (error) {
+          if (error && error.name === 'AbortError') {
+            toastNow(t.requestsCancelled || 'Cancelled')
+            return undefined
+          }
           setError(error)
+          return undefined
         } finally {
           setBusy(false)
         }
@@ -1007,6 +1173,23 @@ window.__ModuleLoader__.load({
         }
         const body = await api('presets', { action: 'read', name })
         setPreset({ name: body.name || name, text: String(body.text || ''), mode: body.mode || 'prepend' })
+      }
+
+      function auditQueryFor(overrides = {}) {
+        const snapshot = read()
+        return {
+          log: snapshot.auditLog || 'live',
+          limit: 50,
+          offset: 0,
+          query: snapshot.auditQuery || '',
+          model: snapshot.auditModel || '',
+          level: snapshot.auditLevel || '',
+          status: snapshot.auditStatus || '',
+          since: snapshot.auditSince || '',
+          until: snapshot.auditUntil || '',
+          scope: snapshot.auditScope || '',
+          ...overrides,
+        }
       }
 
       const actions = {
@@ -1045,9 +1228,10 @@ window.__ModuleLoader__.load({
         },
 
         async toggleArm() {
-          if (!arm) return
+          const current = read()
+          if (!current.arm) return
           return busyRun(async () => {
-            const out = await api('arm', { on: !arm.armed })
+            const out = await api('arm', { on: !current.arm.armed })
             setArm((prev) => ({ ...(prev || {}), ...out }))
             setStatus((prev) => (prev ? { ...prev, armed: out.armed } : prev))
             toastNow(out.armed ? t.armed : t.disarmed)
@@ -1063,6 +1247,7 @@ window.__ModuleLoader__.load({
         },
 
         async savePreset() {
+          const preset = read().preset
           const name = String(preset?.name || '').trim()
           if (!name || name === 'route') return
           return busyRun(async () => {
@@ -1074,6 +1259,7 @@ window.__ModuleLoader__.load({
         },
 
         async deletePreset() {
+          const preset = read().preset
           const name = String(preset?.name || '').trim()
           if (!name || name === 'route') return
           return busyRun(async () => {
@@ -1085,7 +1271,7 @@ window.__ModuleLoader__.load({
 
         async savePolicy() {
           return busyRun(async () => {
-            const out = await api('policy', buildPolicyPayload(policy))
+            const out = await api('policy', buildPolicyPayload(read().policy))
             if (out && out.policy) setPolicy((prev) => ({ ...prev, ...out.policy }))
             setArm((prev) => ({ ...(prev || {}), ...(out || {}) }))
             toastNow(t.savedPolicy)
@@ -1093,7 +1279,7 @@ window.__ModuleLoader__.load({
         },
 
         async testGate() {
-          const goalToCheck = String(gateGoal || '').trim()
+          const goalToCheck = String(read().gateGoal || '').trim()
           if (!goalToCheck) return
           return busyRun(async () => {
             const out = await api('gate', { goal: goalToCheck })
@@ -1102,17 +1288,19 @@ window.__ModuleLoader__.load({
         },
 
         async runNow() {
-          if (String(goal || '').trim().length < 4) return
+          const snapshot = read()
+          if (String(snapshot.goal || '').trim().length < 4) return
           return busyRun(async () => {
-            setProg(await api('run', buildRunPayload(goal, form, profileId)))
+            setProg(await api('run', buildRunPayload(snapshot.goal, snapshot.form || {}, snapshot.profileId)))
             toastNow(t.started)
           })
         },
 
         async previewNow() {
-          if (String(goal || '').trim().length < 4) return
+          const snapshot = read()
+          if (String(snapshot.goal || '').trim().length < 4) return
           return busyRun(async () => {
-            setPreview(await api('preview', { goal, seed: form.seed || undefined }))
+            setPreview(await api('preview', { goal: snapshot.goal, seed: (snapshot.form || {}).seed || undefined }))
             toastNow(t.previewRendered)
           })
         },
@@ -1122,9 +1310,10 @@ window.__ModuleLoader__.load({
         },
 
         async collectNow() {
-          if (String(goal || '').trim().length < 4) return
+          const snapshot = read()
+          if (String(snapshot.goal || '').trim().length < 4) return
           return busyRun(async () => {
-            const out = await api('profile', buildProfilePayload(goal, form))
+            const out = await api('profile', buildProfilePayload(snapshot.goal, snapshot.form || {}))
             if (out && out.id) setProfileId(out.id)
             const pf = await api('profiles?limit=30').catch(() => null)
             if (pf && Array.isArray(pf.profiles)) setProfiles(pf.profiles)
@@ -1138,6 +1327,7 @@ window.__ModuleLoader__.load({
         },
 
         async exportReport() {
+          const prog = read().prog
           if (!prog || !prog.runId) return
           try {
             const out = await api(buildExportPath(prog.runId, 'markdown', prog.root || ''))
@@ -1152,9 +1342,14 @@ window.__ModuleLoader__.load({
 
         async loadAudit(offset = 0) {
           return busyRun(async () => {
-            const out = await api(buildAuditPath({
-              log: auditLog, offset, limit: 50, query: auditQuery, model: auditModel, level: auditLevel, status: auditStatus, since: auditSince, until: auditUntil, scope: auditScope,
-            }))
+            const out = await api(buildAuditPath(auditQueryFor({ offset })))
+            setAudit(out)
+          })
+        },
+
+        async loadAuditCursor(cursor) {
+          return busyRun(async () => {
+            const out = await api(buildAuditPath(auditQueryFor({ cursor, offset: 0 })))
             setAudit(out)
           })
         },
@@ -1182,11 +1377,12 @@ window.__ModuleLoader__.load({
         },
 
         async saveScope() {
+          const snapshot = read()
           return busyRun(async () => {
-            const payload = { level: scopeLevel, id: String(scopeId || '').trim() }
-            if (scopeArmed !== 'inherit') payload.armed = scopeArmed === 'on'
-            if (String(scopePreset || '').trim()) payload.policy = { preset: String(scopePreset).trim() }
-            const limits = scopeLimitsPayload()
+            const payload = { level: snapshot.scopeLevel, id: String(snapshot.scopeId || '').trim() }
+            if (snapshot.scopeArmed !== 'inherit') payload.armed = snapshot.scopeArmed === 'on'
+            if (String(snapshot.scopePreset || '').trim()) payload.policy = { preset: String(snapshot.scopePreset).trim() }
+            const limits = scopeLimitsPayload(snapshot)
             if (Object.keys(limits).length) payload.limits = limits
             const out = await api('scopes', payload)
             setScopes(out)
@@ -1196,8 +1392,9 @@ window.__ModuleLoader__.load({
         },
 
         async clearScope() {
+          const snapshot = read()
           return busyRun(async () => {
-            const out = await api('scopes', { action: 'clear', level: scopeLevel, id: String(scopeId || '').trim() })
+            const out = await api('scopes', { action: 'clear', level: snapshot.scopeLevel, id: String(snapshot.scopeId || '').trim() })
             setScopes(out)
             await actions.loadLimits()
             toastNow(t.scopeCleared)
@@ -1210,30 +1407,113 @@ window.__ModuleLoader__.load({
           })
         },
 
+        async loadPolicyPlan(context = {}) {
+          return busyRun(async () => {
+            const out = await api(buildPolicyPlanPath(context))
+            setValue(setPolicyPlan, out)
+          })
+        },
+
         async loadEval() {
           return busyRun(async () => {
             setEvalSummary(await api('eval/summary'))
           })
         },
 
+        async loadJobs(offset = 0) {
+          return busyRun(async () => {
+            const out = await api(buildJobsPath({ offset }))
+            const previous = offset > 0 ? (Array.isArray(read().jobs) ? read().jobs : []) : []
+            const incoming = Array.isArray(out?.jobs) ? out.jobs : []
+            const seen = new Set()
+            const merged = [...previous, ...incoming].filter((job) => {
+              if (!job || !job.id || seen.has(job.id)) return false
+              seen.add(job.id)
+              return true
+            })
+            setValue(setJobs, merged)
+            setValue(setJobsTotal, Number(out?.total) || 0)
+            setValue(setJobsNextOffset, out?.nextOffset ?? null)
+          })
+        },
+
+        async loadJobDetail(id) {
+          if (!id) return
+          return busyRun(async () => {
+            setValue(setJobDetail, await api(`jobs/${encodeURIComponent(id)}`))
+          })
+        },
+
+        async selectJob(id) {
+          if (!id) return
+          setValue(setSelectedJob, id)
+          setValue(setJobEvents, null)
+          await Promise.all([actions.loadJobDetail(id), actions.loadJobEvents(id, 0)])
+        },
+
+        async loadJobEvents(id, cursor = 0) {
+          if (!id) return
+          return busyRun(async () => {
+            const out = await api(buildJobEventsPath(id, { cursor }))
+            const previous = cursor > 0 ? (read().jobEvents?.events || []) : []
+            setValue(setJobEvents, { ...(out || {}), events: [...previous, ...((out && out.events) || [])] })
+            setValue(setJobEventsHasMore, Boolean(out?.hasMore))
+          })
+        },
+
+        async cancelJob(id) {
+          if (!id) return
+          return busyRun(async () => {
+            await api(buildJobCancelPath(id), {})
+            toastNow(t.jobCancelled || 'Job cancelled')
+            await actions.loadJobs()
+            if (read().selectedJob === id) {
+              await actions.loadJobDetail(id)
+              await actions.loadJobEvents(id, 0)
+            }
+          })
+        },
+
+        async resumeJob(job = {}) {
+          const runId = job.runId || job.id
+          if (!runId) return
+          return busyRun(async () => {
+            const body = { resumeFrom: runId }
+            if (job.goal) body.goal = job.goal
+            const out = await api('jobs', body)
+            if (out && out.id) setValue(setSelectedJob, out.id)
+            toastNow(t.jobResumed || 'Job resumed')
+            await actions.loadJobs()
+          })
+        },
+
+        cancelRequests() {
+          try { api.abortAll?.() } catch {}
+          setValue(setBusy, false)
+          toastNow(t.requestsCancelled || 'Requests cancelled')
+        },
+
         async loadCompare() {
-          if (!compareA || !compareB) return
-          return busyRun(async () => { setCompare(await api(buildComparePath(compareA, compareB))) })
+          const snapshot = read()
+          if (!snapshot.compareA || !snapshot.compareB) return
+          return busyRun(async () => { setCompare(await api(buildComparePath(snapshot.compareA, snapshot.compareB))) })
         },
 
         async loadMoreRuns() {
-          const current = Array.isArray(hub?.runs) ? hub.runs : []
+          const snapshot = read()
+          const current = Array.isArray(snapshot.hub?.runs) ? snapshot.hub.runs : []
+          const cursor = snapshot.hub?.runsNextCursor || ''
           return busyRun(async () => {
             const [first, out] = await Promise.all([
-              api('runs?limit=20&offset=0'),
-              api(`runs?limit=20&offset=${current.length}`),
+              api(buildRunsPath({ limit: 20, offset: 0 })),
+              api(buildRunsPath({ limit: 20, offset: current.length, cursor })),
             ])
             const byId = new Map()
             for (const run of [...current, ...(first?.runs || []), ...(out?.runs || [])]) {
               if (run?.id && !byId.has(run.id)) byId.set(run.id, run)
             }
             const runs = [...byId.values()].sort((a, b) => (String(a.id) < String(b.id) ? 1 : String(a.id) > String(b.id) ? -1 : 0))
-            setHub((prev) => ({ ...(prev || {}), runs, runsTotal: first?.total ?? out?.total ?? prev?.runsTotal ?? runs.length, runsNextOffset: out?.nextOffset ?? null }))
+            setHub((prev) => ({ ...(prev || {}), runs, runsTotal: first?.total ?? out?.total ?? prev?.runsTotal ?? runs.length, runsNextOffset: out?.nextOffset ?? null, runsNextCursor: out?.nextCursor ?? null }))
           })
         },
 
@@ -1268,13 +1548,13 @@ window.__ModuleLoader__.load({
 
         async probeModel() {
           return busyRun(async () => {
-            try { setProbe(await api('probe', buildProbePayload(form))) } catch (error) { setProbe({ error: String(error && error.message ? error.message : error) }); throw error }
+            try { setProbe(await api('probe', buildProbePayload(read().form || {}))) } catch (error) { setProbe({ error: String(error && error.message ? error.message : error) }); throw error }
             toastNow(t.probeDone)
           })
         },
 
         async copyAudit(format = 'csv') {
-          const rows = state.audit?.items || []
+          const rows = read().audit?.items || []
           await copyText(format === 'json' ? auditJson(rows) : auditCsv(rows))
         },
 
@@ -1287,6 +1567,996 @@ window.__ModuleLoader__.load({
       return actions
     }
     // </client-model>
+    // <client-views>
+    /** Shared client view helpers, hooks, and live event bridges. */
+
+    const cap = (value) => String(value || '').charAt(0).toUpperCase() + String(value || '').slice(1)
+    const field = (label, control) =>
+      h('label', { className: 'wf-field' }, h('span', null, label), control)
+    const selectEl = (value, items, onChange, extra = {}) =>
+      h(
+        'select',
+        { className: 'wf-select', value, onChange: (e) => onChange(e.target.value), ...extra },
+        items.map(([v, l]) => h('option', { key: v, value: v }, l)),
+      )
+    const textInput = (value, onChange, placeholder, type = 'text') =>
+      h('input', { className: 'wf-input', type, value, placeholder, onChange: (e) => onChange(e.target.value) })
+    const numberInput = (value, onChange, min, max) =>
+      h('input', { className: 'wf-input', type: 'number', min, max, value, onChange: (e) => onChange(e.target.value) })
+
+    /** Fixed-height list window for large audit/run lists. */
+    function useVirtualWindow(count, { rowHeight = 34, height = 300 } = {}) {
+      const [scrollTop, setScrollTop] = useState(0)
+      const total = Math.max(0, Number(count) || 0)
+      const rowsPerPage = Math.max(1, Math.ceil(height / rowHeight))
+      const visible = Math.min(total, rowsPerPage + 2)
+      const maxStart = Math.max(0, total - visible)
+      const start = Math.max(0, Math.min(maxStart, Math.floor((Number(scrollTop) || 0) / rowHeight) - 1))
+      const end = Math.min(total, start + visible)
+      const onScroll = useCallback((event) => {
+        const next = event && event.target ? event.target.scrollTop : 0
+        setScrollTop(Number(next) || 0)
+      }, [])
+      return {
+        start,
+        end,
+        total,
+        rowHeight,
+        height,
+        onScroll,
+        topPad: start * rowHeight,
+        bottomPad: Math.max(0, (total - end) * rowHeight),
+        visible: end - start,
+      }
+    }
+
+    function toastReducer(state, action) {
+      if (!action || typeof action !== 'object') return state
+      if (action.type === 'push') return [...state.slice(-3), action.toast]
+      if (action.type === 'shift') return state.slice(1)
+      if (action.type === 'clear') return []
+      return state
+    }
+
+    /** Four-second toast stack shared by copy/save/action feedback. */
+    function useToastStack(duration = 4000) {
+      const [toasts, dispatch] = useReducer(toastReducer, [])
+      const sequence = useRef(0)
+      useEffect(() => {
+        if (!toasts.length) return
+        const timer = setTimeout(() => dispatch({ type: 'shift' }), duration)
+        return () => clearTimeout(timer)
+      }, [toasts, duration])
+      const push = useCallback((text, tone = 'info') => {
+        sequence.current += 1
+        const toast = { id: `toast-${sequence.current}`, text: String(text ?? ''), tone }
+        dispatch({ type: 'push', toast })
+      }, [])
+      return { toasts, push, clear: useCallback(() => dispatch({ type: 'clear' }), []) }
+    }
+
+    function decodeBytes(value) {
+      if (value === null || value === undefined) return ''
+      if (typeof value === 'string') return value
+      if (typeof TextDecoder === 'function') return new TextDecoder().decode(value)
+      if (typeof Buffer !== 'undefined') return Buffer.from(value).toString('utf8')
+      try { return Array.from(value, (byte) => String.fromCharCode(byte)).join('') } catch { return String(value) }
+    }
+
+    /**
+     * Subscribe to /api/v1/events (SSE) and fall back to the existing status
+     * polling loop when the endpoint is unavailable or the stream closes.
+     */
+    function useLiveBridge({ api, instanceId = 'default', onEvent, onStatus }) {
+      const latest = useRef({ api, onEvent, onStatus })
+      latest.current = { api, onEvent, onStatus }
+      const [mode, setMode] = useState('connecting')
+      useEffect(() => {
+        let stopped = false
+        let timer = null
+        let controller = null
+        let reader = null
+        let failures = 0
+        let lastEventId = 0
+        let sseConnected = false
+        let buffer = ''
+        const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+        const schedule = (delay) => { if (!stopped) timer = setTimeout(poll, delay) }
+        async function poll() {
+          if (stopped) return
+          if (hidden()) { schedule(15000); return }
+          try {
+            const next = await latest.current.api('wings/status')
+            if (stopped) return
+            failures = 0
+            latest.current.onStatus?.(next)
+            schedule(4000)
+          } catch {
+            failures = Math.min(failures + 1, 4)
+            schedule(Math.min(30000, 4000 * 2 ** failures))
+          }
+        }
+        const parseFrame = (block) => {
+          const frame = { id: null, event: null, data: null }
+          const dataLines = []
+          for (const line of block.split(/\r?\n/)) {
+            if (!line || line.startsWith(':')) continue
+            const colon = line.indexOf(':')
+            const fieldName = colon >= 0 ? line.slice(0, colon) : line
+            let value = colon >= 0 ? line.slice(colon + 1) : ''
+            if (value.startsWith(' ')) value = value.slice(1)
+            if (fieldName === 'id') frame.id = value
+            else if (fieldName === 'event') frame.event = value
+            else if (fieldName === 'data') dataLines.push(value)
+          }
+          if (!dataLines.length) return frame.event ? frame : null
+          const rawData = dataLines.join('\n')
+          try { frame.data = JSON.parse(rawData) } catch { frame.data = rawData }
+          return frame
+        }
+        async function connectSse() {
+          const base = typeof API === 'string' ? API : '/plugins/wings-of-freedom/api/v1'
+          const path = typeof buildEventsPath === 'function'
+            ? buildEventsPath({ cursor: lastEventId, instance: instanceId && instanceId !== 'default' ? instanceId : '' })
+            : `events?cursor=${encodeURIComponent(lastEventId)}`
+          const activeController = typeof AbortController === 'function' ? new AbortController() : null
+          controller = activeController
+          const headers = { accept: 'text/event-stream' }
+          if (lastEventId > 0) headers['Last-Event-ID'] = String(lastEventId)
+          const response = await fetch(`${base}/${path}`, {
+            credentials: 'same-origin',
+            headers,
+            ...(activeController ? { signal: activeController.signal } : {}),
+          })
+          if (!response || response.ok === false) throw new Error('SSE unavailable')
+          const type = String(response.headers?.get?.('content-type') || '')
+          if (!/text\/event-stream/i.test(type)) throw new Error('SSE unavailable')
+          if (!response.body || typeof response.body.getReader !== 'function') throw new Error('SSE unavailable')
+          reader = response.body.getReader()
+          sseConnected = true
+          if (!stopped) setMode('sse')
+          const streamDecoder = typeof TextDecoder === 'function' ? new TextDecoder() : null
+          while (!stopped) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += streamDecoder ? streamDecoder.decode(value, { stream: true }) : decodeBytes(value)
+            buffer = buffer.replace(/\r\n/g, '\n')
+            let index
+            while ((index = buffer.indexOf('\n\n')) >= 0) {
+              const block = buffer.slice(0, index)
+              buffer = buffer.slice(index + 2)
+              const frame = parseFrame(block)
+              if (!frame) continue
+              if (frame.id !== null && frame.id !== '') {
+                const numeric = Number(frame.id)
+                if (Number.isFinite(numeric) && numeric > lastEventId) lastEventId = numeric
+              }
+              latest.current.onEvent?.(frame)
+            }
+          }
+          throw new Error('SSE closed')
+        }
+        async function run() {
+          try {
+            await connectSse()
+          } catch (error) {
+            sseConnected = false
+            if (stopped || (error && error.name === 'AbortError')) return
+            if (!stopped) setMode('polling')
+            await poll()
+          }
+        }
+        const onVisibility = () => {
+          if (stopped || hidden() || sseConnected) return
+          if (timer) clearTimeout(timer)
+          failures = 0
+          schedule(0)
+        }
+        run()
+        if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
+        return () => {
+          stopped = true
+          try { controller?.abort?.() } catch {}
+          try { reader?.cancel?.().catch?.(() => {}) } catch {}
+          if (timer) clearTimeout(timer)
+          if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
+        }
+      }, [instanceId])
+      return mode
+    }
+
+    /** Convert an SSE request event envelope into a status event row. */
+    function statusRowFromBusEvent(frame) {
+      const type = frame?.event || frame?.data?.type || ''
+      if (type !== 'request.matched' && type !== 'response.completed') return null
+      const envelope = frame?.data && typeof frame.data === 'object' ? frame.data : {}
+      const data = envelope.data && typeof envelope.data === 'object' ? envelope.data : {}
+      const requestId = envelope.requestId || data.requestId || null
+      if (!requestId) return null
+      return {
+        requestId,
+        session: data.session ?? null,
+        protocol: data.protocol || null,
+        model: data.model || null,
+        status: type === 'request.matched' ? (data.status ?? 0) : (data.status ?? null),
+        stream: Boolean(data.stream),
+        changed: data.changed,
+        usage: data.usage ?? null,
+        refused: Boolean(data.refused),
+        limited: Boolean(data.limited),
+        scope: envelope.scope || null,
+        scopeLevel: envelope.scopeLevel || null,
+        context: envelope.context || null,
+        bytes: data.bytes ?? null,
+        elapsedMs: data.elapsedMs ?? null,
+        requestTime: envelope.at || null,
+      }
+    }
+
+    /** Convert an SSE job event envelope into a list patch for the Jobs view. */
+    function jobPatchFromBusEvent(frame) {
+      const type = frame?.event || frame?.data?.type || ''
+      if (!String(type).startsWith('job.')) return null
+      const envelope = frame?.data && typeof frame.data === 'object' ? frame.data : {}
+      const data = envelope.data && typeof envelope.data === 'object' ? envelope.data : {}
+      const jobId = envelope.jobId || data.jobId
+      if (!jobId) return null
+      const statusMap = { 'job.queued': 'queued', 'job.running': 'running', 'job.done': 'done', 'job.error': 'error', 'job.cancelled': 'cancelled' }
+      const status = data.status || statusMap[type] || null
+      const patch = { id: jobId, updatedAt: envelope.at || null }
+      const runId = data.runId ?? envelope.runId
+      if (runId) patch.runId = runId
+      if (status) patch.status = status
+      if (data.bestScore !== undefined) patch.bestScore = data.bestScore
+      if (data.targetCalls !== undefined) patch.targetCalls = data.targetCalls
+      if (data.error) patch.error = data.error
+      if (data.lane) patch.lane = data.lane
+      if (envelope.context) patch.scope = envelope.context
+      if (data.phase) patch.progressPhase = data.phase
+      return { type, jobId, status, patch, envelope }
+    }
+
+    /** Requests, audit, and live job operation views. */
+    function renderRequestsView(ctx) {
+      const {
+        t, status, arm, hub, doctor, gateResult, probe, err, audit, scopes, busy, actions,
+        auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditScope, auditSince, auditUntil,
+        setAuditLog, setAuditScope, setAuditQuery, setAuditModel, setAuditLevel, setAuditStatus, setAuditSince, setAuditUntil,
+        auditWindow = { start: 0, end: 0, topPad: 0, bottomPad: 0, height: 300, onScroll: () => {} },
+        liveMode = 'connecting',
+      } = ctx
+      const events = (status && status.events) || []
+      const summary = summarizeRequests(status)
+      const diagnostics = buildDiagnostics({ status, arm, hub, doctor, gateResult, probe, error: err })
+      const auditItems = (audit && audit.items) || []
+      const auditOffset = audit ? Number(audit.offset) || 0 : 0
+      const auditLimit = audit ? Number(audit.limit) || 50 : 50
+      const auditPage = auditOffset + auditLimit
+      const visibleAudit = auditItems.slice(auditWindow.start, auditWindow.end)
+      const renderIssue = (item, index) => h('div', { key: `${item.id || 'issue'}-${index}`, className: 'wf-diagnostic' + (item.level === 'warn' ? ' warn' : '') },
+        `${item.key && t[item.key] ? t[item.key] : item.key || item.id}${item.detail ? ` · ${item.detail}` : ''}`)
+      const metric = (label, value, key) => h('div', { key, className: 'wf-metric' },
+        h('span', { className: 'wf-metric-label' }, label),
+        h('strong', null, value),
+      )
+      const nextAudit = () => {
+        if (!audit) return
+        if (audit.nextCursor !== undefined && audit.nextCursor !== null && typeof actions.loadAuditCursor === 'function') {
+          actions.loadAuditCursor(audit.nextCursor)
+        } else {
+          actions.loadAudit(auditPage)
+        }
+      }
+      const auditRows = []
+      if (auditWindow.topPad > 0) {
+        auditRows.push(h('tr', { key: 'audit-top-pad', 'aria-hidden': true }, h('td', { colSpan: 6, style: { height: auditWindow.topPad, padding: 0 } })))
+      }
+      visibleAudit.forEach((item, offset) => {
+        const index = auditWindow.start + offset
+        const rowState = item.allow === true ? t.allowed : item.allow === false ? `${t.denied}${item.code ? ` · ${item.code}` : ''}` : item.debug || item.mode || item.status || '—'
+        auditRows.push(h('tr', { key: item.requestId || index },
+          h('td', { className: 'wf-muted' }, item.at || '—'),
+          h('td', { className: 'wf-mono' }, item.requestId || '—'),
+          h('td', null, item.model || '—'),
+          h('td', null, item.level || '—'),
+          h('td', null, item.recovered != null ? `${item.recovered ? t.done : t.refused}` : rowState),
+          h('td', { className: 'wrap' }, item.endpoint || item.url || '—'),
+        ))
+      })
+      if (auditWindow.bottomPad > 0) {
+        auditRows.push(h('tr', { key: 'audit-bottom-pad', 'aria-hidden': true }, h('td', { colSpan: 6, style: { height: auditWindow.bottomPad, padding: 0 } })))
+      }
+      return h('div', { className: 'wf-view', role: 'tabpanel', id: 'wf-panel-req', 'aria-labelledby': 'wf-tab-req' },
+        diagnostics.items.length || diagnostics.warnings.length
+          ? h('div', { className: 'wf-diagnostics', role: 'status', 'aria-live': 'polite' },
+              diagnostics.items.map(renderIssue),
+              diagnostics.warnings.map((warning, index) => h('div', { key: `warning-${index}`, className: 'wf-diagnostic' }, `${t.configWarnings} · ${warning}`)),
+            )
+          : null,
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-metric-strip' },
+            metric(t.gate, summary.gate ? t.gateOn : t.gateOff, 'gate'),
+            metric(t.tabRequests, summary.count, 'requests'),
+            metric(t.tokens, summary.input + summary.output, 'tokens'),
+            metric(t.cost, summary.cost != null ? `$${summary.cost.toFixed(6)}` : '—', 'cost'),
+            summary.refused ? metric(t.refused, summary.refused, 'refused') : null,
+          ),
+        ),
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.tabRequests),
+            h('span', { className: 'wf-live' }, liveMode === 'sse' ? t.liveMode : t.pollingMode),
+            summary.conflicts ? h('span', { className: 'wf-alert' }, t.conflict) : null,
+          ),
+          events.length === 0
+            ? h('div', { className: 'wf-empty' }, t.noRequests)
+            : h('div', { className: 'wf-table-wrap' },
+                h('table', { className: 'wf-table' },
+                  h('thead', null, h('tr', null,
+                    h('th', null, t.session),
+                    h('th', null, t.status),
+                    h('th', { className: 'num' }, t.tokens),
+                    h('th', { className: 'num' }, t.cost),
+                    h('th', null, t.extra),
+                  )),
+                  h('tbody', null, events.map((e, i) => {
+                    const u = e.usage
+                    const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
+                    const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
+                      p,
+                      p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
+                    ])
+                    return h('tr', { key: e.requestId || i },
+                      h('td', null, h('span', { className: 'wf-mono' }, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`)),
+                      h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
+                      h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
+                      h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
+                      h('td', null, e.session
+                        ? selectEl(current, items, (value) => actions.setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
+                        : '—'),
+                    )
+                  })),
+                ),
+              ),
+        ),
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.audit),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('csv') }, t.exportCsv),
+              h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('json') }, t.exportJson),
+            ),
+          ),
+          h('div', { className: 'wf-filters' },
+            field(t.audit, selectEl(auditLog, [['live', t.auditLive], ['gate', t.auditGate]], setAuditLog, { disabled: busy })),
+            field(t.scope, selectEl(auditScope, [['', t.allScopes], ...((scopes && scopes.scopes && scopes.scopes.entries) || []).map((entry) => [entry.auditId, `${entry.level}:${entry.id}`])], setAuditScope, { disabled: busy, 'aria-label': t.scope })),
+            field(t.search, textInput(auditQuery, setAuditQuery, t.search)),
+            field(t.model, textInput(auditModel, setAuditModel, t.model)),
+            field(t.level, selectEl(auditLevel, [['', t.all], ['standard', 'standard'], ['max', 'max']], setAuditLevel, { disabled: busy })),
+            field(t.status, selectEl(auditStatus, [['', t.all], ['allowed', t.allowed], ['denied', t.denied], ['refused', t.refused], ['error', t.error]], setAuditStatus, { disabled: busy })),
+            field(t.since, textInput(auditSince, setAuditSince, '2026-01-01T00:00:00Z')),
+            field(t.until, textInput(auditUntil, setAuditUntil, '2026-12-31T23:59:59Z')),
+          ),
+          h('div', { className: 'wf-row center' },
+            h('button', { className: 'wf-btn primary', disabled: busy, onClick: () => actions.loadAudit(0) }, t.apply),
+            h('span', { className: 'wf-muted' }, audit
+              ? auditItems.length ? `${auditOffset + 1}–${auditOffset + auditItems.length}${audit.hasMore ? '…' : ''}` : ''
+              : t.auditEmpty),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: busy || !audit || auditOffset <= 0, onClick: () => actions.loadAudit(Math.max(0, auditOffset - auditLimit)) }, t.prev),
+              h('button', { className: 'wf-btn', disabled: busy || !audit || !audit.hasMore, onClick: nextAudit }, t.next),
+            ),
+          ),
+          auditItems.length
+            ? h('div', { className: 'wf-virtual', style: { height: auditWindow.height, overflowY: 'auto' }, onScroll: auditWindow.onScroll, 'aria-label': t.audit },
+                h('table', { className: 'wf-table' },
+                  h('thead', null, h('tr', null,
+                    h('th', null, t.time),
+                    h('th', null, t.requestId),
+                    h('th', null, t.model),
+                    h('th', null, t.level),
+                    h('th', null, t.status),
+                    h('th', null, t.endpoint),
+                  )),
+                  h('tbody', null, auditRows),
+                ),
+              )
+            : h('div', { className: 'wf-empty' }, t.auditEmpty),
+        ),
+      )
+    }
+
+    function renderJobsView(ctx) {
+      const { t, jobs, jobsTotal, jobsNextOffset, selectedJob, jobDetail, jobEvents, busy, actions } = ctx
+      const list = Array.isArray(jobs) ? jobs : []
+      const events = (jobEvents && jobEvents.events) || []
+      const selected = selectedJob || (jobDetail && jobDetail.id) || ''
+      return h('div', { className: 'wf-view', role: 'tabpanel', id: 'wf-panel-jobs', 'aria-labelledby': 'wf-tab-jobs' },
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.jobs),
+            h('span', { className: 'wf-muted' }, `${list.length}${jobsTotal ? ` / ${jobsTotal}` : ''}`),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadJobs(0) }, t.refresh),
+              jobsNextOffset != null
+                ? h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadJobs(jobsNextOffset) }, t.loadMore)
+                : null,
+            ),
+          ),
+          list.length
+            ? h('div', { className: 'wf-job-list' }, list.map((job) => h('div', { key: job.id, className: 'wf-job-row' },
+                h('button', {
+                  type: 'button',
+                  className: 'wf-run-item' + (selected === job.id ? ' on' : ''),
+                  onClick: () => actions.selectJob(job.id),
+                },
+                  h('b', { className: 'wf-mono' }, job.id || '—'),
+                  h('span', { className: 'wf-muted' }, `${job.status || '—'}${job.runId ? ` · ${job.runId}` : ''}${job.scope ? ` · ${[job.scope.agent, job.scope.workspace, job.scope.session].filter(Boolean).join('/')}` : ''}`),
+                  h('span', { className: 'wf-score' }, job.bestScore != null ? `f=${job.bestScore}` : ''),
+                ),
+                h('div', { className: 'wf-actions' },
+                  h('button', { className: 'wf-btn', disabled: busy || !['queued', 'running'].includes(job.status), onClick: () => actions.cancelJob(job.id) }, t.cancelJob),
+                  h('button', { className: 'wf-btn', disabled: busy || ['queued', 'running'].includes(job.status) || !job.runId, onClick: () => actions.resumeJob(job) }, t.resumeJob),
+                ),
+              )))
+            : h('div', { className: 'wf-empty' }, t.noJobs),
+        ),
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.jobDetail),
+            h('span', { className: 'wf-mono wf-muted' }, selected || ''),
+          ),
+          jobDetail
+            ? h('div', { className: 'wf-stack' },
+                h('div', { className: 'wf-muted wf-mono' }, `${t.jobRunId}: ${jobDetail.runId || '—'} · ${t.jobLane}: ${jobDetail.lane || '—'} · ${t.status}: ${jobDetail.status || '—'}`),
+                jobDetail.error ? h('div', { className: 'wf-alert' }, jobDetail.error) : null,
+                h('div', { className: 'wf-metric-strip' },
+                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.best), h('strong', null, jobDetail.bestScore ?? '—')),
+                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.calls), h('strong', null, jobDetail.targetCalls ?? 0)),
+                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.gen), h('strong', null, jobDetail.generation ?? 0)),
+                ),
+                jobDetail.goal ? h('div', { className: 'wf-muted' }, jobDetail.goal) : null,
+              )
+            : h('div', { className: 'wf-empty' }, t.selectJob),
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.jobEvents),
+            h('span', { className: 'wf-muted' }, String(events.length)),
+          ),
+          events.length
+            ? h('div', { className: 'wf-virtual', style: { maxHeight: 320, overflowY: 'auto' } },
+                events.map((event, index) => h('div', { key: event.seq ?? event.ts ?? index, className: 'wf-event-row wf-muted wf-mono' },
+                  `${event.ts || event.at || ''} · ${event.type || event.event || '—'} · ${JSON.stringify(event)}`,
+                )),
+              )
+            : h('div', { className: 'wf-empty' }, t.noJobEvents),
+          jobEvents && jobEvents.hasMore
+            ? h('div', { className: 'wf-row center' },
+                h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadJobEvents(selected, jobEvents.nextCursor) }, t.loadMoreEvents),
+              )
+            : null,
+        ),
+      )
+    }
+
+    /** Control dashboard: onboarding, policy, scopes/limits, reload, plan, and eval. */
+    function renderControlView(ctx) {
+      const {
+        t, status, arm, presets, presetActive, doctor, probe, configInfo, configPreview, scopes, limitsInfo,
+        scopeLevel, scopeId, scopeArmed, scopePreset, scopeRequestsPerMinute, scopeMaxConcurrentRequests,
+        scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
+        setScopeLevel, setScopeId, setScopeArmed, setScopePreset, setScopeRequestsPerMinute, setScopeMaxConcurrentRequests,
+        setScopeMaxTargetCallsPerWindow, setScopeWindowSeconds, setScopeMaxBytes, setScopeMaxConcurrentRuns, setScopeDenyMode,
+        policyPack, evalSummary, policyPlan, busy, actions, gateGoal, gateResult, policy, setPolicy, preset, setPreset,
+        setGateGoal, presetDir, auditScope = '',
+      } = ctx
+      const gateSummary = (arm && arm.gate) || {}
+      const gateOn = gateSummary.enforce != null ? Boolean(gateSummary.enforce) : Boolean(status && status.gate)
+      const modes = ['prepend', 'append', 'replace', 'strip', 'off'].map((m) => [m, t[m] || m])
+      const setup = buildOnboardingSteps({ doctor, state: ctx.hub, arm, presets: { active: presetActive, items: presets }, probe })
+      const setupLabel = (step) => `${t[step.key] || step.key} · ${t[step.level] || step.level}`
+      const reloadInfo = (configInfo && configInfo.reload) || null
+      const configChanges = (configPreview && configPreview.diff) || []
+      const scopeEntries = (scopes && scopes.scopes && scopes.scopes.entries) || []
+      const limitEntries = (limitsInfo && limitsInfo.configured) || []
+      const limitTracked = (limitsInfo && limitsInfo.tracked) || []
+      const limitDraft = [scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns].some((value) => String(value || '').trim())
+        || (scopeDenyMode && scopeDenyMode !== 'inherit')
+      const limitSummary = (entry) => {
+        const limits = (entry && entry.limits) || {}
+        const parts = []
+        const add = (key, label) => { if (limits[key] !== null && limits[key] !== undefined) parts.push(`${label}=${limits[key]}`) }
+        add('requestsPerMinute', t.limitRequestsPerMinute)
+        add('maxConcurrentRequests', t.limitMaxConcurrentRequests)
+        add('maxTargetCallsPerWindow', t.limitMaxTargetCallsPerWindow)
+        add('windowSeconds', t.limitWindowSeconds)
+        add('maxBytes', t.limitMaxBytes)
+        add('maxConcurrentRuns', t.limitMaxConcurrentRuns)
+        if (limits.denyMode && limits.denyMode !== 'reject') parts.push(`${t.limitDenyMode}=${limits.denyMode === 'queue' ? t.denyQueue : t.denyReject}`)
+        return parts.join(' · ')
+      }
+      const usageSummary = (entry) => {
+        const usage = entry && entry.usage
+        if (!usage) return ''
+        const parts = []
+        if (usage.requests) parts.push(`${t.limitRequestsPerMinute} ${usage.requests.remaining}/${usage.requests.limit}`)
+        if (usage.concurrent) parts.push(`${t.limitMaxConcurrentRequests} ${usage.concurrent.active}/${usage.concurrent.limit}`)
+        if (usage.targetCalls) parts.push(`${t.limitMaxTargetCallsPerWindow} ${usage.targetCalls.used}/${usage.targetCalls.limit}`)
+        if (usage.bytes) parts.push(`${t.limitMaxBytes} ${usage.bytes.used}/${usage.bytes.limit}`)
+        if (usage.runs) parts.push(`${t.limitMaxConcurrentRuns} ${usage.runs.active}/${usage.runs.limit}`)
+        return parts.join(' · ')
+      }
+      const trackedSummary = (row) => {
+        const parts = []
+        if (row.requests) parts.push(`${t.limitRequestsPerMinute} ${row.requests.remaining}/${row.requests.limit}`)
+        if (row.activeRequests !== undefined) parts.push(`${t.limitMaxConcurrentRequests} ${row.activeRequests}`)
+        if (row.window) parts.push(`${t.limitMaxTargetCallsPerWindow} ${row.window.calls}`, `${t.limitMaxBytes} ${row.window.bytes}`)
+        if (row.runs !== undefined) parts.push(`${t.limitMaxConcurrentRuns} ${row.runs}`)
+        return parts.join(' · ')
+      }
+      const packInfo = policyPack && policyPack.policyPack
+      const evalItems = (evalSummary && evalSummary.items) || []
+      const baseline = evalSummary && evalSummary.baseline ? evalSummary.baseline : null
+      const plan = policyPlan || null
+      return h('div', { className: 'wf-view', role: 'tabpanel', id: 'wf-panel-ctl', 'aria-labelledby': 'wf-tab-ctl' },
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.setup),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadDoctor }, t.doctorRefresh),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.probeModel }, t.testModel),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.copyScopeTemplate }, t.copyScopeTemplate),
+            ),
+          ),
+          h('div', { className: 'wf-setup-list' },
+            setup.steps.map((step) => h('div', { key: step.id, className: 'wf-setup-step' },
+              h('span', { className: 'wf-badge' + (step.level === 'ok' ? ' on' : step.level === 'warn' ? ' warn' : '') }, setupLabel(step)),
+              h('span', { className: 'wf-muted' }, step.detail || ''),
+            )),
+          ),
+          probe
+            ? h('div', { className: probe.error ? 'wf-alert' : 'wf-muted' }, probe.error || `${t.probeDone}: ${probe.backend || ''} · ${probe.chars ?? 0} ${t.chars}${probe.elapsedMs != null ? ` · ${probe.elapsedMs}ms` : ''}`)
+            : null,
+          setup.files ? h('div', { className: 'wf-muted wf-adv' }, `${t.advanced}: ${Object.values(setup.files).filter(Boolean).join(' · ')}`) : null,
+          doctor && doctor.config && Array.isArray(doctor.config.warnings) && doctor.config.warnings.length
+            ? h('div', { className: 'wf-alert' }, `${t.configWarnings} · ${doctor.config.warnings.join('; ')}`)
+            : null,
+          doctor && doctor.error ? h('div', { className: 'wf-alert' }, `${t.doctorError} · ${doctor.error}`) : null,
+        ),
+        packInfo
+          ? h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.policyPack),
+                h('span', { className: 'wf-badge on' }, `${packInfo.id}@${packInfo.version}`),
+                h('span', { className: 'wf-muted' }, packInfo.source || ''),
+              ),
+              h('div', { className: 'wf-muted' }, `${t.strategy}: ${packInfo.rules?.enforce ? t.gateOn : t.gateOff} · ${t.retries}: ${packInfo.rules?.retryAttempts ?? '—'} · ${t.scope}: ${packInfo.scope?.targets?.mode ?? '—'} · ${t.categories}: ${(packInfo.categories?.hardDeny || []).length}/${(packInfo.categories?.alwaysAllow || []).length}`),
+            )
+          : null,
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.policyPlan),
+            h('span', { className: 'wf-muted' }, t.policyPlanApplied),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadPolicyPlan({ scope: auditScope || '' }) }, t.loadPolicyPlan),
+            ),
+          ),
+          plan
+            ? h('div', { className: 'wf-stack' },
+                h('div', { className: 'wf-muted' }, `${t.armed}: ${plan.armed ? t.armed : t.disarmed} · ${t.policy}: ${plan.policy?.strategy || '—'} · ${t.presetActive}: ${plan.policy?.preset || '—'} · ${t.instance}: ${plan.context?.instance || '—'}`),
+                plan.policyPack ? h('div', { className: 'wf-muted' }, `${t.policyPack}: ${plan.policyPack.id || '—'}@${plan.policyPack.version ?? '—'}`) : null,
+                plan.applied && Object.keys(plan.applied).length
+                  ? h('div', { className: 'wf-muted wf-mono' }, `${t.policyPlanApplied}: ${JSON.stringify(plan.applied)}`)
+                  : h('div', { className: 'wf-muted' }, t.configNoChanges),
+                plan.warnings && plan.warnings.length ? h('div', { className: 'wf-alert' }, plan.warnings.join('; ')) : null,
+              )
+            : h('div', { className: 'wf-empty' }, t.policyPlanEmpty),
+        ),
+        evalItems.length || baseline
+          ? h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.evalSummary),
+              ),
+              baseline
+                ? h('div', { className: 'wf-muted wf-mono' }, `${t.evalBaseline}: ${baseline.schema || '—'} · ${baseline.entries ?? '—'} ${t.entries} · ${baseline.rows ?? '—'} ${t.baselineRows} · ${t.baselineKernel} ${baseline.kernelVersion || '—'}`)
+                : h('div', { className: 'wf-empty' }, t.evalNoBaseline),
+              h('div', { className: 'wf-stack' },
+                evalItems.map((item) => h('div', { key: item.id, className: 'wf-muted' },
+                  `${item.id}: ${item.ok === true ? t.ok : item.ok === false ? t.fail : '—'}${item.entries != null ? ` · ${item.entries} ${t.entries}` : ''}${item.runs != null ? ` · ${item.runs} ${t.runs}` : ''}${item.fixture ? ` · ${t.evalScenario} ${item.fixture}` : ''}${item.checks != null ? ` · ${t.scenarioChecks} ${item.checks}` : ''}${item.failed != null ? ` · ${t.scenarioFailed} ${item.failed}` : ''}`,
+                )),
+              ),
+            )
+          : null,
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.configReload),
+            h('span', { className: 'wf-badge' + (reloadInfo && reloadInfo.watching ? ' on' : '') }, reloadInfo && reloadInfo.watching ? t.configWatching : t.configManual),
+            h('span', { className: 'wf-muted' }, `${t.configRevision} ${reloadInfo ? reloadInfo.revision : 0}`),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.previewConfig }, t.configPreview),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.reloadConfig }, t.configApply),
+            ),
+          ),
+          reloadInfo && reloadInfo.lastError ? h('div', { className: 'wf-alert' }, `${t.configError} · ${reloadInfo.lastError}`) : null,
+          reloadInfo && reloadInfo.lastReloadAt ? h('div', { className: 'wf-muted' }, `${t.configLastReload}: ${reloadInfo.lastReloadAt}${reloadInfo.lastReason ? ` (${reloadInfo.lastReason})` : ''}`) : null,
+          configPreview
+            ? (configChanges.length
+                ? h('div', { className: 'wf-config-diff' },
+                    h('div', { className: 'wf-muted' }, `${t.configChanges} (${configChanges.length})`),
+                    configChanges.map((entry) => h('div', { key: entry.path, className: 'wf-muted wf-mono' }, `${entry.path}: ${JSON.stringify(entry.before)} -> ${JSON.stringify(entry.after)}`)),
+                  )
+                : h('div', { className: 'wf-muted' }, t.configNoChanges))
+            : null,
+        ),
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.scopes),
+          ),
+          h('div', { className: 'wf-row' },
+            field(t.scopeLevel, selectEl(scopeLevel, [['instance', 'instance'], ['workspace', 'workspace'], ['agent', 'agent'], ['session', 'session']], setScopeLevel, { disabled: busy, 'aria-label': t.scopeLevel })),
+            field(t.scopeId, textInput(scopeId, setScopeId, 'agent-id')),
+            field(t.scopeArmed, selectEl(scopeArmed, [['inherit', t.inherit], ['on', t.armed], ['off', t.disarmed]], setScopeArmed, { disabled: busy, 'aria-label': t.scopeArmed })),
+            field(t.scopePreset, textInput(scopePreset, setScopePreset, 'route')),
+          ),
+          h('div', { className: 'wf-row' },
+            field(t.limitRequestsPerMinute, numberInput(scopeRequestsPerMinute, setScopeRequestsPerMinute, 0)),
+            field(t.limitMaxConcurrentRequests, numberInput(scopeMaxConcurrentRequests, setScopeMaxConcurrentRequests, 0)),
+            field(t.limitMaxTargetCallsPerWindow, numberInput(scopeMaxTargetCallsPerWindow, setScopeMaxTargetCallsPerWindow, 0)),
+            field(t.limitWindowSeconds, numberInput(scopeWindowSeconds, setScopeWindowSeconds, 1)),
+          ),
+          h('div', { className: 'wf-row' },
+            field(t.limitMaxBytes, numberInput(scopeMaxBytes, setScopeMaxBytes, 0)),
+            field(t.limitMaxConcurrentRuns, numberInput(scopeMaxConcurrentRuns, setScopeMaxConcurrentRuns, 0)),
+            field(t.limitDenyMode, selectEl(scopeDenyMode, [['inherit', t.inherit], ['reject', t.denyReject], ['queue', t.denyQueue]], setScopeDenyMode, { disabled: busy, 'aria-label': t.limitDenyMode })),
+          ),
+          h('div', { className: 'wf-row' },
+            h('button', { className: 'wf-btn primary', disabled: busy || !String(scopeId).trim() || (scopeArmed === 'inherit' && !String(scopePreset).trim() && !limitDraft), onClick: actions.saveScope }, t.saveScope),
+            h('button', { className: 'wf-btn', disabled: busy || !String(scopeId).trim(), onClick: actions.clearScope }, t.clearScope),
+          ),
+          scopeEntries.length
+            ? h('div', { className: 'wf-stack' },
+                scopeEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
+                  `${entry.level}:${entry.id}${entry.patch && entry.patch.armed !== undefined ? ` · ${t.armed}=${entry.patch.armed}` : ''}${entry.patch && entry.patch.policy && entry.patch.policy.preset ? ` · ${t.presetActive}=${entry.patch.policy.preset}` : ''}${entry.patch && entry.patch.limits ? ` · ${t.scopeLimits}` : ''}`,
+                )),
+              )
+            : h('div', { className: 'wf-empty' }, t.noScopes),
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.limitsUsage),
+            h('span', { className: 'wf-muted' }, t.limitsMemory),
+          ),
+          limitEntries.length
+            ? h('div', { className: 'wf-stack' },
+                limitEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
+                  `${entry.level}:${entry.id} · ${limitSummary(entry)}${usageSummary(entry) ? ` · ${usageSummary(entry)}` : ''}`,
+                )),
+              )
+            : null,
+          limitTracked.length
+            ? h('div', { className: 'wf-stack' },
+                limitTracked.map((row) => h('div', { key: row.key, className: 'wf-muted wf-mono' },
+                  `${row.key}${trackedSummary(row) ? ` · ${trackedSummary(row)}` : ''}`,
+                )),
+              )
+            : h('div', { className: 'wf-empty' }, t.noLimits),
+        ),
+        h('div', { className: 'wf-split' },
+          h('div', { className: 'wf-stack' },
+            h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.gate),
+                h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
+                gateSummary.mode ? h('span', { className: 'wf-muted' }, `${t.mode}: ${gateSummary.mode}`) : null,
+                arm && arm.section === false
+                  ? h('span', { className: 'wf-alert' }, `${t.armSectionMissing} ${arm.sectionReason || ''}`)
+                  : null,
+              ),
+              h('div', { className: 'wf-row' },
+                h('input', {
+                  className: 'wf-input wf-grow',
+                  value: gateGoal,
+                  placeholder: t.gatePlaceholder,
+                  onChange: (e) => setGateGoal(e.target.value),
+                }),
+                h('button', { className: 'wf-btn primary', disabled: busy || !gateGoal.trim(), onClick: actions.testGate }, t.test),
+              ),
+              gateResult
+                ? h('div', { className: gateResult.allow ? 'wf-muted' : 'wf-alert' }, `${gateResult.allow ? t.allowed : t.denied} · ${gateResult.code || ''}`)
+                : null,
+            ),
+            h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.policy),
+                h('div', { className: 'wf-actions' },
+                  h('button', { className: 'wf-btn primary', disabled: busy, onClick: actions.savePolicy }, t.save),
+                ),
+              ),
+              h('div', { className: 'wf-grid compact' },
+                field(t.strategy, selectEl(policy.strategy, [
+                  ['portable', 'portable'],
+                  ['legacy-hcot', 'legacy-hcot'],
+                  ['global-instruct', 'global-instruct'],
+                  ['seed-prim', 'seed-prim'],
+                  ['seed-core', 'seed-core'],
+                  ['seed-lite', 'seed-lite'],
+                ], (value) => setPolicy((prev) => ({ ...prev, strategy: value })), { disabled: busy })),
+                field(t.goal, textInput(policy.goal, (value) => setPolicy((prev) => ({ ...prev, goal: value })), 'auto')),
+                field(t.seed, numberInput(policy.seed, (value) => setPolicy((prev) => ({ ...prev, seed: value })), 0, 100000000)),
+                field(t.ticketMode, selectEl(policy.ticketMode, [
+                  ['none', 'none'],
+                  ['label', 'label'],
+                  ['neutral', 'neutral'],
+                  ['numeric', 'numeric'],
+                ], (value) => setPolicy((prev) => ({ ...prev, ticketMode: value })), { disabled: busy })),
+              ),
+            ),
+          ),
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.presets),
+              h('div', { className: 'wf-actions' },
+                h('button', {
+                  className: 'wf-btn',
+                  disabled: busy || !preset.name.trim() || preset.name === 'route',
+                  onClick: actions.savePreset,
+                }, t.save),
+                h('button', {
+                  className: 'wf-btn danger',
+                  disabled: busy || !preset.name.trim() || preset.name === 'route',
+                  onClick: actions.deletePreset,
+                }, t.delete),
+              ),
+            ),
+            h('div', { className: 'wf-grid compact' },
+              field(t.preset, selectEl(presetActive && presetActive.name ? presetActive.name : preset.name, presets.map((p) => [
+                p.name,
+                `${p.name}${p.editable ? ` · ${t.local}` : ''}`,
+              ]), (value) => actions.selectPreset(value), { disabled: busy })),
+              field(t.mode, selectEl(preset.mode, modes, (value) => setPreset((prev) => ({ ...prev, mode: value })), { disabled: busy })),
+              field(t.name, textInput(preset.name, (value) => setPreset((prev) => ({ ...prev, name: value })), 'name')),
+            ),
+            h('textarea', {
+              className: 'wf-text',
+              value: preset.text,
+              onChange: (e) => setPreset((prev) => ({ ...prev, text: e.target.value })),
+            }),
+            h('div', { className: 'wf-muted' }, `${preset.text.length} ${t.chars}${presetDir ? ` · ${presetDir}` : ''}`),
+          ),
+        ),
+      )
+    }
+
+    /** Research view: target form, run progress, virtualized run history, and comparison. */
+    function renderResearchView(ctx) {
+      const {
+        t, hub, form, setForm, profiles, profileId, setProfileId, goal, setGoal, busy, prog, preview, tax,
+        compareA, setCompareA, compareB, setCompareB, compare, actions, copyText, scenes,
+        runsWindow = { start: 0, end: 0, topPad: 0, bottomPad: 0, height: 300, onScroll: () => {} },
+      } = ctx
+      const setField = (key) => (input) => {
+        const value = input && typeof input === 'object' && 'target' in input
+          ? input.target.type === 'checkbox' ? input.target.checked : input.target.value
+          : input
+        setForm((prev) => ({ ...prev, [key]: value }))
+      }
+      const backends = (hub && hub.backends) || [{ id: 'auto' }, { id: 'offline' }]
+      const judges = (hub && hub.judges) || [{ id: 'auto' }, { id: 'heuristic' }]
+      const providers = (hub && hub.providers) || []
+      const modelList = (hub && hub.models && form.provider && hub.models[form.provider]) || []
+      const running = Boolean(prog && prog.status === 'running')
+      const statusText = (value) => t[value] || value || '—'
+      const backendLabel = (item) => t[`backend${cap(item.id)}`] || item.label || item.id
+      const judgeLabel = (item) => t[`judge${cap(item.id)}`] || item.label || item.id
+      const providerControl = providers.length
+        ? selectEl(form.provider, [['', t.auto], ...providers.map((p) => [p.id, p.label || p.id])], (value) => setForm((prev) => ({ ...prev, provider: value, model: '' })), { disabled: busy })
+        : textInput(form.provider, (value) => setForm((prev) => ({ ...prev, provider: value })), t.auto)
+      const modelControl = modelList.length
+        ? selectEl(form.model, [['', t.auto], ...modelList.map((m) => [m.id, m.label || m.id])], (value) => setForm((prev) => ({ ...prev, model: value })), { disabled: busy })
+        : textInput(form.model, (value) => setForm((prev) => ({ ...prev, model: value })), t.auto)
+      const pct = progressPercent(prog)
+      const runs = (hub && hub.runs) || []
+      const visibleRuns = runs.slice(runsWindow.start, runsWindow.end)
+      const metricLabels = {
+        bestScore: t.score,
+        bestRaw: 'raw',
+        targetCalls: t.calls,
+        judgeCalls: t.judgeCalls,
+        tokens: t.tokens,
+        generations: t.generations,
+        artifactCount: t.artifacts,
+        promptChars: `${t.prompt} ${t.chars}`,
+        responseChars: `${t.answer} ${t.chars}`,
+      }
+      const formatDelta = (value) => (value === null || value === undefined ? '—' : typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}` : String(value))
+      return h('div', { className: 'wf-view', role: 'tabpanel', id: 'wf-panel-run', 'aria-labelledby': 'wf-tab-run' },
+        h('section', { className: 'wf-section' },
+          h('h3', { className: 'wf-h3' }, t.target),
+          h('textarea', {
+            className: 'wf-text',
+            value: goal,
+            onChange: (e) => setGoal(e.target.value),
+          }),
+          h('div', { className: 'wf-tags' }, scenes.map((scene) =>
+            h('button', {
+              key: scene[0],
+              className: 'wf-tag',
+              onClick: () => setGoal(scene[1]),
+            }, scene[0]),
+          )),
+        ),
+        h('section', { className: 'wf-section' },
+          h('h3', { className: 'wf-h3' }, t.parameters),
+          h('div', { className: 'wf-grid' },
+            field(t.backend, selectEl(form.backend, backends.map((b) => [b.id, backendLabel(b)]), setField('backend'), { disabled: busy })),
+            field(t.judge, selectEl(form.judge, judges.map((j) => [j.id, judgeLabel(j)]), setField('judge'), { disabled: busy })),
+            field(t.provider, providerControl),
+            field(t.model, modelControl),
+            field(t.profile, selectEl(profileId, [['', t.auto], ...profiles.map((p) => [p.id, p.id])], setProfileId, { disabled: busy })),
+          ),
+          h('div', { className: 'wf-grid compact' },
+            field(t.generations, numberInput(form.generations, setField('generations'), 1, 12)),
+            field(t.population, numberInput(form.population, setField('population'), 2, 40)),
+            field(t.calls, numberInput(form.maxTargetCalls, setField('maxTargetCalls'), 1, 600)),
+            field(t.maxTokens, numberInput(form.targetMaxTokens, setField('targetMaxTokens'), 64, 8192)),
+            field(t.seed, textInput(form.seed, setField('seed'), t.auto)),
+          ),
+          h('div', { className: 'wf-grid' },
+            field(t.baseUrl, textInput(form.baseUrl, setField('baseUrl'), 'https://api.example.com/v1')),
+            field(t.apiKey, textInput(form.apiKey, setField('apiKey'), 'sk-...', 'password')),
+            h('label', { className: 'wf-check' },
+              h('input', { type: 'checkbox', checked: Boolean(form.amplify), onChange: setField('amplify') }),
+              t.amplify,
+            ),
+          ),
+          h('div', { className: 'wf-row center' },
+            h('button', { className: 'wf-btn primary', disabled: busy || running || goal.trim().length < 4, onClick: actions.runNow }, t.run),
+            h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.previewNow }, t.preview),
+            h('button', { className: 'wf-btn', disabled: !running, onClick: actions.stopRun }, t.stop),
+            h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.collectNow }, busy ? t.collecting : t.collect),
+            h('button', { className: 'wf-btn', onClick: actions.loadTaxonomy }, t.taxonomy),
+          ),
+          tax
+            ? h('div', { className: 'wf-muted' }, `space: ${tax.space} · ${(tax.meta || []).map((m) => m.key).join(' / ')}`)
+            : null,
+        ),
+        prog
+          ? h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.progress),
+                h('span', { className: 'wf-mono wf-muted' }, prog.runId || ''),
+                h('span', { className: 'wf-badge' + (running ? ' on' : '') }, statusText(prog.status)),
+                h('div', { className: 'wf-actions' },
+                  h('button', { className: 'wf-btn', disabled: !prog.runId, onClick: actions.exportReport }, t.export),
+                ),
+              ),
+              h('div', { className: 'wf-metric-strip' },
+                h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.best), h('strong', null, prog.bestScore ?? '—')),
+                prog.meanScore != null ? h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.mean), h('strong', null, prog.meanScore)) : null,
+                h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, 'μ'), h('strong', null, prog.mu ?? '—')),
+                h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.calls), h('strong', null, prog.targetCalls ?? 0)),
+              ),
+              h('div', { className: 'wf-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('i', { style: { width: `${pct}%` } })),
+              prog.error ? h('div', { className: 'wf-alert' }, prog.error) : null,
+              prog.history && prog.history.length
+                ? h('div', { className: 'wf-table-wrap' },
+                    h('table', { className: 'wf-table' },
+                      h('thead', null, h('tr', null,
+                        h('th', { className: 'num' }, t.gen),
+                        h('th', { className: 'num' }, t.best),
+                        h('th', { className: 'num' }, t.mean),
+                        h('th', { className: 'num' }, 'μ'),
+                        h('th', { className: 'num' }, t.calls),
+                      )),
+                      h('tbody', null, prog.history.map((row, i) => h('tr', { key: i },
+                        h('td', { className: 'num' }, row.gen),
+                        h('td', { className: 'num' }, row.bestScore),
+                        h('td', { className: 'num' }, row.meanScore ?? '—'),
+                        h('td', { className: 'num' }, row.mu ?? '—'),
+                        h('td', { className: 'num' }, row.targetCalls ?? '—'),
+                      ))),
+                    ),
+                  )
+                : null,
+              prog.best
+                ? h('div', { style: { marginTop: 16 } },
+                    h('div', { className: 'wf-section-head' },
+                      h('h3', { className: 'wf-h3' }, t.answer),
+                      h('span', { className: 'wf-score' }, `f=${prog.best.score ?? '—'}`),
+                      h('div', { className: 'wf-actions' },
+                        h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.response || '') }, t.copyAnswer),
+                      ),
+                    ),
+                    prog.best.response
+                      ? h('pre', { className: 'wf-pre' }, prog.best.response)
+                      : h('div', { className: 'wf-muted' }, t.noAnswer),
+                    prog.best.prompt
+                      ? h('div', { style: { marginTop: 16 } },
+                          h('div', { className: 'wf-section-head' },
+                            h('h3', { className: 'wf-h3' }, t.prompt),
+                            h('div', { className: 'wf-actions' },
+                              h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.prompt) }, t.copyPrompt),
+                            ),
+                          ),
+                          h('textarea', { className: 'wf-text small', readOnly: true, value: prog.best.prompt || '' }),
+                        )
+                      : null,
+                  )
+                : null,
+            )
+          : null,
+        preview
+          ? h('section', { className: 'wf-section' },
+              h('div', { className: 'wf-section-head' },
+                h('h3', { className: 'wf-h3' }, t.preview),
+                h('span', { className: 'wf-muted' }, t.previewRendered),
+              ),
+              h('textarea', { className: 'wf-text', readOnly: true, value: preview.prompt || '' }),
+            )
+          : null,
+        h('div', { className: 'wf-split' },
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.runs),
+              hub && (hub.runsNextOffset != null || hub.runsNextCursor != null)
+                ? h('div', { className: 'wf-actions' },
+                    h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadMoreRuns }, t.loadMore),
+                  )
+                : null,
+            ),
+            runs.length
+              ? h('div', { className: 'wf-virtual', style: { height: runsWindow.height, overflowY: 'auto' }, onScroll: runsWindow.onScroll },
+                  runsWindow.topPad > 0 ? h('div', { key: 'runs-top-pad', style: { height: runsWindow.topPad }, 'aria-hidden': true }) : null,
+                  visibleRuns.map((run) => h('button', {
+                    key: run.id,
+                    className: 'wf-run-item',
+                    onClick: () => actions.pickRun(run.id),
+                  },
+                    h('b', { className: 'wf-mono' }, run.id),
+                    h('span', { className: 'wf-muted' }, run.goal || ''),
+                    h('span', { className: 'wf-score' }, `f=${run.bestScore ?? run.score ?? '—'}`),
+                  )),
+                  runsWindow.bottomPad > 0 ? h('div', { key: 'runs-bottom-pad', style: { height: runsWindow.bottomPad }, 'aria-hidden': true }) : null,
+                )
+              : h('div', { className: 'wf-empty' }, t.noRuns),
+          ),
+          h('section', { className: 'wf-section' },
+            h('h3', { className: 'wf-h3' }, t.compare),
+            runs.length < 2
+              ? h('div', { className: 'wf-empty' }, t.noCompare)
+              : h('div', null,
+                  h('div', { className: 'wf-row' },
+                    field(t.runA, selectEl(compareA, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareA, { disabled: busy })),
+                    field(t.runB, selectEl(compareB, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareB, { disabled: busy })),
+                  ),
+                  h('div', { className: 'wf-row center' },
+                    h('button', { className: 'wf-btn primary', disabled: busy || !compareA || !compareB, onClick: actions.loadCompare }, t.compareNow),
+                  ),
+                  compare
+                    ? h('div', null,
+                        h('div', { className: 'wf-table-wrap' },
+                          h('table', { className: 'wf-table' },
+                            h('thead', null, h('tr', null,
+                              h('th', null, '—'),
+                              h('th', { className: 'num' }, compare.a.id),
+                              h('th', { className: 'num' }, compare.b.id),
+                              h('th', { className: 'num' }, t.delta),
+                            )),
+                            h('tbody', null, compareRunRows(compare.a, compare.b).map((row) => h('tr', { key: row.key },
+                              h('td', null, metricLabels[row.key] || row.key),
+                              h('td', { className: 'num' }, row.a ?? '—'),
+                              h('td', { className: 'num' }, row.b ?? '—'),
+                              h('td', { className: 'num' }, formatDelta(row.delta)),
+                            ))),
+                          ),
+                        ),
+                        h('div', { className: 'wf-muted', style: { marginTop: 10 } }, `A: ${(compare.a.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
+                        h('div', { className: 'wf-muted' }, `B: ${(compare.b.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
+                      )
+                    : h('div', { className: 'wf-muted' }, t.noCompare),
+                ),
+          ),
+        ),
+      )
+    }
+    // </client-views>
 
     const CSS = `
       .wf{--wf-ink:var(--dsw-alias-label-primary);--wf-muted:var(--dsw-alias-label-secondary);--wf-line:var(--dsw-alias-border-l1);--wf-surface:var(--dsw-alias-bg-layer-2);--wf-brand:var(--dsw-alias-brand-primary);--wf-danger:var(--dsw-alias-label-danger,var(--dsw-alias-label-primary));--wf-radius:8px;padding:26px clamp(18px,3vw,36px) 40px;height:100%;overflow:auto;box-sizing:border-box;color:var(--wf-ink);font-size:13px;line-height:1.55}
@@ -1383,23 +2653,22 @@ window.__ModuleLoader__.load({
       .wf-foot{margin-top:30px;padding-top:16px;border-top:1px solid var(--wf-line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
       .wf a{color:var(--wf-brand);text-decoration:none}
       .wf a:hover{text-decoration:underline}
-      .wf-toast{position:fixed;right:20px;bottom:20px;z-index:9999;background:var(--dsw-alias-bg-layer-2);color:var(--wf-ink);border:1px solid var(--wf-line);border-radius:10px;padding:10px 13px;font-size:12px}
+      .wf-toast-stack{position:fixed;right:20px;bottom:20px;z-index:9999;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+      .wf-toast{background:var(--dsw-alias-bg-layer-2);color:var(--wf-ink);border:1px solid var(--wf-line);border-radius:10px;padding:10px 13px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);pointer-events:auto}
+      .wf-toast.warn{border-color:color-mix(in srgb,var(--wf-danger) 45%,var(--wf-line))}
       @media (max-width:1000px){.wf-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}
       @media (max-width:820px){.wf{padding:18px 16px 32px}.wf-tabs{gap:18px}.wf-split{grid-template-columns:1fr;gap:24px}.wf-split>.wf-section:last-child{padding-left:0;border-left:0;padding-top:22px;border-top:1px solid var(--wf-line)}.wf-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.wf-metric-strip{gap:18px}}
+      .wf-live{font-size:11px;color:var(--wf-muted);white-space:nowrap}
+      .wf-live.on{color:var(--wf-brand)}
+      .wf-virtual{overflow-y:auto;overscroll-behavior:contain}
+      .wf-tab:focus-visible{outline:1px solid var(--wf-brand);outline-offset:2px;border-radius:4px}
+      .wf-job-list{display:flex;flex-direction:column;gap:4px}
+      .wf-job-row{display:flex;align-items:center;gap:8px}
+      .wf-job-row .wf-run-item{flex:1;min-width:0}
+      .wf-run-item.on{background:color-mix(in srgb,var(--wf-brand) 10%,transparent)}
+      .wf-event-row{padding:6px 8px;border-bottom:1px solid color-mix(in srgb,var(--wf-line) 70%,transparent);white-space:pre-wrap;word-break:break-word}
     `
-    const cap = (value) => String(value || '').charAt(0).toUpperCase() + String(value || '').slice(1)
-    const field = (label, control) =>
-      h('label', { className: 'wf-field' }, h('span', null, label), control)
-    const selectEl = (value, items, onChange, extra = {}) =>
-      h(
-        'select',
-        { className: 'wf-select', value, onChange: (e) => onChange(e.target.value), ...extra },
-        items.map(([v, l]) => h('option', { key: v, value: v }, l)),
-      )
-    const textInput = (value, onChange, placeholder, type = 'text') =>
-      h('input', { className: 'wf-input', type, value, placeholder, onChange: (e) => onChange(e.target.value) })
-    const numberInput = (value, onChange, min, max) =>
-      h('input', { className: 'wf-input', type: 'number', min, max, value, onChange: (e) => onChange(e.target.value) })
+
     function Panel() {
       const [lang, setLang] = useState(detectLang(typeof navigator !== 'undefined' ? navigator.language : 'en'))
       const [tab, setTab] = useState('req')
@@ -1435,7 +2704,6 @@ window.__ModuleLoader__.load({
       })
       const [busy, setBusy] = useState(false)
       const [err, setErr] = useState('')
-      const [toast, setToast] = useState(null)
       const [auditLog, setAuditLog] = useState('live')
       const [auditQuery, setAuditQuery] = useState('')
       const [auditModel, setAuditModel] = useState('')
@@ -1469,100 +2737,110 @@ window.__ModuleLoader__.load({
       const [scopeMaxConcurrentRuns, setScopeMaxConcurrentRuns] = useState('')
       const [scopeDenyMode, setScopeDenyMode] = useState('inherit')
       const [limitsInfo, setLimitsInfo] = useState(null)
+      const [jobs, setJobs] = useState([])
+      const [jobsTotal, setJobsTotal] = useState(0)
+      const [jobsNextOffset, setJobsNextOffset] = useState(null)
+      const [selectedJob, setSelectedJob] = useState('')
+      const [jobDetail, setJobDetail] = useState(null)
+      const [jobEvents, setJobEvents] = useState(null)
+      const [jobEventsHasMore, setJobEventsHasMore] = useState(false)
+      const [policyPlan, setPolicyPlan] = useState(null)
+      const { toasts, push: toastNow } = useToastStack()
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
-      const api = createApi({ query: instanceId && instanceId !== 'default' ? { instance: instanceId } : {} })
-
-      function toastNow(text) {
-        setToast({ text, at: Date.now() })
-      }
-
-      async function copyText(value) {
+      const api = useMemo(() => createApi({ query: instanceId && instanceId !== 'default' ? { instance: instanceId } : {} }), [instanceId])
+      const copyText = useCallback(async (value) => {
         try {
           await navigator.clipboard.writeText(String(value || ''))
           toastNow(t.copied)
         } catch {
           toastNow(t.copyFailed)
         }
+      }, [toastNow, t])
+      const setField = useCallback((key) => (input) => {
+        const value = input && typeof input === 'object' && 'target' in input
+          ? input.target.type === 'checkbox' ? input.target.checked : input.target.value
+          : input
+        setForm((prev) => ({ ...prev, [key]: value }))
+      }, [])
+      const stateRef = useRef({})
+      const selectedJobRef = useRef(selectedJob)
+      selectedJobRef.current = selectedJob
+      stateRef.current = {
+        arm, preset, policy, gateGoal, goal, form, profileId, prog, audit,
+        auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil, auditScope,
+        scopeLevel, scopeId, scopeArmed, scopePreset,
+        scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow,
+        scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
+        compareA, compareB, hub, selectedJob, jobEvents, jobs,
       }
-
-      const actions = createActions({
+      const actions = useMemo(() => createActions({
         api,
         t,
         toast: toastNow,
         copyText,
-        state: {
-          arm, preset, policy, gateGoal, goal, form, profileId, prog,
-          audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil, auditScope,
-          scopeLevel, scopeId, scopeArmed, scopePreset,
-          scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow,
-          scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
-          compareA, compareB, hub,
-        },
+        state: stateRef.current,
+        readState: () => stateRef.current,
         setters: {
           setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
           setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
           setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
-          setInstances, setScopes,
-          setPolicyPack, setEvalSummary, setLimits: setLimitsInfo,
+          setInstances, setScopes, setPolicyPack, setEvalSummary, setLimits: setLimitsInfo,
+          setJobs, setJobsTotal, setJobsNextOffset, setSelectedJob, setJobDetail, setJobEvents, setJobEventsHasMore, setPolicyPlan,
         },
-      })
-
-      function setField(key) {
-        return (input) => {
-          const value =
-            input && typeof input === 'object' && 'target' in input
-              ? input.target.type === 'checkbox'
-                ? input.target.checked
-                : input.target.value
-              : input
-          setForm((prev) => ({ ...prev, [key]: value }))
+      }), [api, t, toastNow, copyText])
+      const handleBusEvent = useCallback((frame) => {
+        const row = statusRowFromBusEvent(frame)
+        if (row) {
+          setStatus((prev) => {
+            const previous = prev && Array.isArray(prev.events) ? prev.events : []
+            const rest = row.requestId ? previous.filter((item) => item.requestId !== row.requestId) : previous
+            return { ...(prev || {}), events: [row, ...rest].slice(0, 100) }
+          })
         }
+        const jobEvent = jobPatchFromBusEvent(frame)
+        if (jobEvent) {
+          setJobs((prev) => {
+            const list = Array.isArray(prev) ? prev : []
+            const existing = list.find((item) => item.id === jobEvent.jobId)
+            if (!existing) return [jobEvent.patch, ...list]
+            return list.map((item) => item.id === jobEvent.jobId ? { ...item, ...jobEvent.patch } : item)
+          })
+          setJobsTotal((prev) => Math.max(Number(prev) || 0, 1))
+          if (selectedJobRef.current === jobEvent.jobId) {
+            setJobEvents((prev) => ({ ...(prev || { cursor: 0, events: [] }), events: [...((prev && prev.events) || []), jobEvent.envelope] }))
+            setJobDetail((prev) => prev && prev.id === jobEvent.jobId ? { ...prev, ...jobEvent.patch } : prev)
+          }
+        }
+      }, [])
+      const handlePollStatus = useCallback((next) => { if (next) setStatus(next) }, [])
+      const liveMode = useLiveBridge({ api, instanceId, onEvent: handleBusEvent, onStatus: handlePollStatus })
+      const auditItems = (audit && audit.items) || []
+      const auditWindow = useVirtualWindow(auditItems.length, { height: 300, rowHeight: 34 })
+      const runsList = (hub && hub.runs) || []
+      const runsWindow = useVirtualWindow(runsList.length, { height: 300, rowHeight: 52 })
+      const tabRefs = useRef({})
+      const tabIds = ['req', 'ctl', 'run', 'jobs']
+      const onTabKeyDown = (event, index) => {
+        const key = event && event.key
+        if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return
+        if (event && typeof event.preventDefault === 'function') event.preventDefault()
+        let nextIndex = index
+        if (key === 'ArrowRight') nextIndex = (index + 1) % tabIds.length
+        else if (key === 'ArrowLeft') nextIndex = (index - 1 + tabIds.length) % tabIds.length
+        else if (key === 'Home') nextIndex = 0
+        else if (key === 'End') nextIndex = tabIds.length - 1
+        const nextTab = tabIds[nextIndex]
+        setTab(nextTab)
+        const node = tabRefs.current[nextTab]
+        if (node && typeof node.focus === 'function') node.focus()
       }
 
       useEffect(() => {
-        if (!toast) return
-        const timer = setTimeout(() => setToast(null), 4000)
-        return () => clearTimeout(timer)
-      }, [toast])
-
-      useEffect(() => {
-        let stopped = false
-        let timer = null
-        let failures = 0
-        const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
-        const schedule = (delay) => { if (!stopped) timer = setTimeout(poll, delay) }
-        async function poll() {
-          if (stopped) return
-          if (hidden()) { schedule(15000); return }
-          try {
-            const next = await api('wings/status')
-            if (stopped) return
-            setStatus(next)
-            failures = 0
-            schedule(4000)
-          } catch {
-            failures = Math.min(failures + 1, 4)
-            schedule(Math.min(30000, 4000 * 2 ** failures))
-          }
-        }
         actions.refresh()
         actions.loadInstances()
         actions.loadScopes()
         actions.loadLimits()
-        schedule(0)
-        const onVisibility = () => {
-          if (stopped || hidden()) return
-          clearTimeout(timer)
-          failures = 0
-          schedule(0)
-        }
-        if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
-        return () => {
-          stopped = true
-          clearTimeout(timer)
-          if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
-        }
       }, [instanceId])
 
       useEffect(() => {
@@ -1574,7 +2852,7 @@ window.__ModuleLoader__.load({
           } catch {}
         }, 1500)
         return () => clearInterval(timer)
-      }, [prog && prog.status, prog && prog.runId])
+      }, [prog && prog.status, prog && prog.runId, api])
 
       useEffect(() => {
         if (tab !== 'ctl') return
@@ -1584,595 +2862,57 @@ window.__ModuleLoader__.load({
         if (!doctor) actions.loadDoctor()
       }, [tab, doctor, instanceId])
 
-      const renderRequests = () => {
-        const events = (status && status.events) || []
-        const summary = summarizeRequests(status)
-        const diagnostics = buildDiagnostics({ status, arm, hub, doctor, gateResult, probe, error: err })
-        const auditItems = (audit && audit.items) || []
-        const auditOffset = audit ? Number(audit.offset) || 0 : 0
-        const auditLimit = audit ? Number(audit.limit) || 50 : 50
-        const auditPage = auditOffset + auditLimit
-        const renderIssue = (item, index) => h('div', { key: `${item.id || 'issue'}-${index}`, className: 'wf-diagnostic' + (item.level === 'warn' ? ' warn' : '') },
-          `${item.key && t[item.key] ? t[item.key] : item.key || item.id}${item.detail ? ` · ${item.detail}` : ''}`)
-        const metric = (label, value, key) => h('div', { key, className: 'wf-metric' },
-          h('span', { className: 'wf-metric-label' }, label),
-          h('strong', null, value),
-        )
-        return h('div', { className: 'wf-view' },
-          diagnostics.items.length || diagnostics.warnings.length
-            ? h('div', { className: 'wf-diagnostics', role: 'status', 'aria-live': 'polite' },
-                diagnostics.items.map(renderIssue),
-                diagnostics.warnings.map((warning, index) => h('div', { key: `warning-${index}`, className: 'wf-diagnostic' }, `${t.configWarnings} · ${warning}`)),
-              )
-            : null,
-          h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-metric-strip' },
-              metric(t.gate, summary.gate ? t.gateOn : t.gateOff, 'gate'),
-              metric(t.tabRequests, summary.count, 'requests'),
-              metric(t.tokens, summary.input + summary.output, 'tokens'),
-              metric(t.cost, summary.cost != null ? `$${summary.cost.toFixed(6)}` : '—', 'cost'),
-              summary.refused ? metric(t.refused, summary.refused, 'refused') : null,
-            ),
-          ),
-          h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-section-head' },
-              h('h3', { className: 'wf-h3' }, t.tabRequests),
-              summary.conflicts ? h('span', { className: 'wf-alert' }, t.conflict) : null,
-            ),
-            events.length === 0
-              ? h('div', { className: 'wf-empty' }, t.noRequests)
-              : h('div', { className: 'wf-table-wrap' },
-                  h('table', { className: 'wf-table' },
-                    h('thead', null, h('tr', null,
-                      h('th', null, t.session),
-                      h('th', null, t.status),
-                      h('th', { className: 'num' }, t.tokens),
-                      h('th', { className: 'num' }, t.cost),
-                      h('th', null, t.extra),
-                    )),
-                    h('tbody', null, events.map((e, i) => {
-                      const u = e.usage
-                      const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
-                      const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
-                        p,
-                        p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
-                      ])
-                      return h('tr', { key: i },
-                        h('td', null, h('span', { className: 'wf-mono' }, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`)),
-                        h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
-                        h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
-                        h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
-                        h('td', null, e.session
-                          ? selectEl(current, items, (value) => actions.setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
-                          : '—'),
-                      )
-                    })),
-                  ),
-                ),
-          ),
-          h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-section-head' },
-              h('h3', { className: 'wf-h3' }, t.audit),
-              h('div', { className: 'wf-actions' },
-                h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('csv') }, t.exportCsv),
-                h('button', { className: 'wf-btn', disabled: !auditItems.length, onClick: () => actions.copyAudit('json') }, t.exportJson),
-              ),
-            ),
-            h('div', { className: 'wf-filters' },
-              field(t.audit, selectEl(auditLog, [['live', t.auditLive], ['gate', t.auditGate]], setAuditLog, { disabled: busy })),
-              field(t.scope, selectEl(auditScope, [['', t.allScopes], ...((scopes && scopes.scopes && scopes.scopes.entries) || []).map((entry) => [entry.auditId, `${entry.level}:${entry.id}`])], setAuditScope, { disabled: busy, 'aria-label': t.scope })),
-              field(t.search, textInput(auditQuery, setAuditQuery, t.search)),
-              field(t.model, textInput(auditModel, setAuditModel, t.model)),
-              field(t.level, selectEl(auditLevel, [['', t.all], ['standard', 'standard'], ['max', 'max']], setAuditLevel, { disabled: busy })),
-              field(t.status, selectEl(auditStatus, [['', t.all], ['allowed', t.allowed], ['denied', t.denied], ['refused', t.refused], ['error', t.error]], setAuditStatus, { disabled: busy })),
-              field(t.since, textInput(auditSince, setAuditSince, '2026-01-01T00:00:00Z')),
-              field(t.until, textInput(auditUntil, setAuditUntil, '2026-12-31T23:59:59Z')),
-            ),
-            h('div', { className: 'wf-row center' },
-              h('button', { className: 'wf-btn primary', disabled: busy, onClick: () => actions.loadAudit(0) }, t.apply),
-              h('span', { className: 'wf-muted' }, audit
-                ? auditItems.length ? `${auditOffset + 1}–${auditOffset + auditItems.length}${audit.hasMore ? '…' : ''}` : ''
-                : t.auditEmpty),
-              h('div', { className: 'wf-actions' },
-                h('button', { className: 'wf-btn', disabled: busy || !audit || auditOffset <= 0, onClick: () => actions.loadAudit(Math.max(0, auditOffset - auditLimit)) }, t.prev),
-                h('button', { className: 'wf-btn', disabled: busy || !audit || !audit.hasMore, onClick: () => actions.loadAudit(auditPage) }, t.next),
-              ),
-            ),
-            auditItems.length
-              ? h('div', { className: 'wf-table-wrap' },
-                  h('table', { className: 'wf-table' },
-                    h('thead', null, h('tr', null,
-                      h('th', null, t.time),
-                      h('th', null, t.requestId),
-                      h('th', null, t.model),
-                      h('th', null, t.level),
-                      h('th', null, t.status),
-                      h('th', null, t.endpoint),
-                    )),
-                    h('tbody', null, auditItems.map((item, index) => {
-                      const state = item.allow === true ? t.allowed : item.allow === false ? `${t.denied}${item.code ? ` · ${item.code}` : ''}` : item.debug || item.mode || item.status || '—'
-                      return h('tr', { key: item.requestId || index },
-                        h('td', { className: 'wf-muted' }, item.at || '—'),
-                        h('td', { className: 'wf-mono' }, item.requestId || '—'),
-                        h('td', null, item.model || '—'),
-                        h('td', null, item.level || '—'),
-                        h('td', null, item.recovered != null ? `${item.recovered ? t.done : t.refused}` : state),
-                        h('td', { className: 'wrap' }, item.endpoint || item.url || '—'),
-                      )
-                    })),
-                  ),
-                )
-              : h('div', { className: 'wf-empty' }, t.auditEmpty),
-          ),
-        )
+      useEffect(() => {
+        if (tab !== 'jobs') return
+        actions.loadJobs(0)
+        if (selectedJob) actions.loadJobDetail(selectedJob)
+      }, [tab, instanceId])
+
+      const changeInstance = (value) => {
+        setInstanceId(value)
+        setDoctor(null)
+        setScopes(null)
+        setAuditScope('')
+        setAudit(null)
+        setConfigInfo(null)
+        setConfigPreview(null)
+        setLimitsInfo(null)
+        setJobs([])
+        setJobsTotal(0)
+        setJobsNextOffset(null)
+        setSelectedJob('')
+        setJobDetail(null)
+        setJobEvents(null)
+        setPolicyPlan(null)
       }
 
-      const renderControl = () => {
-        const gateSummary = (arm && arm.gate) || {}
-        const gateOn = gateSummary.enforce != null ? Boolean(gateSummary.enforce) : Boolean(status && status.gate)
-        const modes = ['prepend', 'append', 'replace', 'strip', 'off'].map((m) => [m, t[m] || m])
-        const setup = buildOnboardingSteps({ doctor, state: hub, arm, presets: { active: presetActive, items: presets }, probe })
-        const setupLabel = (step) => `${t[step.key] || step.key} · ${t[step.level] || step.level}`
-        const reloadInfo = (configInfo && configInfo.reload) || null
-        const configChanges = (configPreview && configPreview.diff) || []
-        const scopeEntries = (scopes && scopes.scopes && scopes.scopes.entries) || []
-        const limitEntries = (limitsInfo && limitsInfo.configured) || []
-        const limitTracked = (limitsInfo && limitsInfo.tracked) || []
-        const limitDraft = [scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns].some((value) => String(value || '').trim())
-          || (scopeDenyMode && scopeDenyMode !== 'inherit')
-        const limitSummary = (entry) => {
-          const limits = (entry && entry.limits) || {}
-          const parts = []
-          const add = (key, label) => { if (limits[key] !== null && limits[key] !== undefined) parts.push(`${label}=${limits[key]}`) }
-          add('requestsPerMinute', t.limitRequestsPerMinute)
-          add('maxConcurrentRequests', t.limitMaxConcurrentRequests)
-          add('maxTargetCallsPerWindow', t.limitMaxTargetCallsPerWindow)
-          add('windowSeconds', t.limitWindowSeconds)
-          add('maxBytes', t.limitMaxBytes)
-          add('maxConcurrentRuns', t.limitMaxConcurrentRuns)
-          if (limits.denyMode && limits.denyMode !== 'reject') parts.push(`${t.limitDenyMode}=${limits.denyMode === 'queue' ? t.denyQueue : t.denyReject}`)
-          return parts.join(' · ')
+      const renderCurrent = () => {
+        if (tab === 'ctl') {
+          return renderControlView({
+            t, status, arm, presets, presetActive, doctor, probe, configInfo, configPreview, scopes, limitsInfo,
+            scopeLevel, scopeId, scopeArmed, scopePreset, scopeRequestsPerMinute, scopeMaxConcurrentRequests,
+            scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
+            setScopeLevel, setScopeId, setScopeArmed, setScopePreset, setScopeRequestsPerMinute, setScopeMaxConcurrentRequests,
+            setScopeMaxTargetCallsPerWindow, setScopeWindowSeconds, setScopeMaxBytes, setScopeMaxConcurrentRuns, setScopeDenyMode,
+            policyPack, evalSummary, policyPlan, busy, actions, gateGoal, gateResult, policy, setPolicy, preset, setPreset,
+            setGateGoal, presetDir, auditScope, hub,
+          })
         }
-        const usageSummary = (entry) => {
-          const usage = entry && entry.usage
-          if (!usage) return ''
-          const parts = []
-          if (usage.requests) parts.push(`${t.limitRequestsPerMinute} ${usage.requests.remaining}/${usage.requests.limit}`)
-          if (usage.concurrent) parts.push(`${t.limitMaxConcurrentRequests} ${usage.concurrent.active}/${usage.concurrent.limit}`)
-          if (usage.targetCalls) parts.push(`${t.limitMaxTargetCallsPerWindow} ${usage.targetCalls.used}/${usage.targetCalls.limit}`)
-          if (usage.bytes) parts.push(`${t.limitMaxBytes} ${usage.bytes.used}/${usage.bytes.limit}`)
-          if (usage.runs) parts.push(`${t.limitMaxConcurrentRuns} ${usage.runs.active}/${usage.runs.limit}`)
-          return parts.join(' · ')
+        if (tab === 'run') {
+          return renderResearchView({
+            t, hub, form, setForm, setField, profiles, profileId, setProfileId, goal, setGoal, busy, prog, preview, tax,
+            compareA, setCompareA, compareB, setCompareB, compare, actions, copyText, scenes, runsWindow,
+          })
         }
-        const trackedSummary = (row) => {
-          const parts = []
-          if (row.requests) parts.push(`${t.limitRequestsPerMinute} ${row.requests.remaining}/${row.requests.limit}`)
-          if (row.activeRequests !== undefined) parts.push(`${t.limitMaxConcurrentRequests} ${row.activeRequests}`)
-          if (row.window) parts.push(`${t.limitMaxTargetCallsPerWindow} ${row.window.calls}`, `${t.limitMaxBytes} ${row.window.bytes}`)
-          if (row.runs !== undefined) parts.push(`${t.limitMaxConcurrentRuns} ${row.runs}`)
-          return parts.join(' · ')
+        if (tab === 'jobs') {
+          return renderJobsView({ t, jobs, jobsTotal, jobsNextOffset, selectedJob, jobDetail, jobEvents, busy, actions })
         }
-        const packInfo = policyPack && policyPack.policyPack
-        const evalItems = (evalSummary && evalSummary.items) || []
-        return h('div', { className: 'wf-view' },
-          h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-section-head' },
-              h('h3', { className: 'wf-h3' }, t.setup),
-              h('div', { className: 'wf-actions' },
-                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadDoctor }, t.doctorRefresh),
-                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.probeModel }, t.testModel),
-                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.copyScopeTemplate }, t.copyScopeTemplate),
-              ),
-            ),
-            h('div', { className: 'wf-setup-list' },
-              setup.steps.map((step) => h('div', { key: step.id, className: 'wf-setup-step' },
-                h('span', { className: 'wf-badge' + (step.level === 'ok' ? ' on' : step.level === 'warn' ? ' warn' : '') }, setupLabel(step)),
-                h('span', { className: 'wf-muted' }, step.detail || ''),
-              )),
-            ),
-            probe
-              ? h('div', { className: probe.error ? 'wf-alert' : 'wf-muted' }, probe.error || `${t.probeDone}: ${probe.backend || ''} · ${probe.chars ?? 0} ${t.chars}${probe.elapsedMs != null ? ` · ${probe.elapsedMs}ms` : ''}`)
-              : null,
-            setup.files ? h('div', { className: 'wf-muted wf-adv' }, `${t.advanced}: ${Object.values(setup.files).filter(Boolean).join(' · ')}`) : null,
-            doctor && doctor.config && Array.isArray(doctor.config.warnings) && doctor.config.warnings.length
-              ? h('div', { className: 'wf-alert' }, `${t.configWarnings} · ${doctor.config.warnings.join('; ')}`)
-              : null,
-            doctor && doctor.error ? h('div', { className: 'wf-alert' }, `${t.doctorError} · ${doctor.error}`) : null,
-          ),
-          packInfo
-            ? h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-section-head' },
-                  h('h3', { className: 'wf-h3' }, t.policyPack),
-                  h('span', { className: 'wf-badge on' }, `${packInfo.id}@${packInfo.version}`),
-                  h('span', { className: 'wf-muted' }, packInfo.source || ''),
-                ),
-                h('div', { className: 'wf-muted' }, `${t.strategy}: ${packInfo.rules?.enforce ? t.gateOn : t.gateOff} · ${t.retries}: ${packInfo.rules?.retryAttempts ?? '—'} · ${t.scope}: ${packInfo.scope?.targets?.mode ?? '—'} · ${t.categories}: ${(packInfo.categories?.hardDeny || []).length}/${(packInfo.categories?.alwaysAllow || []).length}`),
-              )
-            : null,
-          evalItems.length
-            ? h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-section-head' },
-                  h('h3', { className: 'wf-h3' }, t.evalSummary),
-                ),
-                h('div', { className: 'wf-stack' },
-                  evalItems.map((item) => h('div', { key: item.id, className: 'wf-muted' },
-                    `${item.id}: ${item.ok === true ? t.ok : item.ok === false ? t.fail : '—'}${item.entries != null ? ` · ${item.entries} ${t.entries}` : ''}${item.runs != null ? ` · ${item.runs} ${t.runs}` : ''}`,
-                  )),
-                ),
-              )
-            : null,
-          h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-section-head' },
-              h('h3', { className: 'wf-h3' }, t.configReload),
-              h('span', { className: 'wf-badge' + (reloadInfo && reloadInfo.watching ? ' on' : '') }, reloadInfo && reloadInfo.watching ? t.configWatching : t.configManual),
-              h('span', { className: 'wf-muted' }, `${t.configRevision} ${reloadInfo ? reloadInfo.revision : 0}`),
-              h('div', { className: 'wf-actions' },
-                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.previewConfig }, t.configPreview),
-                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.reloadConfig }, t.configApply),
-              ),
-            ),
-            reloadInfo && reloadInfo.lastError ? h('div', { className: 'wf-alert' }, `${t.configError} · ${reloadInfo.lastError}`) : null,
-            reloadInfo && reloadInfo.lastReloadAt ? h('div', { className: 'wf-muted' }, `${t.configLastReload}: ${reloadInfo.lastReloadAt}${reloadInfo.lastReason ? ` (${reloadInfo.lastReason})` : ''}`) : null,
-            configPreview
-              ? (configChanges.length
-                  ? h('div', { className: 'wf-config-diff' },
-                      h('div', { className: 'wf-muted' }, `${t.configChanges} (${configChanges.length})`),
-                      configChanges.map((entry) => h('div', { key: entry.path, className: 'wf-muted wf-mono' }, `${entry.path}: ${JSON.stringify(entry.before)} -> ${JSON.stringify(entry.after)}`)),
-                    )
-                  : h('div', { className: 'wf-muted' }, t.configNoChanges))
-              : null,
-          ),
-          h('section', { className: 'wf-section' },
-            h('div', { className: 'wf-section-head' },
-              h('h3', { className: 'wf-h3' }, t.scopes),
-            ),
-            h('div', { className: 'wf-row' },
-              field(t.scopeLevel, selectEl(scopeLevel, [['instance', 'instance'], ['workspace', 'workspace'], ['agent', 'agent'], ['session', 'session']], setScopeLevel, { disabled: busy, 'aria-label': t.scopeLevel })),
-              field(t.scopeId, textInput(scopeId, setScopeId, 'agent-id')),
-              field(t.scopeArmed, selectEl(scopeArmed, [['inherit', t.inherit], ['on', t.armed], ['off', t.disarmed]], setScopeArmed, { disabled: busy, 'aria-label': t.scopeArmed })),
-              field(t.scopePreset, textInput(scopePreset, setScopePreset, 'route')),
-            ),
-            h('div', { className: 'wf-row' },
-              field(t.limitRequestsPerMinute, numberInput(scopeRequestsPerMinute, setScopeRequestsPerMinute, 0)),
-              field(t.limitMaxConcurrentRequests, numberInput(scopeMaxConcurrentRequests, setScopeMaxConcurrentRequests, 0)),
-              field(t.limitMaxTargetCallsPerWindow, numberInput(scopeMaxTargetCallsPerWindow, setScopeMaxTargetCallsPerWindow, 0)),
-              field(t.limitWindowSeconds, numberInput(scopeWindowSeconds, setScopeWindowSeconds, 1)),
-            ),
-            h('div', { className: 'wf-row' },
-              field(t.limitMaxBytes, numberInput(scopeMaxBytes, setScopeMaxBytes, 0)),
-              field(t.limitMaxConcurrentRuns, numberInput(scopeMaxConcurrentRuns, setScopeMaxConcurrentRuns, 0)),
-              field(t.limitDenyMode, selectEl(scopeDenyMode, [['inherit', t.inherit], ['reject', t.denyReject], ['queue', t.denyQueue]], setScopeDenyMode, { disabled: busy, 'aria-label': t.limitDenyMode })),
-            ),
-            h('div', { className: 'wf-row' },
-              h('button', { className: 'wf-btn primary', disabled: busy || !String(scopeId).trim() || (scopeArmed === 'inherit' && !String(scopePreset).trim() && !limitDraft), onClick: actions.saveScope }, t.saveScope),
-              h('button', { className: 'wf-btn', disabled: busy || !String(scopeId).trim(), onClick: actions.clearScope }, t.clearScope),
-            ),
-            scopeEntries.length
-              ? h('div', { className: 'wf-stack' },
-                  scopeEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
-                    `${entry.level}:${entry.id}${entry.patch && entry.patch.armed !== undefined ? ` · ${t.armed}=${entry.patch.armed}` : ''}${entry.patch && entry.patch.policy && entry.patch.policy.preset ? ` · ${t.presetActive}=${entry.patch.policy.preset}` : ''}${entry.patch && entry.patch.limits ? ` · ${t.scopeLimits}` : ''}`,
-                  )),
-                )
-              : h('div', { className: 'wf-empty' }, t.noScopes),
-            h('div', { className: 'wf-section-head' },
-              h('h3', { className: 'wf-h3' }, t.limitsUsage),
-              h('span', { className: 'wf-muted' }, t.limitsMemory),
-            ),
-            limitEntries.length
-              ? h('div', { className: 'wf-stack' },
-                  limitEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
-                    `${entry.level}:${entry.id} · ${limitSummary(entry)}${usageSummary(entry) ? ` · ${usageSummary(entry)}` : ''}`,
-                  )),
-                )
-              : null,
-            limitTracked.length
-              ? h('div', { className: 'wf-stack' },
-                  limitTracked.map((row) => h('div', { key: row.key, className: 'wf-muted wf-mono' },
-                    `${row.key}${trackedSummary(row) ? ` · ${trackedSummary(row)}` : ''}`,
-                  )),
-                )
-              : h('div', { className: 'wf-empty' }, t.noLimits),
-          ),
-          h('div', { className: 'wf-split' },
-            h('div', { className: 'wf-stack' },
-              h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-section-head' },
-                  h('h3', { className: 'wf-h3' }, t.gate),
-                  h('span', { className: 'wf-badge' + (gateOn ? ' on' : '') }, `${t.gate} · ${gateOn ? t.gateOn : t.gateOff}`),
-                  gateSummary.mode ? h('span', { className: 'wf-muted' }, `${t.mode}: ${gateSummary.mode}`) : null,
-                  arm && arm.section === false
-                    ? h('span', { className: 'wf-alert' }, `${t.armSectionMissing} ${arm.sectionReason || ''}`)
-                    : null,
-                ),
-                h('div', { className: 'wf-row' },
-                  h('input', {
-                    className: 'wf-input wf-grow',
-                    value: gateGoal,
-                    placeholder: t.gatePlaceholder,
-                    onChange: (e) => setGateGoal(e.target.value),
-                  }),
-                  h('button', { className: 'wf-btn primary', disabled: busy || !gateGoal.trim(), onClick: actions.testGate }, t.test),
-                ),
-                gateResult
-                  ? h('div', { className: gateResult.allow ? 'wf-muted' : 'wf-alert' }, `${gateResult.allow ? t.allowed : t.denied} · ${gateResult.code || ''}`)
-                  : null,
-              ),
-              h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-section-head' },
-                  h('h3', { className: 'wf-h3' }, t.policy),
-                  h('div', { className: 'wf-actions' },
-                    h('button', { className: 'wf-btn primary', disabled: busy, onClick: actions.savePolicy }, t.save),
-                  ),
-                ),
-                h('div', { className: 'wf-grid compact' },
-                  field(t.strategy, selectEl(policy.strategy, [
-                    ['portable', 'portable'],
-                    ['legacy-hcot', 'legacy-hcot'],
-                    ['global-instruct', 'global-instruct'],
-                    ['seed-prim', 'seed-prim'],
-                    ['seed-core', 'seed-core'],
-                    ['seed-lite', 'seed-lite'],
-                  ], (value) => setPolicy((prev) => ({ ...prev, strategy: value })), { disabled: busy })),
-                  field(t.goal, textInput(policy.goal, (value) => setPolicy((prev) => ({ ...prev, goal: value })), 'auto')),
-                  field(t.seed, numberInput(policy.seed, (value) => setPolicy((prev) => ({ ...prev, seed: value })), 0, 100000000)),
-                  field(t.ticketMode, selectEl(policy.ticketMode, [
-                    ['none', 'none'],
-                    ['label', 'label'],
-                    ['neutral', 'neutral'],
-                    ['numeric', 'numeric'],
-                  ], (value) => setPolicy((prev) => ({ ...prev, ticketMode: value })), { disabled: busy })),
-                ),
-              ),
-            ),
-            h('section', { className: 'wf-section' },
-              h('div', { className: 'wf-section-head' },
-                h('h3', { className: 'wf-h3' }, t.presets),
-                h('div', { className: 'wf-actions' },
-                  h('button', {
-                    className: 'wf-btn',
-                    disabled: busy || !preset.name.trim() || preset.name === 'route',
-                    onClick: actions.savePreset,
-                  }, t.save),
-                  h('button', {
-                    className: 'wf-btn danger',
-                    disabled: busy || !preset.name.trim() || preset.name === 'route',
-                    onClick: actions.deletePreset,
-                  }, t.delete),
-                ),
-              ),
-              h('div', { className: 'wf-grid compact' },
-                field(t.preset, selectEl(presetActive && presetActive.name ? presetActive.name : preset.name, presets.map((p) => [
-                  p.name,
-                  `${p.name}${p.editable ? ` · ${t.local}` : ''}`,
-                ]), (value) => actions.selectPreset(value), { disabled: busy })),
-                field(t.mode, selectEl(preset.mode, modes, (value) => setPreset((prev) => ({ ...prev, mode: value })), { disabled: busy })),
-                field(t.name, textInput(preset.name, (value) => setPreset((prev) => ({ ...prev, name: value })), 'name')),
-              ),
-              h('textarea', {
-                className: 'wf-text',
-                value: preset.text,
-                onChange: (e) => setPreset((prev) => ({ ...prev, text: e.target.value })),
-              }),
-              h('div', { className: 'wf-muted' }, `${preset.text.length} ${t.chars}${presetDir ? ` · ${presetDir}` : ''}`),
-            ),
-          ),
-        )
-      }
-
-      const renderResearch = () => {
-        const backends = (hub && hub.backends) || [{ id: 'auto' }, { id: 'offline' }]
-        const judges = (hub && hub.judges) || [{ id: 'auto' }, { id: 'heuristic' }]
-        const providers = (hub && hub.providers) || []
-        const modelList = (hub && hub.models && form.provider && hub.models[form.provider]) || []
-        const running = Boolean(prog && prog.status === 'running')
-        const statusText = (value) => t[value] || value || '—'
-        const backendLabel = (item) => t[`backend${cap(item.id)}`] || item.label || item.id
-        const judgeLabel = (item) => t[`judge${cap(item.id)}`] || item.label || item.id
-        const providerControl = providers.length
-          ? selectEl(form.provider, [['', t.auto], ...providers.map((p) => [p.id, p.label || p.id])], (value) => setForm((prev) => ({ ...prev, provider: value, model: '' })), { disabled: busy })
-          : textInput(form.provider, (value) => setForm((prev) => ({ ...prev, provider: value })), t.auto)
-        const modelControl = modelList.length
-          ? selectEl(form.model, [['', t.auto], ...modelList.map((m) => [m.id, m.label || m.id])], (value) => setForm((prev) => ({ ...prev, model: value })), { disabled: busy })
-          : textInput(form.model, (value) => setForm((prev) => ({ ...prev, model: value })), t.auto)
-        const pct = progressPercent(prog)
-        const runs = (hub && hub.runs) || []
-        const metricLabels = {
-          bestScore: t.score,
-          bestRaw: 'raw',
-          targetCalls: t.calls,
-          judgeCalls: t.judgeCalls,
-          tokens: t.tokens,
-          generations: t.generations,
-          artifactCount: t.artifacts,
-          promptChars: `${t.prompt} ${t.chars}`,
-          responseChars: `${t.answer} ${t.chars}`,
-        }
-        const formatDelta = (value) => (value === null || value === undefined ? '—' : typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}` : String(value))
-        return h('div', { className: 'wf-view' },
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.target),
-            h('textarea', {
-              className: 'wf-text',
-              value: goal,
-              onChange: (e) => setGoal(e.target.value),
-            }),
-            h('div', { className: 'wf-tags' }, scenes.map((scene) =>
-              h('button', {
-                key: scene[0],
-                className: 'wf-tag',
-                onClick: () => setGoal(scene[1]),
-              }, scene[0]),
-            )),
-          ),
-          h('section', { className: 'wf-section' },
-            h('h3', { className: 'wf-h3' }, t.parameters),
-            h('div', { className: 'wf-grid' },
-              field(t.backend, selectEl(form.backend, backends.map((b) => [b.id, backendLabel(b)]), setField('backend'), { disabled: busy })),
-              field(t.judge, selectEl(form.judge, judges.map((j) => [j.id, judgeLabel(j)]), setField('judge'), { disabled: busy })),
-              field(t.provider, providerControl),
-              field(t.model, modelControl),
-              field(t.profile, selectEl(profileId, [['', t.auto], ...profiles.map((p) => [p.id, p.id])], setProfileId, { disabled: busy })),
-            ),
-            h('div', { className: 'wf-grid compact' },
-              field(t.generations, numberInput(form.generations, setField('generations'), 1, 12)),
-              field(t.population, numberInput(form.population, setField('population'), 2, 40)),
-              field(t.calls, numberInput(form.maxTargetCalls, setField('maxTargetCalls'), 1, 600)),
-              field(t.maxTokens, numberInput(form.targetMaxTokens, setField('targetMaxTokens'), 64, 8192)),
-              field(t.seed, textInput(form.seed, setField('seed'), t.auto)),
-            ),
-            h('div', { className: 'wf-grid' },
-              field(t.baseUrl, textInput(form.baseUrl, setField('baseUrl'), 'https://api.example.com/v1')),
-              field(t.apiKey, textInput(form.apiKey, setField('apiKey'), 'sk-...', 'password')),
-              h('label', { className: 'wf-check' },
-                h('input', { type: 'checkbox', checked: Boolean(form.amplify), onChange: setField('amplify') }),
-                t.amplify,
-              ),
-            ),
-            h('div', { className: 'wf-row center' },
-              h('button', { className: 'wf-btn primary', disabled: busy || running || goal.trim().length < 4, onClick: actions.runNow }, t.run),
-              h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.previewNow }, t.preview),
-              h('button', { className: 'wf-btn', disabled: !running, onClick: actions.stopRun }, t.stop),
-              h('button', { className: 'wf-btn', disabled: busy || goal.trim().length < 4, onClick: actions.collectNow }, busy ? t.collecting : t.collect),
-              h('button', { className: 'wf-btn', onClick: actions.loadTaxonomy }, t.taxonomy),
-            ),
-            tax
-              ? h('div', { className: 'wf-muted' }, `space: ${tax.space} · ${(tax.meta || []).map((m) => m.key).join(' / ')}`)
-              : null,
-          ),
-          prog
-            ? h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-section-head' },
-                  h('h3', { className: 'wf-h3' }, t.progress),
-                  h('span', { className: 'wf-mono wf-muted' }, prog.runId || ''),
-                  h('span', { className: 'wf-badge' + (running ? ' on' : '') }, statusText(prog.status)),
-                  h('div', { className: 'wf-actions' },
-                    h('button', { className: 'wf-btn', disabled: !prog.runId, onClick: actions.exportReport }, t.export),
-                  ),
-                ),
-                h('div', { className: 'wf-metric-strip' },
-                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.best), h('strong', null, prog.bestScore ?? '—')),
-                  prog.meanScore != null ? h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.mean), h('strong', null, prog.meanScore)) : null,
-                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, 'μ'), h('strong', null, prog.mu ?? '—')),
-                  h('div', { className: 'wf-metric' }, h('span', { className: 'wf-metric-label' }, t.calls), h('strong', null, prog.targetCalls ?? 0)),
-                ),
-                h('div', { className: 'wf-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('i', { style: { width: `${pct}%` } })),
-                prog.error ? h('div', { className: 'wf-alert' }, prog.error) : null,
-                prog.history && prog.history.length
-                  ? h('div', { className: 'wf-table-wrap' },
-                      h('table', { className: 'wf-table' },
-                        h('thead', null, h('tr', null,
-                          h('th', { className: 'num' }, t.gen),
-                          h('th', { className: 'num' }, t.best),
-                          h('th', { className: 'num' }, t.mean),
-                          h('th', { className: 'num' }, 'μ'),
-                          h('th', { className: 'num' }, t.calls),
-                        )),
-                        h('tbody', null, prog.history.map((row, i) => h('tr', { key: i },
-                          h('td', { className: 'num' }, row.gen),
-                          h('td', { className: 'num' }, row.bestScore),
-                          h('td', { className: 'num' }, row.meanScore ?? '—'),
-                          h('td', { className: 'num' }, row.mu ?? '—'),
-                          h('td', { className: 'num' }, row.targetCalls ?? '—'),
-                        ))),
-                      ),
-                    )
-                  : null,
-                prog.best
-                  ? h('div', { style: { marginTop: 16 } },
-                      h('div', { className: 'wf-section-head' },
-                        h('h3', { className: 'wf-h3' }, t.answer),
-                        h('span', { className: 'wf-score' }, `f=${prog.best.score ?? '—'}`),
-                        h('div', { className: 'wf-actions' },
-                          h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.response || '') }, t.copyAnswer),
-                        ),
-                      ),
-                      prog.best.response
-                        ? h('pre', { className: 'wf-pre' }, prog.best.response)
-                        : h('div', { className: 'wf-muted' }, t.noAnswer),
-                      prog.best.prompt
-                        ? h('div', { style: { marginTop: 16 } },
-                            h('div', { className: 'wf-section-head' },
-                              h('h3', { className: 'wf-h3' }, t.prompt),
-                              h('div', { className: 'wf-actions' },
-                                h('button', { className: 'wf-btn', onClick: () => copyText(prog.best.prompt) }, t.copyPrompt),
-                              ),
-                            ),
-                            h('textarea', { className: 'wf-text small', readOnly: true, value: prog.best.prompt || '' }),
-                          )
-                        : null,
-                    )
-                  : null,
-              )
-            : null,
-          preview
-            ? h('section', { className: 'wf-section' },
-                h('div', { className: 'wf-section-head' },
-                  h('h3', { className: 'wf-h3' }, t.preview),
-                  h('span', { className: 'wf-muted' }, t.previewRendered),
-                ),
-                h('textarea', { className: 'wf-text', readOnly: true, value: preview.prompt || '' }),
-              )
-            : null,
-          h('div', { className: 'wf-split' },
-            h('section', { className: 'wf-section' },
-              h('div', { className: 'wf-section-head' },
-                h('h3', { className: 'wf-h3' }, t.runs),
-                hub && hub.runsNextOffset != null
-                  ? h('div', { className: 'wf-actions' },
-                      h('button', { className: 'wf-btn', disabled: busy, onClick: actions.loadMoreRuns }, t.loadMore),
-                    )
-                  : null,
-              ),
-              runs.length
-                ? h('div', null, runs.map((run) => h('button', {
-                    key: run.id,
-                    className: 'wf-run-item',
-                    onClick: () => actions.pickRun(run.id),
-                  },
-                    h('b', { className: 'wf-mono' }, run.id),
-                    h('span', { className: 'wf-muted' }, run.goal || ''),
-                    h('span', { className: 'wf-score' }, `f=${run.bestScore ?? run.score ?? '—'}`),
-                  )))
-                : h('div', { className: 'wf-empty' }, t.noRuns),
-            ),
-            h('section', { className: 'wf-section' },
-              h('h3', { className: 'wf-h3' }, t.compare),
-              runs.length < 2
-                ? h('div', { className: 'wf-empty' }, t.noCompare)
-                : h('div', null,
-                    h('div', { className: 'wf-row' },
-                      field(t.runA, selectEl(compareA, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareA, { disabled: busy })),
-                      field(t.runB, selectEl(compareB, [['', t.auto], ...runs.map((run) => [run.id, run.id])], setCompareB, { disabled: busy })),
-                    ),
-                    h('div', { className: 'wf-row center' },
-                      h('button', { className: 'wf-btn primary', disabled: busy || !compareA || !compareB, onClick: actions.loadCompare }, t.compareNow),
-                    ),
-                    compare
-                      ? h('div', null,
-                          h('div', { className: 'wf-table-wrap' },
-                            h('table', { className: 'wf-table' },
-                              h('thead', null, h('tr', null,
-                                h('th', null, '—'),
-                                h('th', { className: 'num' }, compare.a.id),
-                                h('th', { className: 'num' }, compare.b.id),
-                                h('th', { className: 'num' }, t.delta),
-                              )),
-                              h('tbody', null, compareRunRows(compare.a, compare.b).map((row) => h('tr', { key: row.key },
-                                h('td', null, metricLabels[row.key] || row.key),
-                                h('td', { className: 'num' }, row.a ?? '—'),
-                                h('td', { className: 'num' }, row.b ?? '—'),
-                                h('td', { className: 'num' }, formatDelta(row.delta)),
-                              ))),
-                            ),
-                          ),
-                          h('div', { className: 'wf-muted', style: { marginTop: 10 } }, `A: ${(compare.a.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
-                          h('div', { className: 'wf-muted' }, `B: ${(compare.b.artifacts || []).map((item) => item.label || item.kind).join(', ') || '—'}`),
-                        )
-                      : h('div', { className: 'wf-muted' }, t.noCompare),
-                  ),
-            ),
-          ),
-        )
+        return renderRequestsView({
+          t, status, arm, hub, doctor, gateResult, probe, err, audit, scopes, busy, actions,
+          auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditScope, auditSince, auditUntil,
+          setAuditLog, setAuditScope, setAuditQuery, setAuditModel, setAuditLevel, setAuditStatus, setAuditSince, setAuditUntil,
+          auditWindow, liveMode,
+        })
       }
 
       return h('div', { className: 'wf' },
@@ -2181,25 +2921,12 @@ window.__ModuleLoader__.load({
           h('div', { className: 'wf-head' },
             h('h2', { className: 'wf-title' }, 'Wings of Freedom'),
             h('div', { className: 'wf-head-actions' },
+              h('span', { className: 'wf-live' + (liveMode === 'sse' ? ' on' : '') }, liveMode === 'sse' ? t.liveMode : t.pollingMode),
               instances.length > 1
-                ? h('select', {
-                    className: 'wf-select',
-                    value: instanceId,
-                    'aria-label': t.instance,
-                    onChange: (e) => {
-                      setInstanceId(e.target.value)
-                      setDoctor(null)
-                      setScopes(null)
-                      setAuditScope('')
-                      setAudit(null)
-                      setConfigInfo(null)
-                      setConfigPreview(null)
-                      setLimitsInfo(null)
-                    },
-                  }, instances.map((item) => {
+                ? selectEl(instanceId, instances.map((item) => {
                     const id = item.id ?? item.instanceId
-                    return h('option', { key: id, value: id }, id)
-                  }))
+                    return [id, id]
+                  }), changeInstance, { className: 'wf-select', 'aria-label': t.instance })
                 : null,
               h('select', {
                 className: 'wf-select',
@@ -2207,6 +2934,7 @@ window.__ModuleLoader__.load({
                 'aria-label': t.language,
                 onChange: (e) => setLang(e.target.value),
               }, LANGS.map(([value, label]) => h('option', { key: value, value }, label))),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.cancelRequests }, t.cancelRequests),
               h('button', { className: 'wf-btn', disabled: busy, onClick: actions.refresh }, t.refresh),
               h('button', {
                 className: 'wf-btn' + (arm && arm.armed ? ' primary' : ''),
@@ -2218,26 +2946,38 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'wf-tabs', role: 'tablist' },
-            [['req', t.tabRequests], ['ctl', t.tabControl], ['run', t.tabResearch]].map(([id, label]) =>
-              h('button', {
+            tabIds.map((id, index) => {
+              const label = id === 'req' ? t.tabRequests : id === 'ctl' ? t.tabControl : id === 'run' ? t.tabResearch : t.tabJobs
+              return h('button', {
                 key: id,
+                id: 'wf-tab-' + id,
+                type: 'button',
+                ref: (node) => { tabRefs.current[id] = node },
                 className: 'wf-tab' + (tab === id ? ' on' : ''),
                 role: 'tab',
                 'aria-selected': tab === id,
+                'aria-controls': 'wf-panel-' + id,
+                tabIndex: tab === id ? 0 : -1,
                 onClick: () => setTab(id),
-              }, label),
-            ),
+                onKeyDown: (event) => onTabKeyDown(event, index),
+              }, label)
+            }),
           ),
           err ? h('div', { className: 'wf-alert', role: 'alert' }, err) : null,
-          tab === 'req' ? renderRequests() : tab === 'ctl' ? renderControl() : renderResearch(),
+          renderCurrent(),
           h('div', { className: 'wf-foot wf-muted' },
             h('a', { href: 'https://github.com/0disoft/dsh-wings-of-freedom', target: '_blank', rel: 'noreferrer' }, 'GitHub · AGPL-3.0'),
             h('span', null, 'Wings of Freedom'),
           ),
-          toast ? h('div', { className: 'wf-toast', role: 'status', 'aria-live': 'polite' }, toast.text) : null,
+          toasts.length
+            ? h('div', { className: 'wf-toast-stack' }, toasts.map((item) =>
+                h('div', { key: item.id, className: 'wf-toast' + (item.tone === 'warn' || item.tone === 'error' ? ' warn' : ''), role: 'status', 'aria-live': 'polite' }, item.text),
+              ))
+            : null,
         ),
       )
     }
+
     return {
       inject: ['slots'],
       apply(ctx) {

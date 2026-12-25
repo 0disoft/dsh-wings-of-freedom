@@ -89,3 +89,27 @@ test('console API: run comparison, pagination, audit filters, and doctor', async
     routes.liveTransport.dispose?.();
   }
 });
+
+test('console API: runs accept cursor pagination and eval summary reports baseline and scenario metadata', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-console-runs-cursor-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const id of ['run-1', 'run-2', 'run-3']) await makeRun(root, id, 3, 2);
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline', audit: false }, resolveRoot: () => root, logger: quietLogger,
+  });
+  try {
+    const first = await call(routes, 'GET', '/runs?limit=1');
+    assert.equal(first.status, 200);
+    assert.equal(first.wire.value.runs.length, 1);
+    assert.ok(first.wire.value.nextCursor);
+    const second = await call(routes, 'GET', '/runs?limit=1&cursor=' + encodeURIComponent(first.wire.value.nextCursor));
+    assert.equal(second.wire.value.runs.length, 1);
+    assert.notEqual(second.wire.value.runs[0].id, first.wire.value.runs[0].id);
+    const evalSummary = await call(routes, 'GET', '/eval/summary');
+    assert.equal(evalSummary.wire.value.baseline.schema, 'wings-eval-matrix/v1');
+    assert.equal(evalSummary.wire.value.baseline.entries, 8);
+    assert.ok(Array.isArray(evalSummary.wire.value.items));
+  } finally {
+    routes.liveTransport.dispose?.();
+  }
+});

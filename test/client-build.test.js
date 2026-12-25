@@ -4,7 +4,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { bundleClientModel, inlineClientModel } from '../scripts/build-client.mjs';
+import {
+  CLIENT_MODEL_MODULES,
+  CLIENT_VIEW_MODULES,
+  bundleClientModel,
+  bundleClientViews,
+  inlineClientModel,
+  inlineClientViews,
+} from '../scripts/build-client.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -18,6 +25,26 @@ test('client.js embeds the current lib/client-model.js bundle', async () => {
   assert.match(template, /\/\/ <\/client-model>/);
   assert.doesNotMatch(template, /\bfrom\s+['"]/);
   assert.deepEqual([...new Set([...template.matchAll(/require\('([^']+)'\)/g)].map((match) => match[1]))], ['react']);
+});
+
+test('client.js embeds the statically resolved lib/client-views bundle', async () => {
+  const [template, views] = await Promise.all([
+    fs.readFile(path.join(root, 'client.js'), 'utf8'),
+    bundleClientViews(root),
+  ]);
+  assert.equal(inlineClientViews(template, views), template, 'run npm run build:client');
+  assert.deepEqual(CLIENT_MODEL_MODULES, ['client-i18n.js', 'client-api.js', 'client-selectors.js', 'client-actions.js']);
+  assert.deepEqual(CLIENT_VIEW_MODULES, ['client-views/shared.js', 'client-views/requests.js', 'client-views/control.js', 'client-views/research.js']);
+  assert.match(template, /\/\/ <client-views>/);
+  assert.match(template, /\/\/ <\/client-views>/);
+  assert.doesNotMatch(views, /\bfrom\s+['"]/);
+  for (const name of ['renderRequestsView', 'renderControlView', 'renderResearchView', 'renderJobsView', 'useLiveBridge', 'useVirtualWindow', 'useToastStack']) {
+    assert.ok(template.includes(name), 'client.js missing bundled view symbol ' + name);
+  }
+  for (const name of ['shared.js', 'requests.js', 'control.js', 'research.js']) {
+    const source = await fs.readFile(path.join(root, 'lib', 'client-views', name), 'utf8');
+    assert.ok(source.length > 0, name);
+  }
 });
 
 test('client.js retains accessible labels and toast alerts', async () => {

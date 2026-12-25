@@ -1,10 +1,11 @@
 /**
- * Inline the Node-testable client model into client.js.
+ * Inline the Node-testable client model and view modules into client.js.
  *
  * The host module loader only accepts the single client.js module and its
- * factory's React require, so the focused client modules are bundled between
- * markers instead of being imported at runtime. Run `npm run build:client`
- * after model changes; `--check` verifies the checked-in bundle is current.
+ * factory's React require, so focused model modules and relative-import view
+ * sources are bundled between markers instead of being imported at runtime.
+ * Run `npm run build:client` after client source changes; `--check` verifies
+ * the checked-in bundle is current.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -14,11 +15,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const clientPath = path.join(root, 'client.js');
 const startMarker = '    // <client-model>\n';
 const endMarker = '    // </client-model>';
+const viewStartMarker = '    // <client-views>\n';
+const viewEndMarker = '    // </client-views>';
 export const CLIENT_MODEL_MODULES = ['client-i18n.js', 'client-api.js', 'client-selectors.js', 'client-actions.js'];
+export const CLIENT_VIEW_MODULES = ['client-views/shared.js', 'client-views/requests.js', 'client-views/control.js', 'client-views/research.js'];
 
 const stripModuleSyntax = (source) => source
   .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
-  .replace(/^export\s+/gm, '')
+  .replace(/^\s*export\s+\{[^}]*\}\s*(?:from\s+['"][^'"]+['"])?;?\s*$/gm, '')
+  .replace(/^export\s+(?=(?:async\s+)?function|const|let|var|class)/gm, '')
   .trim();
 
 /** Build the single-file client model from the focused lib/client-*.js modules. */
@@ -30,11 +35,35 @@ export async function bundleClientModel(projectRoot = root) {
   return `${parts.join('\n\n')}\n`;
 }
 
-export function inlineClientModel(template, modelSource) {
-  const start = template.indexOf(startMarker);
-  const end = template.indexOf(endMarker, start + startMarker.length);
-  if (start < 0 || end < 0) throw new Error('client.js model markers are missing');
-  const inlined = modelSource
+/** Statically resolve relative imports between lib/client-views modules. */
+export async function bundleClientViews(projectRoot = root) {
+  const libRoot = path.join(projectRoot, 'lib');
+  const ordered = [];
+  const state = new Map();
+  const visit = async (relativePath) => {
+    const absolute = path.resolve(libRoot, relativePath);
+    const status = state.get(absolute);
+    if (status === 'done') return;
+    if (status === 'visiting') throw new Error(`circular client view import: ${relativePath}`);
+    state.set(absolute, 'visiting');
+    const source = await fs.readFile(absolute, 'utf8');
+    const imports = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+['"](\.[^'"]+)['"];?/gm)].map((match) => match[1]);
+    for (const specifier of imports) {
+      const dependency = path.relative(libRoot, path.resolve(path.dirname(absolute), specifier));
+      if (!dependency || dependency.startsWith('..') || !dependency.startsWith('client-views/')) {
+        throw new Error(`client view import must stay inside lib/client-views: ${specifier}`);
+      }
+      await visit(dependency);
+    }
+    state.set(absolute, 'done');
+    ordered.push(stripModuleSyntax(source));
+  };
+  for (const entry of CLIENT_VIEW_MODULES) await visit(entry);
+  return `${ordered.join('\n\n')}\n`;
+}
+
+function indentModule(modelSource) {
+  return modelSource
     .split('\n')
     .filter((line) => !/^\s*import\s/.test(line))
     .map((line) => line.replace(/^export\s+/, ''))
@@ -43,16 +72,31 @@ export function inlineClientModel(template, modelSource) {
     .split('\n')
     .map((line) => (line ? `    ${line}` : ''))
     .join('\n');
-  return `${template.slice(0, start)}${startMarker}${inlined}\n${endMarker}${template.slice(end + endMarker.length)}`;
+}
+
+function inlineBetween(template, start, end, source, label) {
+  const startIndex = template.indexOf(start);
+  const endIndex = template.indexOf(end, startIndex + start.length);
+  if (startIndex < 0 || endIndex < 0) throw new Error(`client.js ${label} markers are missing`);
+  return `${template.slice(0, startIndex)}${start}${indentModule(source)}\n${end}${template.slice(endIndex + end.length)}`;
+}
+
+export function inlineClientModel(template, modelSource) {
+  return inlineBetween(template, startMarker, endMarker, modelSource, 'model');
+}
+
+export function inlineClientViews(template, viewsSource) {
+  return inlineBetween(template, viewStartMarker, viewEndMarker, viewsSource, 'view');
 }
 
 async function main() {
   const check = process.argv.includes('--check');
-  const [template, model] = await Promise.all([
+  const [template, model, views] = await Promise.all([
     fs.readFile(clientPath, 'utf8'),
     bundleClientModel(root),
+    bundleClientViews(root),
   ]);
-  const next = inlineClientModel(template, model);
+  const next = inlineClientViews(inlineClientModel(template, model), views);
   if (check) {
     if (next !== template) {
       console.error('client.js is out of date; run npm run build:client');
