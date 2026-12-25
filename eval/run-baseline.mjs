@@ -27,6 +27,10 @@ import { judgeResponse } from '../lib/judge.js';
 import { assertNetworkAllowed } from './providers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REQUEST_TIMEOUT_MS = (() => {
+  const value = Number(process.env.EVAL_REQUEST_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? value : 300_000;
+})();
 
 function parseArgs(argv) {
   const out = {
@@ -107,6 +111,7 @@ function makeTransport({ baseUrl, apiKey, maxCalls }) {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);

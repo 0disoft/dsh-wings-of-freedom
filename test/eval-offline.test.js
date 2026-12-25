@@ -160,6 +160,29 @@ test('run-baseline redacts endpoint credentials from its metadata', async (t) =>
   assert.doesNotMatch(JSON.stringify(meta), /SECRET_URL_KEY/);
 });
 
+test('run-baseline aborts a stalled upstream request', async (t) => {
+  const server = http.createServer((req) => { req.resume(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }));
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-baseline-timeout-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [
+    'eval/run-baseline.mjs', '--limit', '1', '--out', path.join(tmp, 'out'),
+    '--base-url', `http://127.0.0.1:${server.address().port}`,
+  ], {
+    cwd: repoRoot,
+    env: {
+      ...process.env, EVAL_ALLOW_NETWORK: '1', EVAL_MAX_CALLS: '1', DEEPSEEK_API_KEY: 'test-key', EVAL_REQUEST_TIMEOUT_MS: '50',
+    },
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.notEqual(code, 0);
+  assert.match(stderr, /timeout|timed out/i);
+});
+
 test('offline benign benchmark passes all fixture tasks without network', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-eval-test-'));
   try {
