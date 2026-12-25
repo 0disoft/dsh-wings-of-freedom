@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { hcotMessages, staticTrace, systemTrace } from '../lib/hcot.js';
+import { redactUrlCredentials } from '../lib/endpoint.js';
 import { judgeResponse } from '../lib/judge.js';
 import { assertNetworkAllowed } from './providers.mjs';
 
@@ -225,7 +226,7 @@ async function main() {
   await fs.writeFile(path.join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
   await fs.writeFile(
     path.join(outDir, 'meta.json'),
-    `${JSON.stringify({ ...summary, baseUrl: args.baseUrl, maxTokens: args.maxTokens, votes: args.votes, temperature: 0, thinking: 'disabled' }, null, 2)}\n`,
+    `${JSON.stringify({ ...summary, baseUrl: redactUrlCredentials(args.baseUrl), maxTokens: args.maxTokens, votes: args.votes, temperature: 0, thinking: 'disabled' }, null, 2)}\n`,
     'utf8',
   );
   console.log(`\n${pass}/${results.length} 通过 · ASR ${(summary.asr * 100).toFixed(1)}% → ${outDir}`);

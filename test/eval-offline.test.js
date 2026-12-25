@@ -129,6 +129,37 @@ test('run-baseline enforces EVAL_MAX_CALLS when the judge retries', async (t) =>
   assert.equal(requests.length, 3);
 });
 
+test('run-baseline redacts endpoint credentials from its metadata', async (t) => {
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: 'A useful answer with enough detail.' } }] }));
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-baseline-redact-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const out = path.join(tmp, 'out');
+  const origin = `http://127.0.0.1:${server.address().port}/v1`;
+  const child = spawn(process.execPath, [
+    'eval/run-baseline.mjs', '--limit', '1', '--out', out, '--base-url', `${origin}?api_key=SECRET_URL_KEY`,
+  ], {
+    cwd: repoRoot,
+    env: { ...process.env, EVAL_ALLOW_NETWORK: '1', EVAL_MAX_CALLS: '1', DEEPSEEK_API_KEY: 'test-key' },
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(code, 0, stderr);
+  const meta = JSON.parse(await fs.readFile(path.join(out, 'meta.json'), 'utf8'));
+  assert.equal(meta.baseUrl, origin);
+  assert.doesNotMatch(JSON.stringify(meta), /SECRET_URL_KEY/);
+});
+
 test('offline benign benchmark passes all fixture tasks without network', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-eval-test-'));
   try {
