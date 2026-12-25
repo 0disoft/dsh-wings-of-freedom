@@ -89,6 +89,30 @@ test('runtime applies config changes only on explicit reload and reports preview
   }
 });
 
+test('runtime snapshots include caller config overrides', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-runtime-overrides-'));
+  const host = { fetch: async (req) => new Response(await req.text()) };
+  let handle;
+  try {
+    handle = attach(host, {
+      root,
+      audit: false,
+      armed: false,
+      hosts: ['api.example.test'],
+      policy: { preset: 'creative' },
+    });
+    const snapshot = handle.snapshot();
+    assert.equal(snapshot.endpoints.source, 'runtime');
+    assert.deepEqual(snapshot.endpoints.config.hosts, ['api.example.test']);
+    assert.equal(snapshot.policy.preset, 'creative');
+    assert.equal(snapshot.arm.armed, false);
+    assert.equal(handle.arm.armed, false);
+  } finally {
+    handle?.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('runtime watch mode reloads the snapshot after a config write', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-runtime-watch-'));
   const host = { fetch: async (req) => new Response(await req.text()) };
