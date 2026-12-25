@@ -1,4 +1,4 @@
-# 0.12.0 (stage in progress)
+# 0.12.0 · 2026-12-26
 
 Add versioned policy packs (`lib/policy-pack.js`) compiled into gate config with
 built-in `DEFAULT_GATE`/`DEFAULT_POLICY` compatibility, root/config pack
@@ -6,9 +6,11 @@ resolution, doctor provenance, CLI preview, and a panel pack status view. Add a
 protocol parity eval fixture (host/proxy/CLI/custom descriptor), matrix baseline
 regression comparison/CLI, a versioned research corpus registry, and split the
 client model into focused modules. Status polling now pauses when hidden and
-backs off on errors; Control shows local eval summaries.
+backs off on errors; Control shows local eval summaries, a scope editor, and
+policy-pack status. The offline eval matrix includes a protocol-parity entry so
+host/proxy/CLI parity is gated with the other offline kinds.
 
-# 0.11.0 (stage in progress)
+# 0.11.0 · 2026-12-26
 
 Add a runtime instance registry (`lib/instances.js`) and a policy scope store
 (`lib/scopes.js`) with instance < workspace/profile < agent < session priority.
@@ -19,7 +21,7 @@ instance and audit-scope selectors, arm section names isolate additional
 instances, and doctor reports registered instance status. Default single-host
 behavior and legacy session/API shims stay compatible.
 
-# 0.10.0 (stage in progress)
+# 0.10.0 · 2026-12-26
 
 Protocol adapters move to contract v2 with optional `parseStreamEvent`,
 `usageOf`, and `isRefusal` hooks while v1 adapters remain accepted. A shared
@@ -28,6 +30,27 @@ transformation, and `wings-kernel transform`; `--extension FILE` loads custom
 adapter modules into the kernel CLI/proxy. Streaming responses are observed
 incrementally with bounded caps, and the conformance kit adds
 `checkProtocolStream` plus stream/usage/refusal fixtures.
+
+# 0.9.0 · 2026-12-26
+
+Add `lib/runtime.js` as the single request pipeline: one resolved config
+snapshot owns gate, policy, arm, presets, audit, and extension state, with a
+single fetch wrapper and a runtime registry for later instances. The runtime
+resolves configuration once and applies edits only on explicit reload or
+optional host-side file watching, so request handling no longer stats or reads
+config files per call. The panel and CLI gain config preview/diff and reload
+status. Legacy `attach`, `attachLiveTransport`, `/wings/session`, and the
+unversioned API prefix remain compatibility entry points.
+
+# 0.8.0 · 2026-12-26
+
+Expose the panel API under `/plugins/wings-of-freedom/api/v1` with a
+`GET .../api/v1/meta` contract manifest, while the unversioned prefix stays an
+alias. Add explicit `./host`, `./extensions`, `./client`, `./proxy`, and
+`./research` package subpaths with `./lib/*` kept for compatibility. Split the
+panel routes into request, control, research, and governance handlers assembled
+by `lib/routes.js`, extract hub provider-catalog helpers, drop unused exports,
+and share JSON/tail/root diagnostics helpers between doctor and preflight.
 
 # 0.7.0 · 2026-12-25
 

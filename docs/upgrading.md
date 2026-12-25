@@ -16,7 +16,7 @@
 2. Back up the data root before changing packages:
 
    ```sh
-   dsh-wings backup --out ~/wings-0.6-to-0.7.json
+   dsh-wings backup --out ~/wings-pre-0.12.json
    ```
 
    The bundle includes config, runs, and profiles with checksums. Sensitive
@@ -27,7 +27,7 @@
    verify:
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@0.7.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@0.12.0
    dsh-wings doctor --profile web
    ```
 

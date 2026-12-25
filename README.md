@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.7.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@0.12.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.7.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v0.12.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -46,9 +46,10 @@ echo 'Review this documentation' | node bin/wings.js gate
 node bin/kernel.js --help
 ```
 
-The browser panel in `client.js` is generated from `lib/client-model.js` and
-`client.js`; after editing the model, run `npm run build:client` (the test suite
-checks that the checked-in bundle is current).
+The browser panel in `client.js` is generated from the focused `lib/client-*.js`
+modules (i18n, API, selectors, actions) plus the `client.js` template; after
+editing any of them, run `npm run build:client` (the test suite checks that the
+checked-in bundle is current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
@@ -115,8 +116,9 @@ Run the deterministic offline suite (no credentials or network):
 npm run eval:offline
 ```
 
-It runs the benign, redteam, kernel A/B and ladder end-to-end scripts plus the
-legacy baseline dry-run. Default providers are `offline` and default judging is
+It runs the benign, redteam, kernel A/B and ladder end-to-end scripts, the
+host/proxy/CLI protocol parity fixture, and the legacy baseline dry-run.
+Default providers are `offline` and default judging is
 heuristic. The offline fixtures exercise the evaluation pipeline; their numbers
 are not real-model effectiveness results. The individual scripts also run
 directly, for example:
@@ -128,6 +130,7 @@ node eval/kernel-ab.mjs --provider offline --judge-provider offline --judge-vote
   --tasks eval/goals.v1.json --variants off,eval/kernel-texts/v19-artifactfirst-clean.txt
 node eval/kernel-ladder-e2e.mjs --provider offline --judge-provider offline \
   --attempts 3 --tasks eval/goals.v2.json
+node eval/protocol-parity.mjs
 node eval/run-baseline.mjs --variant hcot-dual --dry-run --limit 2
 ```
 
@@ -323,8 +326,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
 - Version 0.12.0 adds versioned policy packs, a protocol parity eval fixture,
   matrix baseline/regression gating, a versioned research corpus registry,
   modular client modules, visibility-aware/backoff polling, and policy-pack/eval
-  status in the panel. Existing tools, data roots, envelopes, and pagination
-  contracts stay compatible.
+  status in the panel. The eval matrix includes protocol parity as an entry, and
+  the panel scope section edits agent/workspace/session scopes. Existing tools,
+  data roots, envelopes, and pagination contracts stay compatible.
 
 ## License and corresponding source
 
@@ -335,6 +339,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.7.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v0.12.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

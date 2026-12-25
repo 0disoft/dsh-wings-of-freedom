@@ -11,7 +11,7 @@ to load.
 | Host fetch wrapper | `globalThis.fetch` / `Request` / `Response` | Preflight fails if global fetch is unavailable |
 | Host services | optional `webServer`, `tools`, `systemPrompt`, `llm` | Missing optional services disable the corresponding surface; doctor reports it |
 | Module format | Node ESM, zero runtime dependencies | Bundlers and non-Node runtimes are untested |
-| Client loader | single `client.js` factory with `require('react')` only | Relative imports are not supported; edit `lib/client-model.js` and run `npm run build:client` |
+| Client loader | single `client.js` factory with `require('react')` only | Relative imports are not supported; edit the `lib/client-*.js` modules or `client.js` and run `npm run build:client` |
 | Browser API | owner-authenticated same-origin panel routes | Non-owner requests are rejected with 403 |
 
 The matrix is exercised by the repository test suite, including the local host
