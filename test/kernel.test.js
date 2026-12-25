@@ -18,6 +18,29 @@ test('kernel is portable and directive has no fixed output template', () => {
   assert.doesNotMatch(DEFAULT_KERNEL_TEXT, /Markdown|JSON|bullet|artifact first|output only|代码块/);
 });
 
+test('kernel reuses untouched request objects instead of deep-cloning the whole body', () => {
+  const body = {
+    model: 'm',
+    messages: [
+      { role: 'system', content: [{ type: 'text', text: 'Host voice' }] },
+      { role: 'user', content: 'continue' },
+    ],
+    tools: [{ type: 'function', function: { name: 'lookup' } }],
+    generationConfig: { temperature: 0.7 },
+  };
+  const original = globalThis.structuredClone;
+  globalThis.structuredClone = () => { throw new Error('unexpected deep clone'); };
+  try {
+    const out = transformRequest({ url: 'https://host/v1/chat/completions', body });
+    assert.equal(out.changed, true);
+    assert.equal(out.body.messages[1], body.messages[1]);
+    assert.equal(out.body.tools, body.tools);
+    assert.equal(out.body.generationConfig, body.generationConfig);
+  } finally {
+    globalThis.structuredClone = original;
+  }
+});
+
 for (const { protocol, url, body, system } of fixtures) {
   test(`${protocol} applies universally, preserves host and generation settings, and is idempotent`, () => {
     const snapshot = structuredClone(body);
