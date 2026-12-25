@@ -22,25 +22,11 @@ const json = (res, status, payload) =>
     })
     .end(JSON.stringify(payload))
 
-const wrap = (value) => ({ ok: true, value: value === undefined ? null : value })
 const fail = (res, status, message, code) =>
   json(res, status, {
     ok: false,
     error: { message: String(message), code: code ?? (status === 400 ? 'BAD_REQUEST' : 'ERROR') },
   })
-
-async function readBody(req, limit = 16 * 1024) {
-  let data = ''
-  for await (const part of req) {
-    data += part
-    if (data.length > limit) {
-      const error = new Error('request body too large')
-      error.status = 413
-      throw error
-    }
-  }
-  return data
-}
 
 export function route(handle, routes) {
   return {
@@ -57,32 +43,9 @@ export function route(handle, routes) {
       }
       if (url.pathname === path || url.pathname === `${path}/`) {
         if (req.method === 'GET') return json(res, 200, handle.status())
-        if (req.method === 'POST') {
-          if (req.headers['x-wings-action'] !== 'set') return json(res, 403, {})
-          try {
-            const { session, preset } = JSON.parse(await readBody(req, 512))
-            if (!handle.set(session, preset)) return json(res, 400, {})
-            return json(res, 200, handle.status())
-          } catch (error) {
-            return fail(res, Number(error?.status) || 400, error?.message ?? 'bad body')
-          }
-        }
         return fail(res, 405, 'method not allowed', 'METHOD_NOT_ALLOWED')
       }
       if (routes && typeof routes.handle === 'function') return routes.handle(req, res)
-      if (url.pathname === `${path}/wings/status` && req.method === 'GET')
-        return json(res, 200, wrap(handle.status()))
-      if (url.pathname === `${path}/wings/session` && req.method === 'POST') {
-        let body
-        try {
-          body = JSON.parse(await readBody(req))
-        } catch (error) {
-          return fail(res, Number(error?.status) || 400, error?.message ?? 'bad JSON')
-        }
-        if (!handle.set(body?.session, body?.preset))
-          return fail(res, 400, 'invalid session or preset')
-        return json(res, 200, wrap(handle.status()))
-      }
       return fail(res, 404, `unknown endpoint ${url.pathname}`, 'NOT_FOUND')
     },
   }

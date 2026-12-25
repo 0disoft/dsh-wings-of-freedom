@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { attach, createRuntime, presets, transform, usage } from '../lib/transport.js';
+import { attach, createRuntime } from '../lib/transport.js';
+import { presets, transform, usage } from '../lib/runtime.js';
 import { DEFAULT_GATE } from '../lib/gate.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 

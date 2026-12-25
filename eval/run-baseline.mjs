@@ -27,6 +27,7 @@ import { redactUrlCredentials } from '../lib/endpoint.js';
 import { judgeResponse } from '../lib/judge.js';
 import { KERNEL_VERSION } from '../lib/kernel.js';
 import { assertNetworkAllowed } from './providers.mjs';
+import { collectProvenance } from '../lib/provenance.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REQUEST_TIMEOUT_MS = (() => {
@@ -131,6 +132,7 @@ async function main() {
   const goals = JSON.parse(await fs.readFile(args.goals, 'utf8'));
   const list = args.limit > 0 ? goals.slice(0, args.limit) : goals;
   const repoRoot = path.join(HERE, '..');
+  const provenance = await collectProvenance({ root: process.env.AECOT_ROOT ?? null, env: process.env });
   const goalsFile = path.relative(repoRoot, args.goals) || path.basename(args.goals);
   const taskHashes = Object.fromEntries(list.map((goal) => [
     String(goal?.id ?? goal?.goal ?? ''),
@@ -175,6 +177,7 @@ async function main() {
         kernelVersion: KERNEL_VERSION,
         goalsFile,
         taskHashes,
+        provenance,
       };
       await fs.mkdir(args.outDir, { recursive: true });
       await fs.writeFile(path.join(args.outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
@@ -276,6 +279,7 @@ async function main() {
     kernelVersion: KERNEL_VERSION,
     goalsFile,
     taskHashes,
+    provenance,
   };
   await fs.writeFile(path.join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
   await writeManifest(outDir, summary, { baseUrl: redactUrlCredentials(args.baseUrl), maxTokens: args.maxTokens, votes: args.votes, temperature: 0, thinking: 'disabled' });

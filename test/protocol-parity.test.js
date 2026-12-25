@@ -130,7 +130,8 @@ test('proxy and CLI apply the same descriptor and path rules', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-kernel-ext-'));
     const extension = path.join(dir, 'echo-extension.mjs');
     await fs.writeFile(extension, [
-      `import { registerProtocolAdapter, registerProtocolRule } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib', 'extensions.js')).href)};`,
+      `import { registerProtocolAdapter } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib', 'adapters.js')).href)};`,
+      `import { registerProtocolRule } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib', 'endpoint.js')).href)};`,
       "registerProtocolAdapter('echo-cli', {",
       "  protocol: 'echo-cli',",
       "  transform: (body) => ({ body: { ...body, cli: true }, changed: true, protocol: 'echo-cli' }),",

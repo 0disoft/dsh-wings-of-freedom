@@ -15,6 +15,7 @@ import {
   defaultScenarioConfig,
   EVAL_HARNESS_SCHEMA,
 } from '../lib/eval-harness.js';
+import { collectProvenance } from '../lib/provenance.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -84,6 +85,7 @@ export async function runScenario({ outDir = 'eval/results/scenario', tag = '', 
     fixture: result.fixture,
     runner: result.runner,
     configHash: result.configHash,
+    provenance: await collectProvenance({ root: process.env.AECOT_ROOT ?? null, env: process.env }),
     checks: result.checks,
     ok: result.ok,
   };

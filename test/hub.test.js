@@ -765,15 +765,9 @@ test('routes: registered POST requests require the same-origin action header', a
   }
 });
 
-test('routes: legacy transport status and session endpoints use the main router', async () => {
-  const sessions = new Map();
+test('routes: legacy session endpoint is removed while status remains on the main router', async () => {
   const transport = {
-    status: () => ({ armed: true, sessions: Object.fromEntries(sessions), presets: ['observe', 'concise', 'review'] }),
-    set: (session, preset) => {
-      if (session !== 'session-a' || preset !== 'concise') return false;
-      sessions.set(session, preset);
-      return true;
-    },
+    status: () => ({ armed: true, gate: true, instanceId: 'default' }),
   };
   const routes = attachRoutes({ get: () => null }, {
     base: { mode: 'offline' },
@@ -786,11 +780,10 @@ test('routes: legacy transport status and session endpoints use the main router'
   const status = await call(routes.handle, 'GET', '/wings/status');
   assert.equal(status.status, 200);
   assert.equal(status.wire.value.armed, true);
-  const saved = await call(routes.handle, 'POST', '/wings/session', { session: 'session-a', preset: 'concise' });
-  assert.equal(saved.status, 200);
-  assert.equal(saved.wire.value.sessions['session-a'], 'concise');
-  const invalid = await call(routes.handle, 'POST', '/wings/session', { session: 'other', preset: 'concise' });
-  assert.equal(invalid.status, 400);
+  assert.equal('sessions' in status.wire.value, false);
+  assert.equal('presets' in status.wire.value, false);
+  const removed = await call(routes.handle, 'POST', '/wings/session', { session: 'session-a', preset: 'concise' });
+  assert.equal(removed.status, 404);
 });
 
 test('routes: caller-supplied root does not override the configured data root', async () => {

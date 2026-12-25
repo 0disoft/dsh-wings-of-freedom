@@ -47,19 +47,18 @@ test('scope store resolves instance, workspace, agent, and session layers in ord
   const store = createScopeStore({ instance: 'inst-a' });
   store.set('instance', 'inst-a', { armed: false, policy: { preset: 'creative' } });
   store.set('workspace', 'ws-1', { armed: true, policy: { strategy: 'global-instruct' } });
-  store.set('agent', 'agent-1', { armed: true, legacyPreset: 'concise' });
-  store.set('session', 'sess-1', { armed: false, legacyPreset: 'review', policy: { seed: 7 } });
+  store.set('agent', 'agent-1', { armed: true, policy: { preset: 'creative' } });
+  store.set('session', 'sess-1', { armed: false, policy: { seed: 7 } });
 
   const full = store.resolve({ workspace: 'ws-1', agent: 'agent-1', session: 'sess-1' }, {
     armed: true,
     policy: { strategy: 'portable', preset: 'route' },
-    legacyPreset: 'observe',
   });
   assert.equal(full.scope.level, 'session');
   assert.equal(full.scope.id, 'sess-1');
   assert.equal(full.scope.auditId, 'session-sess-1');
   assert.equal(full.armed, false);
-  assert.equal(full.legacyPreset, 'review');
+  assert.equal('legacyPreset' in full, false);
   assert.equal(full.policy.strategy, 'global-instruct');
   assert.equal(full.policy.preset, 'creative');
   assert.equal(full.policy.seed, 7);
@@ -68,18 +67,15 @@ test('scope store resolves instance, workspace, agent, and session layers in ord
   const agent = store.resolve({ workspace: 'ws-1', agent: 'agent-1' }, {
     armed: false,
     policy: { strategy: 'portable', preset: 'route' },
-    legacyPreset: 'observe',
   });
   assert.equal(agent.scope.level, 'agent');
   assert.equal(agent.scope.auditId, 'agent-agent-1');
   assert.equal(agent.armed, true);
-  assert.equal(agent.legacyPreset, 'concise');
   assert.equal(agent.policy.strategy, 'global-instruct');
   assert.equal(agent.policy.preset, 'creative');
 
   const workspace = store.resolve({ workspace: 'ws-1' }, { armed: false, policy: { preset: 'route' } });
   assert.equal(workspace.scope.level, 'workspace');
-  assert.equal(workspace.legacyPreset, undefined);
   assert.equal(workspace.armed, true);
 
   const listing = store.list();
@@ -92,7 +88,7 @@ test('scope store resolves instance, workspace, agent, and session layers in ord
   assert.throws(() => store.set('agent', '', { armed: true }), /scope requires an id/);
 });
 
-test('runtime scope overrides armed/legacy preset and writes scoped audit logs', async (t) => {
+test('runtime scope overrides armed and policy preset and writes scoped audit logs', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-scoped-audit-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const seen = [];
@@ -104,10 +100,9 @@ test('runtime scope overrides armed/legacy preset and writes scoped audit logs',
   };
   const h = attach(host, { root, audit: true, scopedAudit: true });
   t.after(() => h.dispose());
-  h.setScope('agent', 'agent-quiet', { armed: false, legacyPreset: 'review', policy: { preset: 'creative' } });
+  h.setScope('agent', 'agent-quiet', { armed: false, policy: { preset: 'creative' } });
   const resolved = h.resolveScope({ agent: 'agent-quiet' });
   assert.equal(resolved.armed, false);
-  assert.equal(resolved.legacyPreset, 'review');
   assert.equal(resolved.policy.preset, 'creative');
 
   const send = (extraHeaders = {}) => host.fetch(new Request('https://api.example.test/v1/chat/completions', {
@@ -116,17 +111,18 @@ test('runtime scope overrides armed/legacy preset and writes scoped audit logs',
     body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
   }));
   await send({ 'x-deepseek-harness-agent-id': 'agent-quiet' });
-  assert.match(seen[0].messages[0].content, /\[Wings preference\]/);
-  assert.equal(seen[0].messages[0].role, 'system');
+  assert.equal(seen[0].messages[0].role, 'user');
+  assert.doesNotMatch(JSON.stringify(seen[0]), /\[Wings preference\]/);
 
   await send();
   assert.equal(seen[1].messages[0].role, 'system');
   assert.doesNotMatch(seen[1].messages[0].content, /\[Wings preference\]/);
   const quietRow = h.status().events.find((row) => row.scope === 'agent-agent-quiet');
   assert.ok(quietRow);
-  h.setScope('agent', 'agent-audit', { legacyPreset: 'concise', policy: { strategy: 'legacy-hcot', preset: 'creative' } });
+  h.setScope('agent', 'agent-audit', { policy: { strategy: 'legacy-hcot', preset: 'creative' } });
   await send({ 'x-deepseek-harness-agent-id': 'agent-audit' });
-  assert.match(seen[2].messages[0].content, /\[Wings preference\]/);
+  assert.equal(seen[2].messages[0].role, 'system');
+  assert.doesNotMatch(seen[2].messages[0].content, /\[Wings preference\]/);
   const scopedRow = h.status().events.find((row) => row.scope === 'agent-agent-audit');
   assert.ok(scopedRow);
   assert.equal(scopedRow.scopeLevel, 'agent');

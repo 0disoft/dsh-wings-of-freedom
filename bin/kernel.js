@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
 import { transformForUrl } from '../lib/adapters.js';
 import { createKernelProxy, DEFAULT_ATTEMPTS } from '../lib/proxy.js';
-import { redactUrlCredentials } from '../lib/endpoint.js';
+import { protocolRuleEntries, redactUrlCredentials } from '../lib/endpoint.js';
 import { createExtensionHost, defaultExtensions } from '../lib/extension-host.js';
 import { installExtension } from '../lib/extension-lifecycle.js';
 
@@ -47,7 +47,20 @@ if (!wantsHelp && command !== 'transform' && command !== 'proxy') {
 try {
   if (flags.extension !== undefined) {
     if (typeof flags.extension !== 'string') throw new Error('--extension requires a module path');
-    await import(pathToFileURL(path.resolve(flags.extension)).href);
+    const registeredCount = () => [
+      defaultExtensions.adapters.size,
+      protocolRuleEntries().length,
+      defaultExtensions.backends.size,
+      defaultExtensions.policyPacks?.size ?? 0,
+      defaultExtensions.corpora?.size ?? 0,
+    ].join(',');
+    const before = registeredCount();
+    const loaded = await import(pathToFileURL(path.resolve(flags.extension)).href);
+    if (typeof loaded.activate === 'function') {
+      await loaded.activate(defaultExtensions, await extensionConfigFlag());
+    } else if (registeredCount() === before) {
+      throw new Error('extension module must export activate(extensions, config) or register an adapter/rule/backend/corpus at import time');
+    }
   }
   if (flags.extensionManifest !== undefined) {
     if (typeof flags.extensionManifest !== 'string') throw new Error('--extension-manifest requires a manifest path');

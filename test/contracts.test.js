@@ -72,13 +72,17 @@ test('explicit package subpaths expose the documented public surfaces', async ()
   assert.equal(pkg.exports['./lib/*'], './lib/*');
 
   const extensions = await import('@0disoft/dsh-wings-of-freedom/extensions');
-  for (const name of ['registerProtocolAdapter', 'registerProtocolRule', 'registerBackend', 'checkProtocolAdapter']) {
+  for (const name of ['createExtensionHost', 'withExtensions', 'checkProtocolAdapter', 'installExtension']) {
     assert.equal(typeof extensions[name], 'function', name);
+  }
+  for (const name of ['registerProtocolAdapter', 'registerProtocolRule', 'registerBackend', 'registerPolicyPack', 'defaultExtensions']) {
+    assert.equal(extensions[name], undefined, name + ' must not be part of the public extension surface');
   }
   const research = await import('@0disoft/dsh-wings-of-freedom/research');
   for (const name of ['prepareCandidate', 'evolve', 'buildPrompt', 'taxonomyTable']) {
     assert.equal(typeof research[name], 'function', name);
   }
+  assert.equal(research.registerCorpus, undefined);
   const proxy = await import('@0disoft/dsh-wings-of-freedom/proxy');
   assert.equal(typeof proxy.createKernelProxy, 'function');
   const host = await import('@0disoft/dsh-wings-of-freedom/host');

@@ -17,6 +17,7 @@ jobs:
       - run: npm run build:client -- --check
       - run: npm run doctor
       - run: npm run eval:offline
+      - run: npm run eval:stream
       - run: npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline --no-resume
       - run: node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
       - run: npm run eval:regression -- --current eval/results/matrix-offline/summary.json --baseline eval/baseline/offline.json --out eval/results/matrix-offline/regression.json

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectProvenance } from '../lib/provenance.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const resultsRoot = path.join(root, 'eval/results');
@@ -101,6 +102,7 @@ if (!failed) {
     model: 'offline-fixture-v1',
     judge: 'heuristic',
     note: 'Deterministic offline fixtures exercise the evaluation pipeline; these numbers are not real-model effectiveness results.',
+    provenance: await collectProvenance({ root: process.env.AECOT_ROOT ?? null, env: process.env }),
     runs: runsOut,
   };
   const dir = path.join(resultsRoot, 'offline');

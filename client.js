@@ -951,7 +951,6 @@ window.__ModuleLoader__.load({
         conflicts: status?.conflict === true,
         gate: Boolean(status?.gate),
         armed: Boolean(status?.armed),
-        sessions: Object.keys(status?.sessions || {}).length,
       }
     }
 
@@ -1223,9 +1222,6 @@ window.__ModuleLoader__.load({
           })
         },
 
-        async setSession(session, extra) {
-          return busyRun(async () => { setStatus(await api('wings/session', { session, preset: extra })) })
-        },
 
         async toggleArm() {
           const current = read()
@@ -1897,23 +1893,14 @@ window.__ModuleLoader__.load({
                     h('th', null, t.status),
                     h('th', { className: 'num' }, t.tokens),
                     h('th', { className: 'num' }, t.cost),
-                    h('th', null, t.extra),
                   )),
                   h('tbody', null, events.map((e, i) => {
                     const u = e.usage
-                    const current = (status.sessions && status.sessions[e.session]) || status.fallback || 'observe'
-                    const items = (status.presets || ['observe', 'concise', 'review']).map((p) => [
-                      p,
-                      p === 'observe' ? t.none : p === 'concise' ? t.concise : p === 'review' ? t.review : p,
-                    ])
                     return h('tr', { key: e.requestId || i },
                       h('td', null, h('span', { className: 'wf-mono' }, `${e.commandCode ? 'Command Code' : e.protocol || '—'} · ${e.session || '—'}`)),
                       h('td', null, `${e.status || '…'}${e.stream ? ' SSE' : ''}${e.refused ? ` · ${t.refused}` : ''}`),
                       h('td', { className: 'num' }, u ? `${u.input} / ${u.cached} / ${u.output}` : '—'),
                       h('td', { className: 'num' }, u && u.cost != null ? `$${u.cost.toFixed(6)}` : '—'),
-                      h('td', null, e.session
-                        ? selectEl(current, items, (value) => actions.setSession(e.session, value), { disabled: busy, 'aria-label': `${t.extra} ${e.session}` })
-                        : '—'),
                     )
                   })),
                 ),

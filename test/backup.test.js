@@ -250,7 +250,8 @@ test('backup v2 includes wings.config.json and policy-pack.json while gating ses
   await fs.writeFile(path.join(root, 'scope.local.txt'), 'SECRET_SCOPE\n');
 
   const plain = await createBackup({ root });
-  assert.deepEqual(plain.warnings, []);
+  assert.equal(plain.warnings.length, 1);
+  assert.match(plain.warnings[0], /session\.key.*--include-sensitive/);
   assert.equal(plain.bundle.version, 2);
   const plainPaths = plain.bundle.manifest.map((entry) => entry.path);
   assert.ok(plainPaths.includes('wings.config.json'));

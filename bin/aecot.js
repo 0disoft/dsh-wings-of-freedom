@@ -38,6 +38,7 @@ import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
 import { createArm } from '../lib/arm.js';
 import { diffConfigSnapshots, PLUGIN_ROOT, resolveEffectiveConfig } from '../lib/config.js';
+import { readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
 import { compilePolicyPack, loadPolicyPackFile, resolvePolicyPack } from '../lib/policy-pack.js';
 import { listCorpora, loadCorpus } from '../lib/corpus.js';
 import { fileURLToPath } from 'node:url';
@@ -366,10 +367,25 @@ async function main() {
         backupOut: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : null,
       });
       out(result);
+      if (!result.ok) process.exitCode = 1;
       return;
     }
     case 'gate': {
-      const gate = createGate({ file: f.file || f.gate });
+      const rootDir = typeof f.root === 'string' ? root() : null;
+      let gate;
+      if (rootDir) {
+        const snapshot = resolveEffectiveConfig({ root: rootDir, env: process.env, gateFile: f.file || f.gate });
+        const packGate = snapshot.policyPack && snapshot.policyPack.id !== 'builtin'
+          ? compilePolicyPack(snapshot.policyPack).gate
+          : null;
+        gate = createGate({
+          file: snapshot.gate.file,
+          ...(snapshot.gate.memo !== undefined ? { memo: snapshot.gate.memo } : {}),
+          ...(packGate ? { packCfg: packGate } : {}),
+        });
+      } else {
+        gate = createGate({ file: f.file || f.gate });
+      }
       if (!f.goal) {
         let piped = '';
         if (!process.stdin.isTTY) {
@@ -429,7 +445,24 @@ async function main() {
       return;
     }
     case 'arm': {
-      const arm = createArm({ root: root() });
+      const rootDir = root();
+      const found = readWingsConfig(rootDir);
+      if (found.error) throw new Error(found.error);
+      if (found.config) {
+        let next = found.config;
+        if (bool(f.on, false) || bool(f.off, false)) {
+          const target = bool(f.on, false);
+          next = updateWingsConfig(rootDir, (draft) => { draft.armed = target; }, { auditKind: 'arm' });
+        }
+        out({
+          armed: next.armed !== false,
+          file: found.file,
+          configRevision: Number.isInteger(next.revision) ? next.revision : 0,
+          hint: 'dsh-wings arm --on|--off  # kernel switch (default on)',
+        });
+        return;
+      }
+      const arm = createArm({ root: rootDir });
       if (bool(f.on, false)) await arm.set(true);
       else if (bool(f.off, false)) await arm.set(false);
       out({
@@ -490,8 +523,20 @@ async function main() {
       if (typeof f.file === 'string') {
         const file = path.resolve(f.file);
         resolved = { pack: loadPolicyPackFile(file), source: `file:${file}`, file };
+      } else if (typeof f.id === 'string') {
+        resolved = resolvePolicyPack({ id: f.id, root: root() });
       } else {
-        resolved = resolvePolicyPack({ id: typeof f.id === 'string' ? f.id : undefined, root: root() });
+        const rootDir = root();
+        const found = readWingsConfig(rootDir);
+        if (found.error) throw new Error(found.error);
+        if (found.config) {
+          const snapshot = resolveEffectiveConfig({ root: rootDir, env: process.env });
+          const invalid = (snapshot.warnings ?? []).find((warning) => /policy pack is invalid/.test(warning));
+          if (invalid) throw new Error(invalid);
+          resolved = { pack: snapshot.policyPack, source: snapshot.policyPack.source, file: snapshot.policyPack.file ?? null };
+        } else {
+          resolved = resolvePolicyPack({ root: rootDir });
+        }
       }
       const compiled = compilePolicyPack(resolved.pack);
       out({ source: resolved.source, file: resolved.file ?? null, pack: resolved.pack, compiled: { gate: compiled.gate, policy: compiled.policy } });

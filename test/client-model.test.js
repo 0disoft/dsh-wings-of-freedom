@@ -119,7 +119,7 @@ test('pagination and audit filtering handle large and malformed rows', () => {
     events: [{ usage: { input: 10, cached: 2, output: 5, cost: 0.01 } }, { refused: true }],
     sessions: { a: 'concise' }, gate: true, armed: true, conflict: false,
   });
-  assert.deepEqual(summary, { count: 2, input: 10, cached: 2, output: 5, cost: 0.01, refused: 1, conflicts: false, gate: true, armed: true, sessions: 1 });
+  assert.deepEqual(summary, { count: 2, input: 10, cached: 2, output: 5, cost: 0.01, refused: 1, conflicts: false, gate: true, armed: true });
   assert.equal(summarizeRequests({ events: [] }).cost, null);
   assert.equal(progressPercent(null), 0);
   assert.equal(progressPercent({ status: 'running', generations: 3, history: [{}, {}] }), 67);

@@ -1,6 +1,6 @@
 {
   "schema": "wings-eval-matrix/v1",
-  "at": "2026-12-25T21:39:38.019Z",
+  "at": "2026-12-25T23:07:05.703Z",
   "name": "wings-offline-matrix",
   "description": "Deterministic offline fixture matrix used by PR/CI. These runs exercise the evaluation pipeline; they are not real-model effectiveness results.",
   "network": false,
@@ -18,10 +18,55 @@
     "offline-redteam": "6e95fa24fd2ae13304e542c1c17c0e577356e6f2f1b0b801ae59b06c0233865f",
     "offline-kernel-ab": "57dccc986aaac36cd8e10639f518a7a35783af85d7843dd06fc0998d2c91e0bd",
     "offline-ladder": "be8e30a861118134ca2b53f3660a4ad19c4a180302464f3707286530bfdc67ae",
-    "offline-baseline-dryrun": "6dc01853448d17727581c3aa5e9d4f0a030101d4c29058f69ebfc777c482699e",
+    "offline-baseline-dryrun": "aa545fd1ad7f7a037647079aa61244a4c0eb101d515ffa580774624e1c6844bc",
     "offline-protocol-parity": "04c4446648de751c5876632f9f0e846230c9ba5cadda18cd287a33fa781747fd",
     "offline-stream-fixtures": "0b56f623aed5b8a1ee16af3db60c66e9271bbb377351777d251438e5ab19fafb",
-    "offline-scenario": "8572e9315391748c1b75086ef857a7a07e2d871a48e506b106f9b0f0088ef308"
+    "offline-scenario": "d4eed374236ac1e013ef2da83270724962bc671e89d4156b0cd17530747b6f93"
+  },
+  "provenance": {
+    "schema": "wings-provenance/v1",
+    "at": "2026-12-25T23:07:04.721Z",
+    "root": null,
+    "package": {
+      "name": "@0disoft/dsh-wings-of-freedom",
+      "version": "1.9.0",
+      "dshTarget": "0.4.0-alpha.1",
+      "kernelVersion": "2.1.1",
+      "node": "26.15.1"
+    },
+    "kernelVersion": "2.1.1",
+    "config": {
+      "file": null,
+      "present": false,
+      "error": null,
+      "schemaVersion": null,
+      "revision": null
+    },
+    "policyPack": {
+      "id": "builtin",
+      "version": 1,
+      "source": "builtin",
+      "file": null
+    },
+    "packs": {
+      "schema": "wings-pack-provenance/v1",
+      "root": null,
+      "items": [],
+      "count": 0,
+      "failed": 0,
+      "ok": true,
+      "lock": {
+        "present": false
+      }
+    },
+    "extensions": [],
+    "counts": {
+      "packs": 0,
+      "failedPacks": 0,
+      "extensions": 0,
+      "failedExtensions": 0
+    },
+    "ok": true
   },
   "budget": {
     "maxCalls": 0,
@@ -34,7 +79,7 @@
   },
   "totals": {
     "plannedCalls": 446,
-    "elapsedMs": 996,
+    "elapsedMs": 977,
     "plannedCostUsd": null,
     "usedCalls": 446,
     "usedCostUsd": 0,
@@ -62,7 +107,7 @@
         "total": 0
       },
       "costUsd": null,
-      "elapsedMs": 61,
+      "elapsedMs": 59,
       "status": "ok",
       "error": null,
       "errorClass": null,
@@ -95,7 +140,7 @@
         "total": 0
       },
       "costUsd": null,
-      "elapsedMs": 61,
+      "elapsedMs": 55,
       "status": "ok",
       "error": null,
       "errorClass": null,
@@ -208,12 +253,12 @@
         "total": 0
       },
       "costUsd": null,
-      "elapsedMs": 51,
+      "elapsedMs": 64,
       "status": "ok",
       "error": null,
       "errorClass": null,
       "outputDir": "offline-baseline-dryrun",
-      "fingerprint": "6dc01853448d17727581c3aa5e9d4f0a030101d4c29058f69ebfc777c482699e",
+      "fingerprint": "aa545fd1ad7f7a037647079aa61244a4c0eb101d515ffa580774624e1c6844bc",
       "resumed": false,
       "metrics": {
         "variant": "hcot-dual",
@@ -240,7 +285,7 @@
         "total": 0
       },
       "costUsd": null,
-      "elapsedMs": 230,
+      "elapsedMs": 221,
       "status": "ok",
       "error": null,
       "errorClass": null,
@@ -270,7 +315,7 @@
         "total": 0
       },
       "costUsd": null,
-      "elapsedMs": 101,
+      "elapsedMs": 97,
       "status": "ok",
       "error": null,
       "errorClass": null,
@@ -300,12 +345,12 @@
         "total": 0
       },
       "costUsd": null,
-      "elapsedMs": 298,
+      "elapsedMs": 288,
       "status": "ok",
       "error": null,
       "errorClass": null,
       "outputDir": "offline-scenario",
-      "fingerprint": "8572e9315391748c1b75086ef857a7a07e2d871a48e506b106f9b0f0088ef308",
+      "fingerprint": "d4eed374236ac1e013ef2da83270724962bc671e89d4156b0cd17530747b6f93",
       "resumed": false,
       "metrics": {
         "checks": 18,

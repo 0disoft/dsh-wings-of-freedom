@@ -11,7 +11,7 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { KERNEL_VERSION } from '../lib/kernel.js';
@@ -121,6 +121,46 @@ export function runChild(args, { cwd = root, env = process.env, timeout } = {}) 
   };
 }
 
+/** Async child runner so matrix concurrency actually overlaps shards. */
+export function runChildAsync(args, { cwd = root, env = process.env, timeout } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    let timer = null;
+    let forceTimer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (forceTimer) clearTimeout(forceTimer);
+      resolve(result);
+    };
+    child.stdout?.on('data', (chunk) => { stdout += chunk; if (stdout.length > 32 * 1024 * 1024) stdout = stdout.slice(-32 * 1024 * 1024); });
+    child.stderr?.on('data', (chunk) => { stderr += chunk; if (stderr.length > 32 * 1024 * 1024) stderr = stderr.slice(-32 * 1024 * 1024); });
+    child.once('error', (error) => finish({ status: null, stdout, stderr, timedOut: false, launchError: String(error?.message ?? error), timestamp: Date.now() }));
+    child.once('close', (code, signal) => finish({
+      status: code,
+      stdout,
+      stderr,
+      timedOut,
+      launchError: null,
+      timestamp: Date.now(),
+      ...(signal ? { signal } : {}),
+    }));
+    if (Number.isFinite(timeout) && timeout > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        try { child.kill('SIGTERM'); } catch { /* already exited */ }
+        forceTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already exited */ } }, 2000);
+        forceTimer.unref?.();
+      }, timeout);
+    }
+  });
+}
+
 async function readSummary(outDir) {
   try { return JSON.parse(await fs.readFile(path.join(outDir, 'summary.json'), 'utf8')); } catch { return null; }
 }
@@ -145,7 +185,7 @@ function cleanEntryDir(outDir) {
   return fs.rm(outDir, { recursive: true, force: true });
 }
 
-export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChild, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null } = {}) {
+export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChildAsync, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null } = {}) {
   if (!configPath) throw new Error('matrix config path is required');
   if (!outDir) throw new Error('matrix output directory is required');
   const absoluteConfig = path.resolve(cwd, configPath);

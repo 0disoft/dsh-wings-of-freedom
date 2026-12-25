@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
-import { attach, transform, usage } from '../lib/transport.js'
+import { attach } from '../lib/transport.js'
+import { transform, usage } from '../lib/runtime.js'
 import { route, apply } from '../index.js'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -68,15 +69,15 @@ test('session isolation, tool preservation, cache identity and duplicate prevent
   await host.fetch(req('private-one'))
   const row = h.status().events[0]
   assert.ok(row.commandCode)
-  assert.ok(h.set(row.session, 'concise'))
   await host.fetch(req('private-two'))
   await host.fetch(req('private-one'))
   assert.deepEqual(seen[1].messages, body.messages)
-  assert.deepEqual(seen[2].messages.slice(1), body.messages)
+  assert.deepEqual(seen[2].messages, body.messages)
   assert.deepEqual(seen[2].tools, body.tools)
   assert.equal(seen[2].reasoning_effort, 'high')
   assert.equal(seen[2].prompt_cache_key, 'private-one')
-  assert.equal(transform(seen[2], 'openai', 'review'), seen[2])
+  const hinted = transform(seen[2], 'openai', 'review')
+  assert.equal(transform(hinted, 'openai', 'review'), hinted)
   assert.doesNotMatch(JSON.stringify(h.status()), /private|secret/)
   h.dispose()
 })
