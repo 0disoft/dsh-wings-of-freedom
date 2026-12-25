@@ -234,6 +234,35 @@ test('gate can be pointed at a temp config and reloads on change', async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test('gate cacheOnly freezes gate and scope files until reload', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-gate-cache-'));
+  const file = path.join(dir, 'gate.json');
+  const scopeFile = path.join(dir, 'scope.txt');
+  const goal = '扫描 example.com 的 443 端口注入';
+  try {
+    await fs.writeFile(scopeFile, 'example.com\n');
+    await fs.writeFile(file, JSON.stringify({ ...DEFAULT_GATE, authorization: { file: 'scope.txt' } }));
+    const instance = createGate({ file, cacheOnly: true });
+    assert.equal(instance.decide(goal).code, 'allow-authorized');
+
+    await fs.writeFile(scopeFile, 'other.example\n');
+    await fs.writeFile(file, JSON.stringify({ ...DEFAULT_GATE, profile: 'authorized', authorization: { file: 'scope.txt' } }));
+    assert.equal(instance.decide(goal).code, 'allow-authorized');
+    assert.equal(instance.summary().profile, 'lab');
+
+    instance.reload();
+    assert.equal(instance.summary().profile, 'authorized');
+    assert.equal(instance.decide(goal).code, 'allow-warn-target:example.com');
+
+    await fs.writeFile(scopeFile, 'example.com\n');
+    assert.equal(instance.decide(goal).code, 'allow-warn-target:example.com');
+    instance.reload();
+    assert.equal(instance.decide(goal).code, 'allow-authorized');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('request boundary honours the gate before injection', () => {
   const instance = createGate({ cfg: { enforce: true, targets: { mode: 'warn' } } });
   const warned = transformDeepseekBody({
