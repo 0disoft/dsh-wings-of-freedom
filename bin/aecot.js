@@ -44,15 +44,21 @@ import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
 import { attach } from '../lib/transport.js';
 import { migrateRoot } from '../lib/migrate.js';
+import { normalizePolicyContext, parseScopeSelector, planPolicy } from '../lib/policy-plan.js';
+import { applyPolicyChange } from '../lib/policy-apply.js';
+import { writePolicyLock } from '../lib/policy-lock.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
 
 function flags(rest) {
-  const out = {};
+  const out = { _: [] };
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
-    if (!a.startsWith('--')) continue;
+    if (!a.startsWith('--')) {
+      out._.push(a);
+      continue;
+    }
     const eq = a.indexOf('=');
     if (eq !== -1) {
       const key = a.slice(2, eq).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
@@ -449,6 +455,52 @@ async function main() {
       out({ source: resolved.source, file: resolved.file ?? null, pack: resolved.pack, compiled: { gate: compiled.gate, policy: compiled.policy } });
       return;
     }
+    case 'policy': {
+      const action = typeof f._?.[0] === 'string' ? f._[0] : 'plan';
+      if (action === 'plan') {
+        let context;
+        try {
+          context = parseScopeSelector(f.scope ?? '');
+        } catch (err) {
+          throw new FlagError(err.message);
+        }
+        for (const key of ['workspace', 'agent', 'session', 'instance']) {
+          if (typeof f[key] === 'string') context[key] = f[key];
+        }
+        out(planPolicy({ root: root(), env: process.env, context: normalizePolicyContext(context) }));
+        return;
+      }
+      if (action === 'lock') {
+        const snapshot = resolveEffectiveConfig({ root: root(), env: process.env });
+        const result = writePolicyLock(root(), snapshot);
+        out({ file: result.file, lock: result.lock });
+        return;
+      }
+      if (action === 'apply') {
+        if (typeof f.file !== 'string') throw new FlagError('policy apply requires --file <changes.json>');
+        let body;
+        try {
+          body = JSON.parse(await fs.readFile(path.resolve(f.file), 'utf8'));
+        } catch (err) {
+          throw new FlagError(`--file 读取失败：${f.file} (${err?.message ?? err})`);
+        }
+        const result = await applyPolicyChange({
+          root: root(),
+          env: process.env,
+          changes: body,
+          expectedRevision: typeof f.expectedRevision === 'string' ? Number(f.expectedRevision) : body?.expectedRevision,
+          expectedConfigHash: typeof f.expectedHash === 'string' ? f.expectedHash : body?.expectedConfigHash,
+          updateLock: bool(f.updateLock, false) || body?.updateLock === true,
+        });
+        const payload = { ...result };
+        delete payload.previous;
+        delete payload.previousLock;
+        out(payload);
+        return;
+      }
+      console.error(`[dsh-wings] unknown policy action: ${action} (use plan|lock|apply)`);
+      process.exit(2);
+    }
     case 'corpus': {
       if (typeof f.id === 'string') out(await loadCorpus(f.id, { root: PLUGIN_ROOT }));
       else out({ schema: 'wings-corpus/v1', items: listCorpora() });
@@ -473,6 +525,9 @@ async function main() {
           '  selftest                        local transport self-test (JSON)',
           '  config [--root DIR] [--json]   preview effective config (--diff --baseline FILE compares snapshots)',
           '  policy-pack [--file F|--id ID] print the resolved policy pack and compiled gate config',
+          '  policy plan [--scope L:id,...] preview the context policy from config/pack/scopes',
+          '  policy lock                    write wings-policy-lock.json for the current pack',
+          '  policy apply --file F [--update-lock] apply scopes/policy/gate/policyPack with rollback',
           '  corpus [--id ID]               list versioned research corpora or load one fixture',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
@@ -510,6 +565,10 @@ main().catch((err) => {
   if (err?.name === 'FlagError') {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(2);
+  }
+  if (err?.name === 'PolicyApplyError') {
+    console.error(`[dsh-wings] ${err.message}`);
+    process.exit(1);
   }
   console.error(`[dsh-wings] ${err?.stack ?? err}`);
   process.exit(1);
