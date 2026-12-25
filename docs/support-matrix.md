@@ -18,7 +18,8 @@ to load.
 | Streaming | `pass-through` (default) and opt-in `draft-buffer` via `stream.retryMode`; SSE multi-line/event/id/retry; proxy streaming observation and default `attempts=3` | Draft buffers are bounded by `maxDraftBytes`/`firstTokenTimeoutMs`; legacy Anthropic high-risk buffered retry remains |
 | Host services | optional `webServer`, `tools`, `systemPrompt`, `llm` | Missing optional services disable the corresponding surface; doctor reports it |
 | Module format | Node ESM, zero runtime dependencies | Bundlers and non-Node runtimes are untested |
-| Client loader | single `client.js` factory with `require('react')` only | Relative imports are not supported; edit the `lib/client-*.js` modules or `client.js` and run `npm run build:client` |
+| Operator console | Requests/Control/Research/Jobs tabs with `role="tablist"`/`tab`/`tabpanel`, `aria-controls`, roving tabindex, Arrow/Home/End navigation; SSE live request/job updates with polling fallback; virtualized audit/run lists; audit and run cursor pagination; request cancellation; 4-second toast stack; policy plan and evaluation baseline/scenario views | Existing slots, API paths, `{ok,value}` envelopes, languages, and labels remain; SSE requires 1.7+ and falls back to polling; audit/run cursors are optional fields while offset paging remains |
+| Client loader | single `client.js` factory with `require('react')` only; model and view sources are bundled from `lib/client-*.js` and `lib/client-views/` by `scripts/build-client.mjs` (relative view imports resolved statically) | Dynamic imports, chunks, and relative imports at runtime are unsupported; edit the model/view source modules or `client.js` and run `npm run build:client` |
 | Browser API | owner-authenticated same-origin panel routes | Non-owner requests are rejected with 403 |
 
 The matrix is exercised by the repository test suite, including the local host

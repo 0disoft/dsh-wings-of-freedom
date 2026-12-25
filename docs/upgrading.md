@@ -147,6 +147,19 @@
   `limits` fields from scopes/policy packs (or restore the previous
   `wings.config.json` snapshot); leftover fields are harmless to 1.5.
 
+- Since 1.8.0 the panel views live in `lib/client-views/` and are statically
+  bundled into `client.js` by `npm run build:client`; the console subscribes
+  to `GET .../api/v1/events` (SSE) for live request/job updates and falls back
+  to status polling when SSE is unavailable. It adds a Jobs tab
+  (events/cancel/resume), a policy plan view, evaluation baseline/scenario
+  details, virtualized audit/run lists, cursor paging for audit and runs
+  (`GET .../api/v1/runs?cursor=` plus `cursor`/`nextCursor`), request
+  cancellation, a four-second toast stack, and keyboard tab navigation. The
+  panel slots, API paths, `{ok,value}` envelopes, three languages, and existing
+  labels are unchanged. Client and server ship together; a 1.7 server works
+  through polling fallback. Rolling back installs the previous package; no data
+  migration is needed.
+
 - Since 1.7.0 an instance-scoped event bus (`lib/events.js`) publishes
   `request.matched`, `policy.decided`, `request.transformed`, `retry`,
   `stream.usage`, `stream.refused`, `response.completed`, `audit.written`,

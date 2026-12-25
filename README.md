@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.7.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.8.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.7.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.8.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -48,9 +48,12 @@ node bin/kernel.js --help
 ```
 
 The browser panel in `client.js` is generated from the focused `lib/client-*.js`
-modules (i18n, API, selectors, actions) plus the `client.js` template; after
-editing any of them, run `npm run build:client` (the test suite checks that the
-checked-in bundle is current).
+model modules (i18n, API, selectors, actions) and `lib/client-views/` view
+sources (shared, requests, control, research) plus the `client.js` template.
+`scripts/build-client.mjs` statically resolves relative imports in the view
+sources into the single `client.js` factory; after editing any source, run
+`npm run build:client` (the test suite checks that the checked-in bundle is
+current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
@@ -161,6 +164,18 @@ scopes, in-flight, retries, refusals, quota, bytes, elapsed). Audit writes emit
 include `x-wings-request-id` (forwarded through the proxy;
 `wings-kernel transform` prints `requestId`). Existing polling APIs and audit
 files are unchanged; events and metrics are memory-only and vanish on restart.
+
+From 1.8.0 the operator console is split into `lib/client-views/` modules
+bundled into the same `client.js` factory. It subscribes to
+`GET .../api/v1/events` for live request and job updates, falls back to the
+existing polling loop when SSE is unavailable, and adds a Jobs tab (list,
+events, cancel, resume), a policy plan view, and evaluation baseline/scenario
+results. Audit and run lists use fixed-height virtualization; audit and runs
+support cursor pagination (`GET .../api/v1/runs?cursor=` adds
+`cursor`/`nextCursor`). The panel also adds request cancellation, a
+four-second toast stack, and keyboard-navigable tabs with `aria-controls` and
+`role="tabpanel"`. Slots, API paths, `{ok,value}` envelopes, three languages,
+and existing labels are unchanged.
 
 `dsh-wings corpus [--id ID]` lists or loads
 the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
@@ -366,9 +381,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
 - Policy packs are versioned JSON/objects compiled by `lib/policy-pack.js`;
   `DEFAULT_GATE` and `DEFAULT_POLICY` remain the built-in compatibility pack.
   The panel Control view shows the active pack, hot-reload status, scopes, and
-  locally available eval summaries. The client model is split into focused
-  `lib/client-*.js` modules bundled by `scripts/build-client.mjs`; status
-  polling pauses while the document is hidden and backs off on errors.
+  locally available eval summaries plus baseline/scenario details and policy
+  plan output. The client model is split into focused `lib/client-*.js`
+  modules and `lib/client-views/` view sources bundled by
+  `scripts/build-client.mjs`; live status and jobs come from SSE with polling
+  fallback, and polling pauses while the document is hidden and backs off on
+  errors.
 - The restored upstream kernel is the default strategy (portable). Session
   preferences add an optional Concise or Review instruction; None adds nothing.
   They are available in Korean, English and Chinese and only apply after the gate
@@ -538,6 +556,13 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   request/policy/stream/retry/audit/quota/job events, audit
   `cursor`/`nextCursor`, and `x-wings-request-id` correlation on host, proxy,
   and CLI responses. Existing polling routes and files are unchanged.
+- Version 1.8.0 adds the modular Operator Console: static view-source bundling
+  (`lib/client-views/`), SSE live request/job updates with polling fallback,
+  a Jobs tab with events/cancel/resume, policy plan and evaluation
+  baseline/scenario views, virtualized audit/run lists with cursor pagination,
+  request cancellation, a four-second toast stack, and keyboard-accessible
+  tabs. `GET /api/v1/runs` adds cursor/nextCursor fields and
+  `GET /api/v1/eval/summary` reports baseline and scenario metadata.
 
 ## License and corresponding source
 
@@ -548,6 +573,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.7.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.8.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

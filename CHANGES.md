@@ -1,3 +1,46 @@
+# 1.8.0 · 2026-12-26
+
+Operator Console 2.0 with client modularization, live updates, and
+accessibility (additive). View sources now live in `lib/client-views/`
+(`shared.js`, `requests.js`, `control.js`, `research.js`).
+`scripts/build-client.mjs` statically resolves relative view imports and
+inlines the result between new `client.js` view markers alongside the
+existing model bundle. `client.js` remains a single factory that only
+requires React and performs no dynamic imports or chunking. The build script
+exports `CLIENT_VIEW_MODULES`, `bundleClientViews`, and
+`inlineClientViews`; `--check` verifies both model and view bundles.
+
+The panel uses `useReducer`, `useMemo`, `useCallback`, and `useRef`.
+`createApi` tracks active `AbortController` instances (`abortAll`,
+`pending`), and `createActions` reads current state through `readState`, so
+API and action objects stay stable while actions see fresh state. New path
+builders cover audit cursors, events SSE, jobs/events/cancel, policy plan, and
+runs cursors. A shared `useLiveBridge` connects to
+`/api/v1/events?cursor=` (SSE), applies request/response and job events to the
+panel, and falls back to the existing status polling loop with visibility
+pausing and `4000 * 2 ** failures` backoff when SSE is unavailable or closes.
+
+The panel now has Requests, Control, Research, and Jobs tabs with
+`role="tablist"`/`role="tab"`/`role="tabpanel"`, `aria-controls`,
+`aria-selected`, roving `tabIndex`, and Arrow/Home/End keyboard focus
+management. Requests cancels in-flight calls, virtualizes the fixed-height
+audit table, and pages with audit `cursor`/`nextCursor` when present (offset
+fallback). Research virtualizes the fixed-height run history and loads more
+runs via cursor when the server provides `runsNextCursor`. The Jobs tab lists
+jobs, shows the selected job detail and event journal, cancels queued/running
+jobs, resumes finished jobs with `resumeFrom`, and loads more events by
+cursor. Control adds a policy plan view and renders evaluation
+baseline/scenario details from the enriched `GET /api/v1/eval/summary`.
+Action feedback is a four-second toast stack.
+
+`listRunsPage` / `hub.runs` / `GET /api/v1/runs` accept an optional `cursor`
+(last run id) in addition to `offset` and return `cursor`/`nextCursor`;
+existing offset paging is unchanged. `GET /api/v1/eval/summary` adds scenario
+items and baseline metadata. No existing panel slot, API path, `{ok,value}`
+envelope, language, label, or polling route is removed. The client works
+against a 1.7 server through polling fallback; rolling back to 1.7 uses the
+previous package bundle with no data migration.
+
 # 1.7.0 · 2026-12-26
 
 Instance event bus, SSE streaming, metrics, and audit correlation (additive).

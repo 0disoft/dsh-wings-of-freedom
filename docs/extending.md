@@ -671,6 +671,73 @@ are cleared when the runtime is disposed; job event journals keep using the
 and response fields; rollback by returning to the previous package version
 (existing polling clients keep working).
 
+## Operator console client
+
+The single-file client is assembled from two source groups:
+
+- `lib/client-i18n.js`, `lib/client-api.js`, `lib/client-selectors.js`,
+  and `lib/client-actions.js` form the model bundle between the
+  `client.js` model markers.
+- `lib/client-views/shared.js`, `requests.js`, `control.js`, and
+  `research.js` form the view bundle between the `client.js` view markers.
+  View sources may use relative imports; `scripts/build-client.mjs`
+  (`bundleClientViews`, `inlineClientViews`, `CLIENT_VIEW_MODULES`)
+  resolves them statically, strips module syntax, and inlines one factory.
+  `client.js` still only calls `require('react')` and has no runtime
+  imports, dynamic imports, or chunks. Run `npm run build:client` after any
+  source change; `npm run build:client -- --check` verifies both bundles.
+
+`shared.js` provides the common input helpers, `useVirtualWindow`,
+`useToastStack`, `useLiveBridge`, and the SSE event-to-view adapters.
+`requests.js` renders the Requests and Jobs views, `control.js` renders
+onboarding, policy, policy plan, evaluation, reload, scopes, and limits, and
+`research.js` renders target/parameters, progress, virtualized runs, and
+comparison. The panel keeps hooks at the top level and passes plain context
+objects to the render functions so the Node-testable React stub can traverse
+the tree.
+
+`createApi` accepts an optional signal as its third argument, tracks active
+requests in `AbortController` instances, and exposes `abortAll()` and
+`pending()`; the panel's Cancel requests button aborts in-flight calls.
+`createActions` accepts `readState()` so a memoized action object reads fresh
+state. Additional path builders are `buildEventsPath`, `buildJobsPath`,
+`buildJobPath`, `buildJobEventsPath`, `buildJobCancelPath`,
+`buildPolicyPlanPath`, and `buildRunsPath`; `buildAuditPath` accepts
+`cursor`.
+
+`useLiveBridge` subscribes to `GET .../api/v1/events?cursor=<seq>` with SSE
+and the `Last-Event-ID` header when resuming. Request events update status
+rows (`request.matched` inserts/replaces by `requestId`;
+`response.completed` fills status, usage, bytes, and elapsed time), and
+`job.*` events merge into the Jobs list and selected event journal. When the
+endpoint is missing, returns a non-stream response, or the stream closes, the
+hook falls back to the existing `wings/status` polling loop with
+`4000 * 2 ** failures` backoff and visibility pausing.
+
+The four tabs expose `role="tablist"`, `role="tab"`, `role="tabpanel"`,
+`aria-controls`, `aria-selected`, roving `tabIndex`, and
+Arrow/Home/End focus handling. The audit table and run history use fixed-height
+windows (`height: 300`, row heights 34 and 52) with top/bottom padding rows.
+Audit Next uses `nextCursor` when the response provides one and otherwise
+falls back to offset paging; run load-more uses `runsNextCursor` when
+`/runs` (or `/state`) supplies it, otherwise `offset`. The Jobs view lists
+`GET .../jobs`, loads `GET .../jobs/:id` and `GET .../jobs/:id/events`,
+posts `.../jobs/:id/cancel`, and resumes finished jobs by posting
+`{ resumeFrom: <runId>, goal }` to `.../jobs`. Control loads
+`GET .../policy/plan` on demand and displays `baseline` plus scenario
+`fixture`/`checks` fields from `GET .../eval/summary`. Toasts use a
+four-second stack and `role="status"`.
+
+`GET .../runs?limit=&offset=&cursor=` adds optional cursor paging keyed by the
+last run id and returns `cursor`/`nextCursor` fields while preserving
+`offset`/`nextOffset`. `GET .../eval/summary` keeps `items` and adds
+`baseline` metadata (`schema`, `kernelVersion`, `entries`, `rows`,
+`plannedCalls`, `fingerprints`) plus scenario item fields
+(`fixture`, `checks`, `failed`). Existing panel slots, API paths,
+`{ok,value}` envelopes, three languages, and labels remain unchanged. The
+1.8 client works against a 1.7 server via polling fallback; rolling back to 1.7
+uses the previous package bundle and requires no data migration.
+
 ## Research corpora
 
 `lib/corpus.js` registers versioned research fixtures and KB metadata. Built-in
