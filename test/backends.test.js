@@ -164,6 +164,7 @@ test('auto mode falls back from a missing harness to offline or OpenAI-compatibl
   assert.match(offline.fallbackReason, /ctx\.llm unavailable/);
   const openai = await createBackend({ ctx, cfg: { mode: 'auto', baseUrl: 'https://relay.example/v1', model: 'm' } });
   assert.equal(openai.id, 'openai');
+  assert.match(openai.fallbackReason, /ctx\.llm unavailable/);
 });
 
 test('harness route errors include the model listing failure cause', async () => {

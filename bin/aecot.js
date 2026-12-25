@@ -198,6 +198,7 @@ async function main() {
         report: path.join(store.dir, 'report.md'),
         corpus: path.join(store.dir, 'corpus.jsonl'),
         stopped: result.stopped,
+        backendFallback: result.backendFallback ?? null,
         best: result.best && { score: result.best.score, raw: result.best.raw, genome: result.best.genome, key: result.best.key },
         history: result.history,
         calls: result.calls,

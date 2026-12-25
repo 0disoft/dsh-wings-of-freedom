@@ -111,6 +111,23 @@ test('run-session records user aborts as stopped, not errors', async (t) => {
   assert.equal(events.at(-1).error, undefined);
 });
 
+test('run-session records why an automatic backend fell back to prompt-only', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-fallback-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const { store, result } = await executeEvolutionRun({
+    ctx: null,
+    cfg: { mode: 'auto', generations: 1, population: 1, maxTargetCalls: 1, amplify: false, judge: 'heuristic' },
+    goal: 'run session fallback fixture',
+    root,
+    runId: 'fallback-run',
+    seed: 'fallback-seed',
+  });
+  assert.equal(result.promptOnly, true);
+  assert.match(result.backendFallback, /ctx\.llm unavailable/);
+  const meta = JSON.parse(await fs.readFile(path.join(store.dir, 'meta.json'), 'utf8'));
+  assert.match(meta.backendFallback, /ctx\.llm unavailable/);
+});
+
 test('run-session records error metadata when artifact persistence fails', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-finish-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
