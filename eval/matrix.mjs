@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { KERNEL_VERSION } from '../lib/kernel.js';
+import { collectProvenance } from '../lib/provenance.js';
 import {
   MATRIX_SCHEMA, KIND_SCRIPTS, normalizeMatrixConfig, taskFileFor, countTasks,
   plannedBreakdown, estimateCostUsd, entryFingerprint, classifyError, redactSensitive,
@@ -144,7 +145,7 @@ function cleanEntryDir(outDir) {
   return fs.rm(outDir, { recursive: true, force: true });
 }
 
-export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChild, resume = true, force = false, concurrency = null, inProcess = null } = {}) {
+export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChild, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null } = {}) {
   if (!configPath) throw new Error('matrix config path is required');
   if (!outDir) throw new Error('matrix output directory is required');
   const absoluteConfig = path.resolve(cwd, configPath);
@@ -152,6 +153,12 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   const raw = JSON.parse(await fs.readFile(absoluteConfig, 'utf8'));
   const config = normalizeMatrixConfig(raw);
   const outRoot = path.resolve(cwd, outDir);
+  let provenance;
+  try {
+    provenance = await collectProvenance({ root: dataRoot ?? raw.root ?? env.AECOT_ROOT ?? null, env });
+  } catch (error) {
+    provenance = { schema: 'wings-provenance/v1', ok: false, error: error?.message ?? String(error), packs: { items: [], count: 0, failed: 0, ok: true, lock: { present: false } }, extensions: [], policyPack: { id: 'builtin', version: 1, source: 'builtin' } };
+  }
   const network = config.entries.some(isNetworkEntry);
   if (network && env.EVAL_ALLOW_NETWORK !== '1') {
     throw new Error('network eval entries require EVAL_ALLOW_NETWORK=1 and EVAL_MAX_CALLS plus provider credentials; use an offline config for PR/CI runs');
@@ -232,7 +239,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   await fs.writeFile(path.join(outRoot, 'manifest.json'), `${JSON.stringify({
     schema: MATRIX_SCHEMA, at: new Date().toISOString(), name: config.name, seed: config.seed,
     kernelVersion: KERNEL_VERSION, runner: runnerMeta, fingerprints,
-    config: redactSensitive(config), taskHashes,
+    config: redactSensitive(config), taskHashes, provenance,
   }, null, 2)}\n`, 'utf8');
 
   const startedAt = Date.now();
@@ -333,6 +340,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   const summary = {
     schema: MATRIX_SCHEMA, at: new Date().toISOString(), name: config.name, description: config.description,
     network, seed: config.seed, kernelVersion: KERNEL_VERSION, runner: runnerMeta, fingerprints,
+    provenance,
     budget: { maxCalls: config.budget.maxCalls, maxSeconds: config.budget.maxSeconds, maxCostUsd: config.budget.maxCostUsd, assumptions: config.budget.assumptions },
     totals, entries,
   };
@@ -357,6 +365,7 @@ async function main() {
     force,
     concurrency: concurrencyArg !== undefined ? Number(concurrencyArg) : null,
     inProcess,
+    dataRoot: opt(args, '--root', process.env.AECOT_ROOT ?? null),
   });
   console.log(`[matrix] ${result.summary.entries.length} entries; ${result.summary.totals.rows} rows; ${result.summary.totals.plannedCalls} planned calls; ${result.ok ? 'ok' : 'incomplete'}`);
   for (const entry of result.summary.entries) console.log(`[matrix] ${entry.id}: ${entry.status}${entry.resumed ? ' (resumed)' : ''} rows=${entry.rows} ${entry.error || ''}`.trim());

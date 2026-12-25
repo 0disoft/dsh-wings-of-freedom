@@ -50,6 +50,17 @@ import { applyPolicyChange } from '../lib/policy-apply.js';
 import { writePolicyLock } from '../lib/policy-lock.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { installExtension, listExtensions, removeExtension, verifyExtension } from '../lib/extension-lifecycle.js';
+import {
+  installPack,
+  verifyPack,
+  listPacks,
+  removePack,
+  pinPacks,
+  signPack,
+  generatePackKeyPair,
+  PackError,
+} from '../lib/packs.js';
+import { collectEvalBundle, verifyEvalBundle, readEvalBundle, writeEvalBundle, EvalBundleError } from '../lib/eval-bundle.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
@@ -125,6 +136,15 @@ function pickCfg(extra = {}) {
 
 const root = () => resolveDataRoot(f.root);
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
+async function readKeyFlag(value, label) {
+  if (value === undefined || value === null) return null;
+  if (value === true) throw new FlagError(`--${label} requires a key file or PEM string`);
+  const text = String(value);
+  if (text.includes('BEGIN')) return text;
+  try { return await fs.readFile(path.resolve(text), 'utf8'); } catch (err) {
+    throw new FlagError(`--${label} 读取失败：${err?.message ?? err}`);
+  }
+}
 async function parseJsonFlag(value, label) {
   if (value === undefined) return undefined;
   if (value === true) throw new FlagError(`${label} requires JSON or a file path`);
@@ -601,6 +621,125 @@ async function main() {
       console.error(`[dsh-wings] unknown extensions action: ${action} (use list|verify|install|remove)`);
       process.exit(2);
     }
+    case 'packs': {
+      const action = typeof f._?.[0] === 'string' ? f._[0] : 'list';
+      const rootDir = root();
+      const positional = typeof f._?.[1] === 'string' ? f._[1] : null;
+      if (action === 'list') {
+        const result = await listPacks({ root: rootDir, env: process.env });
+        out(result);
+        if (result.failed > 0) process.exitCode = 1;
+        return;
+      }
+      if (action === 'verify') {
+        const source = typeof f.path === 'string' ? f.path : positional;
+        const report = await verifyPack({
+          root: rootDir,
+          id: typeof f.id === 'string' ? f.id : null,
+          version: typeof f.version === 'string' ? f.version : null,
+          source,
+          env: process.env,
+          publicKey: await readKeyFlag(f.publicKey, 'public-key'),
+          requireSignature: bool(f.requireSignature, false),
+        });
+        out(report);
+        if (!report.ok) process.exitCode = 1;
+        return;
+      }
+      if (action === 'install') {
+        const source = typeof f.source === 'string' ? f.source : (typeof f.path === 'string' ? f.path : positional);
+        if (!source) throw new FlagError('packs install requires a pack path, manifest, or local git spec');
+        const result = await installPack({
+          root: rootDir,
+          source,
+          env: process.env,
+          pin: !bool(f.noPin, false),
+          activate: !bool(f.noActivate, false),
+          dryRun: bool(f.dryRun, false),
+          publicKey: await readKeyFlag(f.publicKey, 'public-key'),
+          requireSignature: bool(f.requireSignature, false),
+          config: (await parseJsonFlag(f.config, '--config')) ?? {},
+        });
+        out(result);
+        if (!result.ok) process.exitCode = 1;
+        return;
+      }
+      if (action === 'remove') {
+        const id = typeof f.id === 'string' ? f.id : positional;
+        if (!id) throw new FlagError('packs remove requires a pack id');
+        const result = await removePack({
+          root: rootDir,
+          id,
+          version: typeof f.version === 'string' ? f.version : null,
+          keepFiles: bool(f.keepFiles, false),
+          env: process.env,
+        });
+        out(result);
+        if (!result.ok) process.exitCode = 1;
+        return;
+      }
+      if (action === 'pin') {
+        const result = await pinPacks({
+          root: rootDir,
+          id: typeof f.id === 'string' ? f.id : positional,
+          env: process.env,
+          publicKey: await readKeyFlag(f.publicKey, 'public-key'),
+          requireSignature: bool(f.requireSignature, false),
+        });
+        out(result);
+        return;
+      }
+      if (action === 'sign') {
+        const packPath = typeof f.path === 'string' ? f.path : positional;
+        if (!packPath) throw new FlagError('packs sign requires a pack directory or manifest');
+        if (typeof f.key !== 'string') throw new FlagError('packs sign requires --key FILE');
+        const result = await signPack({
+          packDir: packPath,
+          privateKey: await readKeyFlag(f.key, 'key'),
+          keyId: typeof f.keyId === 'string' ? f.keyId : 'default',
+          inline: !bool(f.noInline, false),
+        });
+        out(result);
+        return;
+      }
+      if (action === 'keygen') {
+        const keys = generatePackKeyPair();
+        let publicKeyFile = null;
+        let privateKeyFile = null;
+        if (typeof f.out === 'string') {
+          publicKeyFile = path.resolve(`${f.out}.public.pem`);
+          privateKeyFile = path.resolve(`${f.out}.private.pem`);
+          await fs.writeFile(publicKeyFile, keys.publicKey, { encoding: 'utf8', mode: 0o644 });
+          await fs.writeFile(privateKeyFile, keys.privateKey, { encoding: 'utf8', mode: 0o600 });
+        }
+        out({ ok: true, algorithm: 'ed25519', publicKey: keys.publicKey, privateKey: privateKeyFile ? undefined : keys.privateKey, publicKeyFile, privateKeyFile });
+        return;
+      }
+      console.error(`[dsh-wings] unknown packs action: ${action} (use list|verify|install|remove|pin|sign|keygen)`);
+      process.exit(2);
+    }
+    case 'eval-bundle':
+    case 'export-bundle': {
+      const verifyFile = typeof f.verify === 'string' ? f.verify : null;
+      if (verifyFile) {
+        const bundle = await readEvalBundle(verifyFile);
+        const report = await verifyEvalBundle(bundle);
+        out(report);
+        if (!report.ok) process.exitCode = 1;
+        return;
+      }
+      const bundle = await collectEvalBundle({
+        root: typeof f.root === 'string' ? root() : (process.env.AECOT_ROOT ?? null),
+        cwd: PLUGIN_ROOT,
+        configPath: typeof f.config === 'string' ? f.config : 'eval/matrix.offline.json',
+        taskPaths: typeof f.tasks === 'string' ? f.tasks.split(',').map((item) => item.trim()).filter(Boolean) : [],
+      });
+      const outFile = typeof f.out === 'string' ? f.out : path.join(PLUGIN_ROOT, 'eval/results/eval-bundle.json');
+      const written = await writeEvalBundle(outFile, bundle);
+      out({ ...written, ok: bundle.ok, schema: bundle.schema, tasks: bundle.tasks.length, corpora: bundle.corpora.length, packs: bundle.packs?.count ?? 0, problems: bundle.problems });
+      if (!bundle.ok) process.exitCode = 1;
+      return;
+    }
     case 'bench': {
       const result = await runLocalBench(1000);
       console.log(JSON.stringify(result));
@@ -628,6 +767,15 @@ async function main() {
           '  extensions verify [PATH|--id ID] validate manifest and run conformance fixtures',
           '  extensions install PATH [--config F|JSON] [--dry-run] [--no-enable]',
           '  extensions remove ID [--keep-files] deactivate and remove an installed extension',
+          '  packs list                     list verified ecosystem packs from <root>/packs',
+          '  packs verify [PATH|--id ID]    verify pack hashes, components, signature, and lock',
+          '  packs install PATH|GIT         verify and install a pack offline (--dry-run, --no-pin, --no-activate)',
+          '  packs remove ID [--keep-files] remove a pack, its config/lock entry, and owned extensions',
+          '  packs pin [ID]                 write wings-pack-lock.json for installed packs',
+          '  packs sign PATH --key FILE     sign a pack with an Ed25519 key (detached + inline)',
+          '  packs keygen [--out PREFIX]    generate an Ed25519 pack key pair',
+          '  eval-bundle [--out F] [--root D] [--config F] export a reproducible eval bundle',
+          '  eval-bundle --verify FILE      verify an exported wings-eval-bundle/v1 file',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
@@ -671,6 +819,10 @@ main().catch((err) => {
     process.exit(1);
   }
   if (err?.name === 'ExtensionError') {
+    console.error(`[dsh-wings] ${err.message}`);
+    process.exit(1);
+  }
+  if (err?.name === 'PackError' || err?.name === 'EvalBundleError') {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }
