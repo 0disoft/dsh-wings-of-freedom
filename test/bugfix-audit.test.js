@@ -4,11 +4,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
-import { installExtension } from '../lib/extension-lifecycle.js';
+import { installExtension, readConfiguredExtensions } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { readWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
+import { installPack } from '../lib/packs.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -61,4 +63,37 @@ test('bug 2: migrate refuses to overwrite a corrupt wings.config.json without a 
   assert.match(result.error, /not valid JSON/);
   assert.equal(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'), corrupt);
   assert.equal(result.backup, null);
+});
+
+test('bug 3: failed pack install restores an existing extension instead of deleting it', async (t) => {
+  const root = await makeConfigRoot(t);
+  const existing = await makeExtension(t, { id: 'shared-ext', version: '1.0.0' });
+  const host = createExtensionHost();
+  await installExtension({ extensions: host, source: existing, root, env: process.env, createHost: createExtensionHost });
+
+  const src = await tmp(t, 'wings-bug3-pack-');
+  const shared = await makeExtension(t, { id: 'shared-ext', version: '2.0.0', source: 'export function activate() {}\n' });
+  const broken = await makeExtension(t, { id: 'broken-ext', version: '1.0.0', source: "export function activate() { throw new Error('boom'); }\n" });
+  await fs.mkdir(path.join(src, 'extensions'), { recursive: true });
+  await fs.cp(shared, path.join(src, 'extensions', 'shared-ext'), { recursive: true });
+  await fs.cp(broken, path.join(src, 'extensions', 'broken-ext'), { recursive: true });
+  const sha = (data) => createHash('sha256').update(data).digest('hex');
+  const files = {};
+  for (const rel of [
+    'extensions/shared-ext/index.mjs', 'extensions/shared-ext/wings-extension.json',
+    'extensions/broken-ext/index.mjs', 'extensions/broken-ext/wings-extension.json',
+  ]) files[rel] = sha(await fs.readFile(path.join(src, rel)));
+  await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: 'rollback-pack', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    extensions: [{ path: 'extensions/shared-ext' }, { path: 'extensions/broken-ext' }],
+    files,
+  }, null, 2));
+
+  await assert.rejects(() => installPack({ root, source: src, env: process.env }), /broken-ext activation failed/);
+  assert.deepEqual(readConfiguredExtensions(root).items.map((item) => item.id + '@' + item.version), ['shared-ext@1.0.0']);
+  const stored = JSON.parse(await fs.readFile(path.join(root, 'extensions', 'shared-ext', 'install.json'), 'utf8'));
+  assert.equal(stored.version, '1.0.0');
+  const storedManifest = JSON.parse(await fs.readFile(path.join(root, 'extensions', 'shared-ext', 'manifest.json'), 'utf8'));
+  assert.equal(storedManifest.version, '1.0.0');
 });
