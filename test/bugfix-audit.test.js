@@ -15,6 +15,7 @@ import { configHashOf, readWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { installPack, removePack } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
+import { collectProvenance } from '../lib/provenance.js';
 import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
@@ -487,4 +488,18 @@ test('bug 15: removeExtension restores config when stored file deletion fails', 
   const retry = await removeExtension({ extensions: host, id: 'ext-a', root, env: process.env });
   assert.equal(retry.ok, true);
   assert.deepEqual(readConfiguredExtensions(root).items.map((item) => item.id), []);
+});
+
+test('bug 16: provenance uses the policy pack selected by v2 config', async (t) => {
+  const root = await makeConfigRoot(t, { policyPack: { file: 'custom-pack.json' } });
+  await fs.writeFile(path.join(root, 'custom-pack.json'), JSON.stringify({
+    schema: 'wings-policy-pack/v1', id: 'custom-pack', version: 7, rules: { profile: 'lab' },
+  }));
+  const provenance = await collectProvenance({ root });
+  assert.equal(provenance.policyPack.id, 'custom-pack');
+  assert.equal(provenance.policyPack.version, 7);
+  assert.match(provenance.policyPack.source, /custom-pack\.json/);
+  assert.equal(provenance.ok, true);
+  const bundle = await collectEvalBundle({ root, cwd: REPO, configPath: 'eval/matrix.offline.json' });
+  assert.equal(bundle.policyPack.id, 'custom-pack');
 });
