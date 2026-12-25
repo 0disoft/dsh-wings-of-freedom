@@ -53,6 +53,11 @@ function bootClient() {
       resolved: null,
       auditScopes: [],
     };
+    else if (path === 'policy-pack') value = {
+      policyPack: { id: 'builtin', version: 1, source: 'builtin', rules: { enforce: true, dryRun: false, retryAttempts: 3 }, scope: { targets: { mode: 'warn' } }, categories: { hardDeny: ['a'], alwaysAllow: ['b', 'c'] } },
+      gate: { enforce: true },
+    };
+    else if (path === 'eval/summary') value = { items: [{ id: 'offline', ok: true, runs: 6 }, { id: 'matrix-offline', ok: true, entries: 5 }] };
     else throw new Error(`unexpected fetch ${path}`);
     return new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
@@ -196,6 +201,8 @@ test('Control tab shows onboarding steps and model probe feedback', async () => 
   app.requestRender();
   assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/config/preview')));
   assert.match(textOf(app.tree), /gate\.summary\.profile/);
+  assert.match(textOf(app.tree), /builtin@1/);
+  assert.match(textOf(app.tree), /Eval summary/);
   await button('Reload config').props.onClick();
   await flush();
   app.requestRender();
@@ -230,6 +237,8 @@ test('instance and scope selectors drive scoped API requests', async () => {
 
 test('client polling effects always clear timers', () => {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-  assert.ok((source.match(/return \(\) => clearInterval\(timer\)/g) || []).length >= 2);
+  assert.ok((source.match(/clearInterval\(timer\)/g) || []).length >= 1);
   assert.match(source, /return \(\) => clearTimeout\(timer\)/);
+  assert.match(source, /visibilitychange/);
+  assert.match(source, /4 \* 2 \*\* failures|4000 \* 2 \*\* failures/);
 });

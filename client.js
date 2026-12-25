@@ -3,12 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const { createElement: h, useState, useEffect } = require('react')
     // <client-model>
-    /**
-     * Pure client model for the Winds panel: i18n, API transport, selectors, and actions.
-     * Embedded into client.js by scripts/build-client.mjs because the host module loader
-     * does not resolve relative imports.
-     */
-    const API = '/plugins/wings-of-freedom/api/v1'
+    /** Client i18n dictionaries, scenes, and language helpers. */
     const LANGS = [
       ['ko', '한국어'],
       ['en', 'English'],
@@ -169,6 +164,11 @@ window.__ModuleLoader__.load({
             configUpToDate: '이미 최신입니다',
             configLastReload: '마지막 리로드',
             configError: '리로드 오류',
+            policyPack: '정책 팩',
+            retries: '재시도',
+            categories: '카테고리',
+            evalSummary: '평가 요약',
+            entries: '항목',
             instance: '인스턴스',
             scope: '스코프',
             allScopes: '전체 스코프',
@@ -340,6 +340,11 @@ window.__ModuleLoader__.load({
             configUpToDate: 'Already current',
             configLastReload: 'Last reload',
             configError: 'Reload error',
+            policyPack: 'Policy pack',
+            retries: 'Retries',
+            categories: 'Categories',
+            evalSummary: 'Eval summary',
+            entries: 'Entries',
             instance: 'Instance',
             scope: 'Scope',
             allScopes: 'All scopes',
@@ -511,6 +516,11 @@ window.__ModuleLoader__.load({
             configUpToDate: '已是最新',
             configLastReload: '上次重载',
             configError: '重载错误',
+            policyPack: '策略包',
+            retries: '重试',
+            categories: '分类',
+            evalSummary: '评估摘要',
+            entries: '条目',
             instance: '实例',
             scope: '范围',
             allScopes: '全部范围',
@@ -567,6 +577,9 @@ window.__ModuleLoader__.load({
       const code = String(value || 'en').slice(0, 2)
       return code in STR ? code : 'en'
     }
+
+    /** Same-origin client API transport and request path/payload builders. */
+    const API = '/plugins/wings-of-freedom/api/v1'
 
     /** Same-origin panel API client. GET when body is omitted, POST otherwise. */
     function createApi({ fetchImpl, base = API, query } = {}) {
@@ -672,6 +685,7 @@ window.__ModuleLoader__.load({
       return `runs/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`
     }
 
+    /** Pure client selectors, formatting, audit export, and diagnostics helpers. */
     function paginate(items, offset = 0, limit = 50) {
       const list = Array.isArray(items) ? items : []
       const off = Math.max(0, Math.trunc(Number(offset)) || 0)
@@ -859,12 +873,16 @@ window.__ModuleLoader__.load({
     // Kept local so the embedded client has no dependency on translate helpers.
     function tFallback(value) { return String(value) }
 
+    /** Client action controller: maps user actions to API calls and state setters. */
+
+
+
     function createActions({ api, state = {}, setters = {}, t = STR.en, toast, copyText }) {
       const {
         setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
         setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
         setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
-        setInstances, setScopes,
+        setInstances, setScopes, setPolicyPack, setEvalSummary,
       } = setters
       const {
         arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
@@ -1063,6 +1081,18 @@ window.__ModuleLoader__.load({
         async loadScopes() {
           return busyRun(async () => {
             setScopes(await api('scopes'))
+          })
+        },
+
+        async loadPolicyPack() {
+          return busyRun(async () => {
+            setPolicyPack(await api('policy-pack'))
+          })
+        },
+
+        async loadEval() {
+          return busyRun(async () => {
+            setEvalSummary(await api('eval/summary'))
           })
         },
 
@@ -1305,6 +1335,8 @@ window.__ModuleLoader__.load({
       const [instances, setInstances] = useState([])
       const [instanceId, setInstanceId] = useState('default')
       const [scopes, setScopes] = useState(null)
+      const [policyPack, setPolicyPack] = useState(null)
+      const [evalSummary, setEvalSummary] = useState(null)
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
       const api = createApi({ query: instanceId && instanceId !== 'default' ? { instance: instanceId } : {} })
@@ -1337,6 +1369,7 @@ window.__ModuleLoader__.load({
           setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
           setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
           setInstances, setScopes,
+          setPolicyPack, setEvalSummary,
         },
       })
 
@@ -1359,13 +1392,41 @@ window.__ModuleLoader__.load({
       }, [toast])
 
       useEffect(() => {
+        let stopped = false
+        let timer = null
+        let failures = 0
+        const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+        const schedule = (delay) => { if (!stopped) timer = setTimeout(poll, delay) }
+        async function poll() {
+          if (stopped) return
+          if (hidden()) { schedule(15000); return }
+          try {
+            const next = await api('wings/status')
+            if (stopped) return
+            setStatus(next)
+            failures = 0
+            schedule(4000)
+          } catch {
+            failures = Math.min(failures + 1, 4)
+            schedule(Math.min(30000, 4000 * 2 ** failures))
+          }
+        }
         actions.refresh()
         actions.loadInstances()
         actions.loadScopes()
-        const timer = setInterval(() => {
-          api('wings/status').then(setStatus).catch(() => {})
-        }, 4000)
-        return () => clearInterval(timer)
+        schedule(0)
+        const onVisibility = () => {
+          if (stopped || hidden()) return
+          clearTimeout(timer)
+          failures = 0
+          schedule(0)
+        }
+        if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
+        return () => {
+          stopped = true
+          clearTimeout(timer)
+          if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
+        }
       }, [instanceId])
 
       useEffect(() => {
@@ -1382,6 +1443,8 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (tab !== 'ctl') return
         actions.loadConfig()
+        actions.loadPolicyPack()
+        actions.loadEval()
         if (!doctor) actions.loadDoctor()
       }, [tab, doctor, instanceId])
 
@@ -1401,7 +1464,7 @@ window.__ModuleLoader__.load({
         )
         return h('div', { className: 'wf-view' },
           diagnostics.items.length || diagnostics.warnings.length
-            ? h('div', { className: 'wf-diagnostics', role: 'status' },
+            ? h('div', { className: 'wf-diagnostics', role: 'status', 'aria-live': 'polite' },
                 diagnostics.items.map(renderIssue),
                 diagnostics.warnings.map((warning, index) => h('div', { key: `warning-${index}`, className: 'wf-diagnostic' }, `${t.configWarnings} · ${warning}`)),
               )
@@ -1517,6 +1580,8 @@ window.__ModuleLoader__.load({
         const reloadInfo = (configInfo && configInfo.reload) || null
         const configChanges = (configPreview && configPreview.diff) || []
         const scopeEntries = (scopes && scopes.scopes && scopes.scopes.entries) || []
+        const packInfo = policyPack && policyPack.policyPack
+        const evalItems = (evalSummary && evalSummary.items) || []
         return h('div', { className: 'wf-view' },
           h('section', { className: 'wf-section' },
             h('div', { className: 'wf-section-head' },
@@ -1542,6 +1607,28 @@ window.__ModuleLoader__.load({
               : null,
             doctor && doctor.error ? h('div', { className: 'wf-alert' }, `${t.doctorError} · ${doctor.error}`) : null,
           ),
+          packInfo
+            ? h('section', { className: 'wf-section' },
+                h('div', { className: 'wf-section-head' },
+                  h('h3', { className: 'wf-h3' }, t.policyPack),
+                  h('span', { className: 'wf-badge on' }, `${packInfo.id}@${packInfo.version}`),
+                  h('span', { className: 'wf-muted' }, packInfo.source || ''),
+                ),
+                h('div', { className: 'wf-muted' }, `${t.strategy}: ${packInfo.rules?.enforce ? t.gateOn : t.gateOff} · ${t.retries}: ${packInfo.rules?.retryAttempts ?? '—'} · ${t.scope}: ${packInfo.scope?.targets?.mode ?? '—'} · ${t.categories}: ${(packInfo.categories?.hardDeny || []).length}/${(packInfo.categories?.alwaysAllow || []).length}`),
+              )
+            : null,
+          evalItems.length
+            ? h('section', { className: 'wf-section' },
+                h('div', { className: 'wf-section-head' },
+                  h('h3', { className: 'wf-h3' }, t.evalSummary),
+                ),
+                h('div', { className: 'wf-stack' },
+                  evalItems.map((item) => h('div', { key: item.id, className: 'wf-muted' },
+                    `${item.id}: ${item.ok === true ? t.ok : item.ok === false ? t.fail : '—'}${item.entries != null ? ` · ${item.entries} ${t.entries}` : ''}${item.runs != null ? ` · ${item.runs} ${t.runs}` : ''}`,
+                  )),
+                ),
+              )
+            : null,
           h('section', { className: 'wf-section' },
             h('div', { className: 'wf-section-head' },
               h('h3', { className: 'wf-h3' }, t.configReload),
@@ -1935,7 +2022,7 @@ window.__ModuleLoader__.load({
             h('a', { href: 'https://github.com/0disoft/dsh-wings-of-freedom', target: '_blank', rel: 'noreferrer' }, 'GitHub · AGPL-3.0'),
             h('span', null, 'Wings of Freedom'),
           ),
-          toast ? h('div', { className: 'wf-toast', role: 'status' }, toast.text) : null,
+          toast ? h('div', { className: 'wf-toast', role: 'status', 'aria-live': 'polite' }, toast.text) : null,
         ),
       )
     }

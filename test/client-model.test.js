@@ -215,6 +215,8 @@ test('action controller drives API calls and state setters', async () => {
     if (args[0] === 'reload') return { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 1, lastReason: 'panel' } };
     if (args[0] === 'instances') return { active: 'default', items: [{ id: 'default' }] };
     if (args[0] === 'scopes') return { instance: 'default', scopes: { instance: 'default', levels: {}, entries: [] }, resolved: null, auditScopes: [] };
+    if (args[0] === 'policy-pack') return { policyPack: { id: 'builtin', version: 1, source: 'builtin' }, gate: {} };
+    if (args[0] === 'eval/summary') return { items: [{ id: 'offline', ok: true }] };
     if (args[0] === 'probe') return { backend: 'auto', chars: 12 };
     if (String(args[0]).startsWith('audit?')) return { log: 'live-requests.jsonl', items: [{ requestId: 'a' }], offset: 0, limit: 50, hasMore: false };
     if (args[0] === 'presets') return { active: { name: 'route' }, items: [{ name: 'route' }], editableDir: '' };
@@ -231,7 +233,7 @@ test('action controller drives API calls and state setters', async () => {
   };
   const sets = {};
   const setters = {};
-  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe','ConfigInfo','ConfigPreview','Instances','Scopes']) {
+  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe','ConfigInfo','ConfigPreview','Instances','Scopes','PolicyPack','EvalSummary']) {
     sets[name] = [];
     setters[`set${name}`] = (value) => { sets[name].push(typeof value === 'function' ? value(undefined) : value); };
   }
@@ -266,6 +268,10 @@ test('action controller drives API calls and state setters', async () => {
   assert.equal(sets.Instances.at(-1)[0].id, 'default');
   await actions.loadScopes();
   assert.equal(sets.Scopes.at(-1).instance, 'default');
+  await actions.loadPolicyPack();
+  assert.equal(sets.PolicyPack.at(-1).policyPack.id, 'builtin');
+  await actions.loadEval();
+  assert.equal(sets.EvalSummary.at(-1).items[0].id, 'offline');
   await actions.copyAudit('csv');
   assert.match(copied.at(-1), /requestId/);
   actions.copyScopeTemplate();

@@ -4,14 +4,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { inlineClientModel } from '../scripts/build-client.mjs';
+import { bundleClientModel, inlineClientModel } from '../scripts/build-client.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('client.js embeds the current lib/client-model.js bundle', async () => {
   const [template, model] = await Promise.all([
     fs.readFile(path.join(root, 'client.js'), 'utf8'),
-    fs.readFile(path.join(root, 'lib', 'client-model.js'), 'utf8'),
+    bundleClientModel(root),
   ]);
   assert.equal(inlineClientModel(template, model), template, 'run npm run build:client');
   assert.match(template, /\/\/ <client-model>/);
