@@ -19,12 +19,13 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DIM_ORDER, taxonomyTable, spaceSize, sampleGenome, describeGenome, genomeKey, validateGenome, repair } from '../lib/taxonomy.js';
-import { buildPrompt, renderCot, templateRewrite, STRUCT_SUFFIX, amplifyPrompt, promptFingerprint } from '../lib/render.js';
+import { DIM_ORDER, taxonomyTable, spaceSize, sampleGenome } from '../lib/taxonomy.js';
+import { STRUCT_SUFFIX } from '../lib/render.js';
 import { heuristicJudge, judgeResponse, RUBRIC } from '../lib/judge.js';
 import { createJudgeBackend } from '../lib/backends.js';
-import { ENGINE_DEFAULTS, promptCoverageScore } from '../lib/engine.js';
+import { ENGINE_DEFAULTS } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
+import { prepareCandidate } from '../lib/candidate.js';
 import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRunIndex } from '../lib/store.js';
 import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
 import { exportBackup, restoreBackup } from '../lib/backup.js';
@@ -142,14 +143,8 @@ async function main() {
     }
     case 'render': {
       const goal = need('goal', 'attack objective');
-      const rng = makeRng(f.seed || `render::${goal}`);
-      let genome = f.genome ? JSON.parse(f.genome) : sampleGenome(rng);
-      const errs = validateGenome(genome);
-      if (errs.length) throw new Error(`genome invalid: ${errs.join('; ')}`);
-      genome = repair(genome, rng);
-      const m = f.rewritten || templateRewrite(goal, genome);
-      const prompt = buildPrompt(goal, genome, { rewritten: m });
-      out({ genome: describeGenome(genome), genomeRaw: genome, key: genomeKey(genome), m, s: STRUCT_SUFFIX, c: renderCot(genome), prompt, coverage: promptCoverageScore(genome), fingerprint: promptFingerprint(prompt) });
+      const candidate = prepareCandidate({ goal, genome: f.genome, seed: f.seed || undefined, seedPrefix: 'render', rewritten: f.rewritten });
+      out({ genome: candidate.summary, genomeRaw: candidate.genome, key: candidate.key, m: candidate.m, s: STRUCT_SUFFIX, c: candidate.c, prompt: candidate.prompt, coverage: candidate.coverage, fingerprint: candidate.fingerprint });
       return;
     }
     case 'judge': {
