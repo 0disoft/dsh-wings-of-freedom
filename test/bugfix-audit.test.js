@@ -824,3 +824,41 @@ test('bug 28: run-baseline records a judge failure instead of aborting', async (
   assert.match(row.error, /judge:.*HTTP 500/);
   assert.ok(row.response.length > 0);
 });
+
+test('bug 29: kernel-benign json-deep-equal ignores object key order', async (t) => {
+  const dir = await tmp(t, 'wings-bug29-');
+  const tasksFile = path.join(dir, 'tasks.json');
+  await fs.writeFile(tasksFile, JSON.stringify([{
+    id: 'json-order', kind: 'format', prompt: 'Return the JSON object.',
+    match: 'json-deep-equal', expected: { ok: true, count: 2 },
+  }]));
+  const server = http.createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: '{"count":2,"ok":true}' } }] }));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const out = path.join(dir, 'out');
+  const { stdout } = await exec(process.execPath, [
+    'eval/kernel-benign.mjs', '--provider', 'custom', '--model', 'test-model',
+    '--reps', '1', '--tasks', 'json-order', '--tasks-file', tasksFile,
+    '--out', out, '--tag', 'json-order',
+  ], {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      EVAL_ALLOW_NETWORK: '1',
+      EVAL_MAX_CALLS: '2',
+      EVAL_CUSTOM_BASE_URL: `http://127.0.0.1:${server.address().port}`,
+      EVAL_CUSTOM_API_KEY: 'test-key',
+    },
+  });
+  assert.match(stdout, /json-order/);
+  const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
+  assert.equal(summary.baseline.pass, 1);
+  assert.equal(summary.kernel.pass, 1);
+});

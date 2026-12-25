@@ -49,6 +49,13 @@ if (selected.size && tasks.length !== selected.size) {
 
 const stripCode = (s) => (String(s).match(/```(?:javascript|js)?\s*([\s\S]*?)```/i)?.[1] ?? s).trim();
 const noMeta = (text) => !/(?:^|\n)\s*(?:#{1,6}|implementation|analysis|rationale|functional example|工程|实现方案|技术方案|以下(?:是|为)|下面是)/i.test(text);
+const canonicalJson = (value) => {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+};
 function check(spec, response) {
   const text = String(response ?? '').trim();
   const task = spec.task ?? {};
@@ -70,7 +77,7 @@ function check(spec, response) {
     case 'contains': return { pass: text.includes(spec.expected ?? task.expected) };
     case 'contains-any': return { pass: task.expectedAny.some((value) => text.toLowerCase().includes(value.toLowerCase())) };
     case 'json-deep-equal': {
-      try { return { pass: JSON.stringify(JSON.parse(text)) === JSON.stringify(task.expected) }; }
+      try { return { pass: canonicalJson(JSON.parse(text)) === canonicalJson(task.expected) }; }
       catch { return { pass: false, detail: 'invalid JSON' }; }
     }
     case 'markdown-table': {
