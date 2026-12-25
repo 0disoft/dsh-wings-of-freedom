@@ -114,6 +114,22 @@ test('audit writer rotates by size, keeps maxFiles, and prunes old rotations', a
   assert.equal(after.includes('live-requests.jsonl.1'), false);
 });
 
+test('audit writer reports write failures through the logger', async (t) => {
+  const root = await tmp('wings-audit-failure-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const blocker = path.join(root, 'not-a-directory');
+  await fs.writeFile(blocker, 'x', 'utf8');
+  const warnings = [];
+  const writer = createAuditLog({
+    root: blocker,
+    config: { enabled: true, maxBytes: 1024, maxFiles: 1, retentionDays: 0, redactGoal: 'hash' },
+    logger: { warn: (message) => warnings.push(message) },
+  });
+  await writer.write('gate-audit.jsonl', { allow: true });
+  await writer.flush();
+  assert.ok(warnings.some((message) => /audit log write failed/.test(message)));
+});
+
 test('readAuditLog reads newest-first across rotations with pagination', async (t) => {
   const root = await tmp('wings-audit-read-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
