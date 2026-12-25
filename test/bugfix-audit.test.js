@@ -12,8 +12,11 @@ import { readWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { installPack } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
+import { attach } from '../lib/transport.js';
+import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
 async function tmp(t, prefix) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -111,4 +114,56 @@ test('bug 4: eval bundle verification rejects tasks whose data was blanked', asy
   const report = await verifyEvalBundle(tampered);
   assert.equal(report.ok, false);
   assert.ok(report.problems.some((problem) => problem.includes('task data is missing: ' + task.spec)));
+});
+
+async function callRoute(routes, method, sub, body) {
+  const buf = body === undefined ? null : Buffer.from(JSON.stringify(body));
+  const req = {
+    method,
+    url: ROUTE_PREFIX + sub,
+    headers: {},
+    async *[Symbol.asyncIterator]() { if (buf) yield buf; },
+    resume() {},
+  };
+  const state = { status: 0, body: '' };
+  const res = {
+    set statusCode(value) { state.status = value; },
+    get statusCode() { return state.status; },
+    setHeader() {},
+    end(chunk) { if (chunk !== undefined) state.body += String(chunk); },
+  };
+  await routes.handle(req, res);
+  return { status: state.status, wire: state.body ? JSON.parse(state.body) : null };
+}
+
+test('bug 5: POST /gate reloads the running gate after updating config', async (t) => {
+  const root = await makeConfigRoot(t);
+  const host = {
+    fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  };
+  const handle = attach(host, { root, audit: false, watch: false });
+  t.after(() => handle.dispose());
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline', audit: false },
+    resolveRoot: () => root,
+    logger: quietLogger,
+    arm: handle.arm,
+    liveTransport: handle.live,
+    gate: handle.gate,
+    transport: handle,
+    instanceId: 'default',
+  });
+  t.after(() => routes.armSection?.dispose?.());
+
+  assert.equal(handle.gate.summary().enforce, false);
+  const updated = await callRoute(routes, 'POST', '/gate', { gate: { enforce: true } });
+  assert.equal(updated.status, 200, JSON.stringify(updated.wire));
+  assert.equal(updated.wire.value.updated, true);
+  assert.equal(updated.wire.value.gate.enforce, true);
+  assert.equal(handle.gate.summary().enforce, true);
+  const fetched = await callRoute(routes, 'GET', '/gate');
+  assert.equal(fetched.wire.value.enforce, true);
 });
