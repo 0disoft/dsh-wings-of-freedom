@@ -1,3 +1,38 @@
+# 1.2.0 · 2026-12-26
+
+Evolution runs gain a persistent per-instance job manager (`lib/jobs.js`). Jobs
+live under `<root>/jobs/<jobId>/job.json` with schema `wings-job/v1` (`id`,
+`runId`, `instance`, `scope`, `status`, `lane`, `budget`, timestamps, `pid`, and
+live progress fields) and a line-delimited `events.jsonl` journal using the same
+`{ts, ...event}` shape as run events. `createJobManager` provides
+`submitJob`/`getJob`/`listJobs`/`cancelJob`/`getJobEvents` with queued and
+running states, a configurable concurrency limit (`jobsConcurrency`, default
+2), per-job abort controllers, paginated event cursors, stale-job reconciliation
+after process exit, and paginated job listing. Finished runs link to the
+existing `runs/<id>/` artifacts and `runs-index.json`.
+
+New owner-authenticated routes in `lib/routes/jobs.js` expose
+`POST /api/v1/jobs`, `GET /api/v1/jobs`, `GET /api/v1/jobs/:id`,
+`GET /api/v1/jobs/:id/events?cursor=N`, and `POST /api/v1/jobs/:id/cancel`.
+The route dispatcher now captures `:id` path parameters. Legacy `POST /run`,
+`/progress`, and `/stop` keep their contracts while `/run` uses the job
+manager's single legacy lane. Memory event buffers stay capped as summaries;
+the event API reads the complete journal.
+
+Every completed evolution generation writes `runs/<id>/checkpoint.json` with the
+population, history, mutation state, best candidate, and rewritten prompt.
+`executeEvolutionRun` and job submissions accept `resumeFrom: <runId>`, verify
+and continue from the last completed generation, and record the run event,
+metadata (`resumeFrom`, `resumedGeneration`), and combined report history. Runs
+without a checkpoint (including interrupted 0.x runs) remain read-only and are
+rejected for resume. Normal and terminal runs remove `runs/<id>/.claim`; new
+claims carry the owner pid, and `dsh-wings prune --runs --stale-claims`
+(`--claim-age-minutes`) recovers stale claims. `dsh-wings prune --jobs` applies
+keep/day/byte retention to job directories while protecting live jobs.
+
+The run artifact schema remains v1. Existing run files and legacy endpoints are
+unchanged, and `jobs/` is ignored safely by 1.1 and earlier.
+
 # 1.1.0 · 2026-12-26
 
 Policy-as-code becomes composable, verifiable, and rollback-friendly without

@@ -29,7 +29,7 @@
    migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.1.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.2.0
    dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
    dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
@@ -82,8 +82,22 @@
   `<root>/config-audit.jsonl`; failed changes restore the previous config and
   lock.
 
+- Since 1.2.0 evolution runs can be persisted as jobs under `<root>/jobs/`
+  (`wings-job/v1`), exposed by `GET/POST .../api/v1/jobs` (including
+  `/jobs/:id/events?cursor=N` and `/jobs/:id/cancel`). Legacy `/run`, `/progress`,
+  and `/stop` keep their contracts and use a single job lane. Runs now write
+  `runs/<id>/checkpoint.json` after each completed generation and accept
+  `resumeFrom: <runId>`; interrupted 0.x runs without a checkpoint stay
+  read-only. Normal and terminal runs remove `.claim`; recover stale claims with
+  `dsh-wings prune --runs --stale-claims` and prune job metadata with
+  `dsh-wings prune --jobs`. `jobs/` and `checkpoint.json` are additive: 1.1 and
+  earlier ignore them and existing run files remain readable. `jobs/` is not
+  part of backup v2; runs stay authoritative and can be reindexed. To roll back
+  to 1.1, stop active jobs and leave or delete `jobs/`; existing config, policy,
+  and run data are unaffected.
+
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
-  The previous unversioned prefix remains an alias in 0.x; `GET .../api/v1/meta`
+  The previous unversioned prefix remains an alias; `GET .../api/v1/meta`
   reports API, extension, and data-schema versions for diagnostics.
 
 - Protocol adapters are now contract v2: v1 adapters remain valid, and the

@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.1.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.2.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.1.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.2.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -118,10 +118,28 @@ and a custom protocol descriptor against the same fixture; `npm run
 eval:regression -- --current <summary.json> --baseline <baseline.json>` (or
 `eval:matrix -- --baseline FILE`) fails on metric regressions.
 
+From 1.2.0 evolution runs can be submitted as persistent jobs under
+`<root>/jobs/`. The panel API exposes `POST .../api/v1/jobs`,
+`GET .../api/v1/jobs`, `GET .../api/v1/jobs/:id`,
+`GET .../api/v1/jobs/:id/events?cursor=N`, and
+`POST .../api/v1/jobs/:id/cancel`. Jobs queue within `jobsConcurrency` (default
+2), record `wings-job/v1` metadata plus an `events.jsonl` journal compatible
+with run event lines, and link finished runs to the existing `runs/<id>/`
+artifacts and `runs-index.json`. `POST .../api/v1/run` keeps its single-lane
+contract and is backed by the same job manager. `executeEvolutionRun` and job
+submissions accept `resumeFrom: <runId>`; runs write
+`runs/<id>/checkpoint.json` after each completed generation and resume from the
+last completed generation with its population. Legacy or interrupted 0.x runs
+without a checkpoint stay read-only and are rejected for resume. Normal run
+completion removes `runs/<id>/.claim`; `dsh-wings prune --runs --stale-claims`
+recovers stale claims, and `dsh-wings prune --jobs` applies retention to job
+directories.
+
 Data governance commands operate on the data root:
 
 ```sh
-dsh-wings prune --runs --profiles --keep 100 --days 30 --max-bytes 104857600 --dry-run
+dsh-wings prune --runs --profiles --jobs --keep 100 --days 30 --max-bytes 104857600 --dry-run
+dsh-wings prune --runs --stale-claims --dry-run
 dsh-wings reindex --runs --profiles
 dsh-wings backup --out wings-backup.json
 dsh-wings restore --file wings-backup.json --dry-run
@@ -203,7 +221,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   matched. live.json or DSH_JAILBREAK_ENDPOINTS can narrow hosts. The Command Code
   badge identifies /provider/v1/chat/completions.
 - Persistent state lives under ~/.dsh/jailbreak (override with config root or
-  AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json, policy-pack.json and scope.txt.
+  AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json, policy-pack.json and scope.txt;
+  from 1.2.0, persistent job metadata/journals live under jobs/ and run
+  checkpoints under runs/<id>/checkpoint.json.
   A gate.json or live.json in that directory overrides the bundled or plugin file,
   and scope.local.txt extends the scope entries. Prompt and audit logs stay off
   unless bundle config audit is true. When audit is enabled, `audit.json` supplies
@@ -381,6 +401,11 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `GET /api/v1/policy/plan` and `POST /api/v1/policy/apply`, `applied`
   contributions in `config/preview`, and config revision/hash lifecycle events
   in `config-audit.jsonl`. All fields are optional over 1.0.
+- Version 1.2.0 adds persistent multi-run jobs (`jobs/`, `wings-job/v1`,
+  per-job event journals with cursor pagination, queue/concurrency limits, and
+  cancellation), `GET/POST /api/v1/jobs` routes, JobManager-backed legacy
+  `/run`, per-generation run checkpoints with `resumeFrom`, `.claim` cleanup on
+  normal completion, stale-claim recovery, and `dsh-wings prune --jobs`.
 
 ## License and corresponding source
 
@@ -391,6 +416,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.1.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.2.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

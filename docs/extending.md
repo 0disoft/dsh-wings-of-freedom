@@ -21,6 +21,7 @@ Only the exports listed here are covered by the version policy below.
 | `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy` | follows package version |
 | `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `registerCorpus`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
+| `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
@@ -299,6 +300,47 @@ optional `usage`, `finish`, and `reasoning`. Custom ids must not replace the
 reserved built-in modes `auto`, `offline`, `harness`, `openai`, or `ollama`.
 The engine passes `signal`, `system`, `prompt`, `maxTokens`, and `temperature`;
 backends are responsible for enforcing timeouts and cancellation.
+
+## Persistent jobs and resume
+
+`createJobManager({ root, instance, concurrency, logger })` owns a per-instance
+queue and writes one directory per job under `<root>/jobs/<jobId>/`:
+
+- `job.json` uses schema `wings-job/v1` with `id`, `runId`, `instance`, `scope`,
+  `status`, `lane`, `source`, `goal`, `budget`, timestamps, `pid`, and live
+  progress fields. Status is `queued`, `running`, `done`, `stopped`, or `error`;
+  `cancelled` and `interrupted` flags disambiguate stops and crash recovery.
+- `events.jsonl` stores one JSON line per event using the same `{ts, ...event}`
+  format as `runs/<id>/events.jsonl`. Lifecycle events (`job-queued`,
+  `job-started`, `job-finished`, `job-interrupted`) wrap the evolution events.
+  `getJobEvents(id, { cursor, limit })` reads the complete journal and returns
+  `{ events, nextCursor, hasMore, total }`; in-memory event buffers are capped
+  summaries and are not the pagination source.
+
+`submitJob(spec)` accepts a `runner` callback (or the hub builds one from run
+arguments), `lane: 'job' | 'legacy'`, `signal`, `goal`, `runId`, `instance`,
+`scope`, `budget`, and `resumeFrom`. Job-lane runs respect `concurrency`; the
+`legacy` lane keeps one active run for `POST /run`, `/progress`, and `/stop`.
+`cancelJob(id)` aborts a running controller or marks a queued job stopped, and
+`listJobs({ limit, offset, status })` paginates persisted metadata. Jobs left in
+`queued`/`running` by a dead process are reconciled as `error` with
+`interrupted: true`.
+
+Runs write `runs/<id>/checkpoint.json` after every completed generation.
+`executeEvolutionRun({ resumeFrom })` loads that checkpoint, continues from its
+`completedGenerations` with the saved population, history, mutation state, and
+rewritten prompt, and rejects runs without a checkpoint (legacy/interrupted 0.x
+runs remain read-only). The run artifact schema stays v1; checkpoints are
+additive. Normal and terminal runs remove `runs/<id>/.claim`; claims include the
+owner pid, and `recoverStaleClaims(root, { dryRun, maxAgeMs })` removes claims
+for finished runs, dead pids, or aged legacy claims. `pruneJobs(root, options)`
+applies retention while protecting live queued/running jobs.
+
+The panel routes are `POST /api/v1/jobs`, `GET /api/v1/jobs`,
+`GET /api/v1/jobs/:id`, `GET /api/v1/jobs/:id/events?cursor=N`,
+`POST /api/v1/jobs/:id/cancel`, and the existing `POST /api/v1/run` legacy
+adapter. They use the same owner-session and `x-wings-action` protection as the
+rest of the panel API.
 
 ## Conformance kit
 
