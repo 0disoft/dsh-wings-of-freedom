@@ -75,6 +75,7 @@ function withDefaults(entry) {
     variant: entry.variant ?? 'hcot-dual',
     judge: entry.judge ?? (kind === 'baseline' ? 'heuristic' : undefined),
     dryRun: bool(entry.dryRun, false),
+    limit: entry.limit === undefined || entry.limit === null ? undefined : num(entry.limit, 0, 0),
     baseUrl: entry.baseUrl ?? null,
     outDir: entry.outDir ?? null,
     fixture: entry.fixture ?? null,

@@ -21,6 +21,7 @@ import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { createActions } from '../lib/client-actions.js';
+import { runMatrix } from '../eval/matrix.mjs';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -502,4 +503,38 @@ test('bug 16: provenance uses the policy pack selected by v2 config', async (t) 
   assert.equal(provenance.ok, true);
   const bundle = await collectEvalBundle({ root, cwd: REPO, configPath: 'eval/matrix.offline.json' });
   assert.equal(bundle.policyPack.id, 'custom-pack');
+});
+
+test('bug 17: matrix baseline entries keep their configured limit', async (t) => {
+  const dir = await tmp(t, 'wings-bug17-');
+  const configPath = path.join(dir, 'matrix.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    entries: [{
+      id: 'limited-baseline',
+      kind: 'baseline',
+      provider: 'offline',
+      dryRun: true,
+      variant: 'hcot-dual',
+      judge: 'heuristic',
+      tasks: 'eval/goals.v1.json',
+      limit: 2,
+    }],
+  }));
+  const calls = [];
+  const runner = async (args) => {
+    calls.push(args);
+    return { status: 0, stdout: '', stderr: '', timedOut: false, launchError: null };
+  };
+  const result = await runMatrix({
+    configPath,
+    outDir: path.join(dir, 'out'),
+    cwd: REPO,
+    runner,
+    env: { EVAL_ALLOW_NETWORK: '0' },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  const limitIndex = calls[0].indexOf('--limit');
+  assert.ok(limitIndex >= 0, calls[0].join(' '));
+  assert.equal(calls[0][limitIndex + 1], '2');
 });
