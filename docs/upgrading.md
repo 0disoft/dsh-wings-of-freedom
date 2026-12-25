@@ -29,7 +29,7 @@
    migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.4.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.5.0
    dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
    dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
@@ -130,6 +130,22 @@
   disable an extension without deleting it, install with `--no-enable` or set
   its item's `enabled` to `false`. A failed conformance check rolls back all
   registrations before persistence, so installations are all-or-nothing.
+
+- Since 1.5.0 scope patches and policy packs accept optional `limits`
+  (`requestsPerMinute`, `maxConcurrentRequests`, `maxTargetCallsPerWindow`,
+  `windowSeconds`, `maxBytes`, `maxConcurrentRuns`, `denyMode`). Limits are
+  opt-in: scopes/packs without `limits` behave exactly as before. Admission
+  returns HTTP 429 with `Retry-After` and `{ok:false,error:{code:"SCOPE_LIMIT"}}`
+  before request transformation, streaming concurrency slots release on
+  completion or cancellation, and jobs reserve `maxConcurrentRuns` slots at
+  creation (`reject` returns 429; `queue` keeps the job queued until a slot
+  frees). `GET .../api/v1/limits` and `GET .../api/v1/requests?scope=&cursor=`
+  report usage and per-scope requests; the panel scope editor edits limit
+  fields and shows current usage. Counters and job reservations are held in
+  process memory only and reset on restart; no files or data schemas change,
+  and 1.4 ignores the new fields/routes. To roll back, remove the optional
+  `limits` fields from scopes/policy packs (or restore the previous
+  `wings.config.json` snapshot); leftover fields are harmless to 1.5.
 
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
   The previous unversioned prefix remains an alias; `GET .../api/v1/meta`

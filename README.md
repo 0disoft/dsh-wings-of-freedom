@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.4.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.5.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.4.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.5.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -129,6 +129,24 @@ optimistic concurrency and rollback on failure. The panel exposes
 `x-wings-action`), and `applied` in `GET .../api/v1/config/preview`. Each config
 write increments `configRevision` and appends a redacted lifecycle event with
 the current and previous config hashes to `<root>/config-audit.jsonl`.
+
+From 1.5.0 scopes and policy packs accept optional `limits`:
+`requestsPerMinute`, `maxConcurrentRequests`, `maxTargetCallsPerWindow`,
+`windowSeconds` (default 60), `maxBytes`, `maxConcurrentRuns`, and
+`denyMode` (`reject` or `queue`, default `reject`). Admission runs before
+request transformation in the host request pipeline: every applicable scope
+rule (pack/instance, workspace, agent, session) keeps its own process-memory
+token bucket, window, and concurrency counters, so a workspace limit is shared
+across sessions. Denials return HTTP 429 with `Retry-After` and
+`{ok:false,error:{code:"SCOPE_LIMIT"}}` and append a `gate-audit.jsonl` row.
+Streaming responses hold concurrency slots until the stream ends or is
+cancelled; jobs reserve `maxConcurrentRuns` slots at creation and either reject
+with 429 or stay queued according to `denyMode`. `GET .../api/v1/limits`
+reports configured limits and current usage, and
+`GET .../api/v1/requests?scope=&cursor=` paginates per-scope request records
+(including denied rows). The panel scope editor edits limit fields and shows
+current usage. Counters are process-memory only and reset on restart; no quota
+files are persisted, and removing the optional `limits` fields rolls back.
 
 `dsh-wings corpus [--id ID]` lists or loads
 the versioned research corpora. `npm run eval:parity` checks host, proxy, CLI,
@@ -458,6 +476,14 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   sync from `wings.config.json` `extensions.items`, and doctor reporting.
   Legacy single-file extensions and all existing data contracts remain
   compatible.
+- Version 1.5.0 adds optional scope and policy-pack limits with host-side
+  admission control before transformation, process-memory token bucket/window/
+  concurrency counters per applicable scope, HTTP 429 + `Retry-After` +
+  `SCOPE_LIMIT` responses and audit rows, streaming slot release on
+  completion/cancellation, job `maxConcurrentRuns` reservations with
+  reject/queue policies, `GET /api/v1/limits` and cursor-paginated
+  `GET /api/v1/requests`, and panel scope limit fields with current usage.
+  Scopes without limits behave unchanged.
 
 ## License and corresponding source
 
@@ -468,6 +494,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.4.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.5.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

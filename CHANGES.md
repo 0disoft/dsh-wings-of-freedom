@@ -1,3 +1,46 @@
+# 1.5.0 · 2026-12-26
+
+Scopes and policy packs gain optional `limits` (`requestsPerMinute`,
+`maxConcurrentRequests`, `maxTargetCallsPerWindow`, `windowSeconds`,
+`maxBytes`, `maxConcurrentRuns`, `denyMode`). `lib/limits.js` validates and
+normalizes limits and implements per-scope process-memory token buckets,
+fixed windows, concurrency counters, and job run reservations. Policy-pack
+`limits` compose through `extends`/`overrides`; packs without limits keep the
+exact v1 shape. `createScopeStore` accepts `limits` in scope patches, merges
+them across instance/workspace/agent/session layers, and returns both merged
+`limits` and per-applicable-scope `limitScopes` keyed by the resolved scope id
+(so workspace limits apply across sessions).
+
+The host request pipeline performs admission before transformation. Every
+applicable rule is checked; denial returns HTTP 429 with `Retry-After`,
+`x-wings-scope-limit`, and `{ok:false,error:{code:"SCOPE_LIMIT",field,
+scopeKey,limit,retryAfter,violations}}`, records a `gate-audit.jsonl`
+`scope-limit` row (subject to the audit config), adds a 429 row to status
+events, and stores the attempt in the per-scope request log (bounded at 1,000
+records with seq cursors). `requestsPerMinute` uses a continuous token bucket;
+`maxTargetCallsPerWindow` and `maxBytes` use `windowSeconds` (default 60);
+initial upstream calls are covered by admission and later retries consume
+additional target calls; request bytes are charged at admission and response
+bytes from `Content-Length` or observed stream bytes. Streaming requests hold
+`maxConcurrentRequests` slots until the stream ends, errors, or is cancelled.
+
+Jobs reserve `maxConcurrentRuns` slots at creation: `denyMode: "reject"`
+throws `JobError` code `SCOPE_LIMIT` status 429 with `retryAfter` (routes
+send the `Retry-After` header), while `denyMode: "queue"` keeps the job
+queued until a slot frees. Reservations release on completion, failure,
+cancellation, or failed submission and are audited through the host bridge.
+`GET /api/v1/limits?instance=&scope=&workspace=&agent=&session=` reports merged
+limits, per-rule usage, configured scope limits, tracked counters, recent
+limit events, and the memory-only marker; `GET /api/v1/requests?scope=&cursor=
+&limit=` paginates request records (scope accepts `level:id`, `level`,
+audit scope ids, or a context id match). `POST /api/v1/scopes` accepts
+`limits` and returns 400 for invalid values; config v2 validation warns on
+invalid persisted scope limits. The panel scope editor adds the six numeric
+limit fields and overflow policy selector and shows configured limits plus
+current usage. `lib/extensions.js` exports the limits API. Counters and job
+reservations are memory-only and reset on restart; no files or existing data
+schemas changed, and removing `limits` fields rolls back.
+
 # 1.4.0 · 2026-12-26
 
 Extensions gain a manifest-based lifecycle (`wings-extension/v1`). An

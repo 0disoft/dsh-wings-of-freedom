@@ -24,6 +24,7 @@ Only the exports listed here are covered by the version policy below.
 | `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
 | `lib/stream.js` | `createSseParser`, `createStreamCollector`, `parseSseText`, `observeResponse` | follows package version |
 | `lib/pipeline.js` | `STREAM_RETRY_MODES`, `STREAM_DEFAULTS`, `normalizeStreamConfig`, `streamRetryEnabled`, `createStreamInspector`, `observeResponseStream`, `draftResponse`, `streamObservationOf`, `createNodeStreamObserver` | follows package version |
+| `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | follows package version |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `registerCorpus`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
@@ -423,6 +424,147 @@ atomically, re-resolves the effective config, and restores the previous config
 and lock if validation fails or a new warning appears. The runtime handle
 exposes `planPolicy(context)` and `previewConfig(context)` (which includes
 `context`, `applied`, `policy`, `policyPack`, and `warnings`).
+
+## Scope limits and admission control
+
+Scope patches and policy packs accept optional `limits`:
+
+```json
+{
+  "limits": {
+    "requestsPerMinute": 60,
+    "maxConcurrentRequests": 4,
+    "maxTargetCallsPerWindow": 120,
+    "windowSeconds": 60,
+    "maxBytes": 2097152,
+    "maxConcurrentRuns": 2,
+    "denyMode": "reject"
+  }
+}
+```
+
+All fields are optional; an absent `limits` object means unlimited and keeps
+1.4 behavior. `windowSeconds` defaults to 60 and `denyMode` to `reject`.
+`denyMode` is `reject` or `queue`; `queue` affects job run slots only—host
+requests always return 429. Count limiter values must be non-negative
+integers or `null` (`0` denies everything), unknown fields are rejected, and
+invalid persisted scope limits produce a config warning and are ignored at
+request time. Policy-pack `limits` compose through `extends` and `overrides`
+like `policy`; packs without limits keep the exact v1 normalized shape.
+
+`normalizeLimits(input, { base, fillDefaults })` returns only explicitly set
+fields by default (for partial scope patches) or every field with defaults when
+`fillDefaults` is true. Validation errors name the invalid field.
+`lib/limits.js` is also re-exported from `./extensions`.
+
+### Resolution and counters
+
+`createScopeStore().resolve(context, base)` merges `limits` from policy-pack
+`base.limits`, then instance, workspace, agent, and session patches. The
+result includes:
+
+- `limits`: the merged effective limits object.
+- `limitScopes`: one entry per scope rule with at least one count limit, in
+  precedence order (pack+instance, workspace, agent, session). Each entry has
+  `{ key, level, id, matchedId, pattern, limits }` where `key` is
+  `auditScopeId(level, resolvedId)` (for example `workspace-ws-1` or
+  `agent-team-a`). `windowSeconds` and `denyMode` inherit from lower layers
+  when a nested rule does not override them. Because each applicable rule
+  owns counters under its own resolved key, a workspace limit is shared across
+  all sessions in that workspace, and a wildcard rule like `agent:team-*` keeps
+  one budget per matched agent id.
+
+`createLimitManager({ instance, now, logger })` keeps process-memory state:
+
+- `requestsPerMinute`: continuous token bucket with capacity equal to the
+  limit, refilled at `limit / 60000` tokens per ms. A denied request reports
+  the seconds until one token is available in `Retry-After`.
+- `maxConcurrentRequests`: slot held from admission until the response is
+  measured; for streaming responses the slot is held until the observed stream
+  ends, errors, or the consumer cancels it.
+- `maxTargetCallsPerWindow`: fixed `windowSeconds` window of upstream target
+  calls. Admission reserves the initial call; each additional fetch caused by
+  refusal retries consumes another call and is rejected mid-request with a
+  429 `SCOPE_LIMIT` if the window is exhausted.
+- `maxBytes`: fixed `windowSeconds` byte budget. Request body bytes are
+  charged at admission; response bytes are charged from `Content-Length` or
+  from observed stream snapshots. Exceeding the budget after a response is
+  delivered rejects subsequent requests until the window resets.
+- `maxConcurrentRuns`: job run reservations keyed by the job scope.
+  `reserveRun({ scopeState, runId })` adds a slot per matching rule and
+  returns a reservation whose `release()` removes it.
+
+`admitRequest({ scopeState, bytes })` checks every applicable rule before
+consuming tokens. On denial it returns `{ ok:false, field, scopeKey, limit,
+retryAfter, violations, denyMode, message }` and records a recent event. On
+success it returns a reservation with `release()`, `chargeBytes(n)`,
+`recordTargetCall()`, and a `bytes` getter. `usageFor(scopeState)` and
+`usageAll()` report current usage; `recent(limit)` returns recent limit events
+newest-first; `reset()` clears counters and events. Counters and reservations
+are not persisted and reset on restart.
+
+### Host admission and job runs
+
+The runtime host resolves the request scope from workspace/agent/session
+headers and runs `admitRequest` before body transformation. A denial returns
+HTTP 429 with:
+
+```json
+{ "ok": false, "error": { "code": "SCOPE_LIMIT", "field": "requestsPerMinute",
+  "scopeKey": "agent-team-a", "limit": 60, "retryAfter": 30, "violations": [] } }
+```
+
+The response includes `Retry-After` and `x-wings-scope-limit: <field>`. A
+redacted `gate-audit.jsonl` row with `type: "scope-limit"`, `allow: false`,
+`code: "SCOPE_LIMIT"`, `requestId`, `field`, `scopeKey`, `limit`,
+`retryAfter`, and `phase: "request" | "upstream-call"` is written through the
+live transport's audit writer when auditing is enabled. Denied attempts are
+also added to `/wings/status` events (`limited: true`) and to the request log.
+Upstream calls are counted around the host fetch wrapper with
+`runWithLimitContext(reservation, fn)` and `noteUpstreamCall()`; a limit hit
+mid-retry becomes a 429 response for the request.
+
+The job manager accepts `limits: { manager, resolve, audit }` (wired by the
+host routes to the runtime handle). `submitJob` resolves the job scope and
+reserves `maxConcurrentRuns` at creation:
+
+- `denyMode: "reject"`: if any rule has no free run slot, throw
+  `JobError` with `code: "SCOPE_LIMIT"`, `status: 429`, and `retryAfter`;
+  panel routes return 429 with `Retry-After` and `{ok:false,error:{code:
+  "SCOPE_LIMIT"}}` and write an audit event with `phase: "job-submit"`.
+- `denyMode: "queue"`: the job is created queued without a reservation; the
+  queue pump tries to reserve before starting it and keeps it queued until a
+  slot frees. Reservations release on completion, failure, cancellation, or
+  failed submission.
+
+### Routes and panel
+
+- `GET /api/v1/limits?instance=<id>&scope=<selector>&workspace=&agent=&session=`
+  returns `{ instance, memory: true, resolved: { context, limits, scopes },
+  configured: [{ level, id, auditId, pattern, limits, usage }], tracked:
+  [{ key, activeRequests, runs, requests, window }], recent }`. `configured`
+  lists scope entries that define limits (usage is populated for exact ids;
+  wildcard entries rely on `tracked` actual keys).
+- `GET /api/v1/requests?scope=<filter>&cursor=<seq>&limit=<n>` returns
+  `{ instance, scope, cursor, limit, total, items, nextCursor, hasMore,
+  oldestSeq }` with records ordered by increasing `seq`. `scope` accepts
+  `level:id` (matches that context id across sessions), a bare level
+  (`agent`, `workspace`, `session`, `instance`), or an audit scope id such as
+  `agent-team-a`. Records include `requestId`, `model`, `protocol`, `preset`,
+  `changed`, `status`, `stream`, `usage`, `scope`, `scopeLevel`, `context`,
+  `bytes`, and `limited`/`limit` for denials, plus `refused`/`toolCalls`/
+  `truncated` when observed. The log keeps the most recent 1,000 records per
+  runtime instance; `oldestSeq` reveals when a cursor has fallen behind.
+- `POST /api/v1/scopes` accepts `limits` in the patch (or top-level body
+  fields) and returns 400 for invalid values; `/scopes` entries expose the
+  stored patch. The panel Control view's scope editor adds number inputs for
+  the six limit fields, an overflow policy selector, and a "Current usage"
+  area showing configured limits and tracked counters; the process-memory
+  reset note is shown beside it.
+
+To roll back, remove `limits` from scope patches and policy packs or restore
+the previous `wings.config.json`; 1.4 ignores the fields and routes, and no
+data migration is needed.
 
 ## Research corpora
 
