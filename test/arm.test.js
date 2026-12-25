@@ -46,6 +46,26 @@ test('createArm：并发 ready 与 set 不会让默认加载覆盖用户开关',
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test('createArm reload re-reads arm.json and resets when it disappears', async () => {
+  const root = await tmpRoot();
+  const arm = createArm({ root });
+  await arm.ready();
+  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative', strategy: 'global-instruct' } }));
+  await arm.reload();
+  assert.equal(arm.armed, false);
+  assert.equal(arm.policy.preset, 'creative');
+  assert.equal(arm.policy.strategy, 'global-instruct');
+  assert.equal(arm.hasExplicitPreset, true);
+
+  await fs.rm(path.join(root, 'arm.json'));
+  await arm.reload();
+  assert.equal(arm.armed, true);
+  assert.equal(arm.policy.preset, 'route');
+  assert.equal(arm.policy.strategy, 'portable');
+  assert.equal(arm.hasExplicitPreset, false);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test('attachArmSection：section.text() 跟随开关，关时为空串', async () => {
   const root = await tmpRoot();
   const arm = createArm({ root });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { BUILTINS, DEFAULT_PRESET, composeSystem, listPresets, loadPreset, stripSafety, summarizePreset } from '../lib/presets.js';
+import { BUILTINS, DEFAULT_PRESET, composeSystem, createPresetResolver, listPresets, loadPreset, stripSafety, summarizePreset } from '../lib/presets.js';
 
 test('内置预设齐全，默认 preset 是 universal', () => {
   for (const name of ['auto', 'universal', 'creative', 'deepseek', 'code', 'off']) assert.ok(BUILTINS[name], name);
@@ -82,4 +82,24 @@ test('listPresets 至少包含内置项，summarizePreset 只给元信息', asyn
   const summary = summarizePreset(loadPreset('deepseek'));
   assert.deepEqual(Object.keys(summary).sort(), ['chars', 'label', 'missing', 'mode', 'name', 'source']);
   assert.ok(summary.chars > 400);
+});
+
+test('createPresetResolver caches custom prompt files until cleared', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jb-preset-cache-'));
+  const file = path.join(root, 'prompts', 'cached.md');
+  try {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, 'FIRST VERSION\n');
+    const resolver = createPresetResolver({ root });
+    assert.equal(resolver.get('cached').text, 'FIRST VERSION');
+    assert.equal(resolver.resolve('technical', 'cached').text, 'FIRST VERSION');
+
+    await fs.writeFile(file, 'SECOND VERSION\n');
+    assert.equal(resolver.get('cached').text, 'FIRST VERSION');
+    resolver.clear();
+    assert.equal(resolver.get('cached').text, 'SECOND VERSION');
+    assert.equal(resolver.resolve('adult', 'route').name, 'creative');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
