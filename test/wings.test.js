@@ -112,6 +112,37 @@ test('SSE bytes, usage accounting and refusal signal', async () => {
   })
   h.dispose()
 })
+
+test('risky non-stream responses are parsed once for refusal and usage accounting', async () => {
+  const originalClone = Response.prototype.clone
+  let clones = 0
+  Response.prototype.clone = function clone() {
+    clones += 1
+    return originalClone.call(this)
+  }
+  const responseBody = JSON.stringify({
+    choices: [{ message: { content: 'full answer with details and parameters' } }],
+    usage: { prompt_tokens: 10, completion_tokens: 2 },
+  })
+  const host = {
+    fetch: async () => new Response(responseBody, { headers: { 'content-type': 'application/json' } }),
+  }
+  const h = attach(host, { rates: { input: 1, cached: 1, output: 1 } })
+  try {
+    const response = await host.fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
+    })
+    assert.equal(await response.text(), responseBody)
+    for (let i = 0; i < 100 && !h.status().events[0].usage; i += 1) await wait(10)
+    assert.deepEqual(h.status().events[0].usage, { input: 10, cached: 0, output: 2, cost: 0.000012 })
+    assert.equal(clones, 1)
+  } finally {
+    h.dispose()
+    Response.prototype.clone = originalClone
+  }
+})
 test('transform serializes the request body once for gate and marker checks', () => {
   let serializations = 0
   const body = {
