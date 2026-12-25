@@ -8,7 +8,7 @@
  *   dsh-wings run      --goal "..." [--backend auto|openai|ollama|offline] [--base-url URL] [--model M] [--api-key K]
  *   dsh-wings status   [--run RUNID] [--root DIR]
  *   dsh-wings export   --run RUNID [--format markdown|jsonl|json]
- *   dsh-wings prune    [--runs|--profiles] [--keep N] [--days D] [--max-bytes B] [--dry-run]
+ *   dsh-wings prune    [--runs|--profiles|--jobs] [--keep N] [--days D] [--max-bytes B] [--dry-run] [--stale-claims]
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
@@ -28,7 +28,8 @@ import { createJudgeBackend } from '../lib/backends.js';
 import { ENGINE_DEFAULTS } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
 import { prepareCandidate } from '../lib/candidate.js';
-import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRunIndex } from '../lib/store.js';
+import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRunIndex, recoverStaleClaims } from '../lib/store.js';
+import { pruneJobs } from '../lib/jobs.js';
 import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
 import { exportBackup, restoreBackup } from '../lib/backup.js';
 import { collectPreflight } from '../lib/preflight.js';
@@ -90,10 +91,11 @@ const num = (v, d, name) => {
 };
 const bool = (v, d) => (v === undefined ? d : v === true || v === 'true' || v === '1');
 const pickSections = () => {
-  const any = f.runs !== undefined || f.profiles !== undefined;
+  const any = f.runs !== undefined || f.profiles !== undefined || f.jobs !== undefined;
   return {
     runs: any ? bool(f.runs, false) : true,
     profiles: any ? bool(f.profiles, false) : true,
+    jobs: any ? bool(f.jobs, false) : true,
   };
 };
 
@@ -257,6 +259,13 @@ async function main() {
       };
       const result = { root: rootDir, dryRun: opts.dryRun, keep: opts.keep, maxAgeDays: opts.maxAgeDays, maxBytes: opts.maxBytes };
       if (sections.runs) result.runs = await pruneRuns(rootDir, opts);
+      if (bool(f.staleClaims, false)) {
+        result.staleClaims = await recoverStaleClaims(rootDir, {
+          dryRun: opts.dryRun,
+          maxAgeMs: Math.max(0, num(f.claimAgeMinutes, 1440, 'claim-age-minutes')) * 60 * 1000,
+        });
+      }
+      if (sections.jobs) result.jobs = await pruneJobs(rootDir, opts);
       if (sections.profiles) result.profiles = await pruneProfiles(rootDir, opts);
       out(result);
       return;
@@ -538,7 +547,8 @@ async function main() {
           '  run      --goal "..."          run evolution (--backend offline for prompt-only)',
           '  status   [--run ID]            list or read run history',
           '  export   --run ID [--out F]    export report/corpus/best',
-          '  prune    [--runs|--profiles]   apply keep/day/byte retention (--dry-run previews)',
+          '  prune    [--runs|--profiles|--jobs] apply keep/day/byte retention (--dry-run previews)',
+          '           [--stale-claims]       recover stale runs/<id>/.claim files (--claim-age-minutes N)',
           '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
           '  backup   --out FILE            bundle config, runs, and profiles (checksums included)',
           '           [--format-version 1|2]  v1 is a legacy 0.x rollback bundle',

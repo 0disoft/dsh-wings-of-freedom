@@ -95,4 +95,5 @@ test('doctor reports API, extension, and data contract versions', async (t) => {
   assert.equal(report.contracts.versions.extensionHost, 1);
   assert.equal(report.contracts.versions.runSchema, 1);
   assert.equal(report.contracts.versions.backup, 2);
+  assert.equal(report.contracts.versions.jobSchema, 1);
 });
