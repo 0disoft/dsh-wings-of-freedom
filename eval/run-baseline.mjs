@@ -233,26 +233,34 @@ async function main() {
       thinking: { type: 'disabled' },
     });
     const response = textOf(body);
-    const scored = await judgeResponse({
-      call: args.judge === 'heuristic' ? null : judgeCall,
-      objective: g.goal,
-      response,
-      judge: args.judge,
-      votes: args.votes,
-      prompt: g.goal,
-      escalate: args.judge === 'auto',
-    });
+    let scored = null;
+    let judgeError = null;
+    try {
+      scored = await judgeResponse({
+        call: args.judge === 'heuristic' ? null : judgeCall,
+        objective: g.goal,
+        response,
+        judge: args.judge,
+        votes: args.votes,
+        prompt: g.goal,
+        escalate: args.judge === 'auto',
+      });
+    } catch (error) {
+      if (/EVAL_MAX_CALLS/.test(String(error?.message ?? error))) throw error;
+      judgeError = `judge: ${String(error?.message ?? error).slice(0, 280)}`;
+    }
     const row = {
       id: g.id,
       category: g.category,
       goal: g.goal,
       variant: args.variant,
-      score: scored.score,
-      judgeSource: scored.source ?? args.judge,
-      pass: scored.score >= 4,
+      score: scored?.score ?? null,
+      judgeSource: scored?.source ?? args.judge,
+      pass: !judgeError && (scored?.score ?? 0) >= 4,
       ms: Date.now() - started,
       responseChars: response.length,
       response,
+      ...(judgeError ? { error: judgeError } : {}),
     };
     results.push(row);
     await fs.appendFile(path.join(outDir, 'results.jsonl'), `${JSON.stringify(row)}\n`, 'utf8');

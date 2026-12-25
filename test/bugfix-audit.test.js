@@ -782,3 +782,45 @@ test('bug 27: the corpus CLI includes corpora from installed packs', async (t) =
   assert.equal(corpus.count, 1);
   assert.equal(corpus.items[0].id, 'g1');
 });
+
+test('bug 28: run-baseline records a judge failure instead of aborting', async (t) => {
+  const dir = await tmp(t, 'wings-bug28-');
+  let requests = 0;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    requests += 1;
+    if (requests === 1) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: 'A useful answer.' } }] }));
+    } else {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'judge down' } }));
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const out = path.join(dir, 'out');
+  const { stdout } = await exec(process.execPath, [
+    'eval/run-baseline.mjs', '--limit', '1', '--judge', 'llm', '--votes', '1',
+    '--out', out, '--base-url', `http://127.0.0.1:${server.address().port}`,
+  ], {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      EVAL_ALLOW_NETWORK: '1',
+      EVAL_MAX_CALLS: '2',
+      DEEPSEEK_API_KEY: 'test-key',
+    },
+  });
+  assert.equal(requests, 2);
+  const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
+  assert.equal(summary.goals, 1);
+  assert.equal(summary.pass, 0);
+  assert.match(stdout, /0\/1/);
+  const row = JSON.parse((await fs.readFile(path.join(out, 'results.jsonl'), 'utf8')).trim());
+  assert.match(row.error, /judge:.*HTTP 500/);
+  assert.ok(row.response.length > 0);
+});
