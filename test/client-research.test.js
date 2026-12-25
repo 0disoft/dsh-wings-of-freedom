@@ -18,7 +18,8 @@ function bootClient() {
   const fetchCalls = [];
   async function mockFetch(url, options = {}) {
     fetchCalls.push({ url, options });
-    const path = (String(url).split('/api/')[1] || '').replace(/^v1\//, '');
+    const rawPath = (String(url).split('/api/')[1] || '').replace(/^v1\//, '');
+    const path = rawPath.replace(/[?&]instance=[^&]+/g, '').replace(/\?$/, '');
     let value = null;
     if (path === 'wings/status') value = { events: [], presets: ['observe'], fallback: 'observe', sessions: {}, gate: true, armed: true };
     else if (path === 'arm') value = { armed: true, policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' }, section: true };
@@ -28,6 +29,8 @@ function bootClient() {
     else if (path.startsWith('profiles')) value = { profiles: [] };
     else if (path === 'profile') value = { id: 'p1' };
     else if (path === 'run') value = { runId: 'r1', status: 'running', generations: 3, generation: 0, history: [], targetCalls: 0 };
+    else if (path === 'instances') value = { active: 'default', items: [{ id: 'default', instanceId: 'default', root: '/tmp/wings-fixture', active: true }] };
+    else if (path === 'scopes') value = { instance: 'default', scopes: { instance: 'default', levels: {}, entries: [] }, resolved: null, auditScopes: [] };
     else throw new Error(`unexpected fetch ${path}`);
     return new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
   }

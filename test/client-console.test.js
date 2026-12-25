@@ -19,7 +19,8 @@ function bootClient() {
   const clipboard = [];
   async function mockFetch(url, options = {}) {
     fetchCalls.push({ url, options });
-    const path = (String(url).split('/api/')[1] || '').replace(/^v1\//, '');
+    const rawPath = (String(url).split('/api/')[1] || '').replace(/^v1\//, '');
+    const path = rawPath.replace(/[?&]instance=[^&]+/g, '').replace(/\?$/, '');
     let value = null;
     if (path === 'wings/status') value = { events: [{ session: 's', status: 200, protocol: 'openai', usage: { input: 1, cached: 0, output: 2, cost: 0.001 } }], presets: ['observe'], fallback: 'observe', sessions: {}, gate: true, armed: true };
     else if (path === 'arm') value = { armed: true, policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' }, section: true, gate: { enforce: true } };
@@ -42,6 +43,16 @@ function bootClient() {
       b: { id: 'run-b', bestScore: 5, targetCalls: 7, tokens: { total: 60 }, artifactCount: 2, artifacts: [{ kind: 'amplified', label: 'amp' }] },
     };
     else if (path === 'probe') value = { backend: 'auto', chars: 12, elapsedMs: 5, head: 'ok' };
+    else if (path === 'instances') value = { active: 'default', items: [
+      { id: 'default', instanceId: 'default', root: '/tmp/wings-fixture', active: true, scopedAudit: false, scopeCount: 1 },
+      { id: 'alpha', instanceId: 'alpha', root: '/tmp/wings-alpha', active: true, scopedAudit: true, scopeCount: 1 },
+    ] };
+    else if (path === 'scopes') value = {
+      instance: 'default',
+      scopes: { instance: 'default', levels: { agent: [{ level: 'agent', id: 'agent-a', auditId: 'agent-agent-a', patch: { armed: false } }] }, entries: [{ level: 'agent', id: 'agent-a', auditId: 'agent-agent-a', patch: { armed: false } }] },
+      resolved: null,
+      auditScopes: [],
+    };
     else throw new Error(`unexpected fetch ${path}`);
     return new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
@@ -193,6 +204,28 @@ test('Control tab shows onboarding steps and model probe feedback', async () => 
   await button('Copy scope template').props.onClick();
   await flush();
   assert.match(app.clipboard.at(-1), /Add authorized public targets/);
+});
+
+test('instance and scope selectors drive scoped API requests', async () => {
+  const app = bootClient();
+  await flush(20);
+  app.requestRender();
+  const instanceSelect = walk(app.tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'Instance');
+  assert.ok(instanceSelect, 'instance selector should be visible when multiple instances exist');
+  instanceSelect.props.onChange({ target: { value: 'alpha' } });
+  await flush(20);
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.includes('/state?instance=alpha') || call.url.includes('/wings/status?instance=alpha')));
+
+  const scopeSelect = walk(app.tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'Scope');
+  assert.ok(scopeSelect, 'scope selector should be available for audit filters');
+  scopeSelect.props.onChange({ target: { value: 'agent-agent-a' } });
+  app.requestRender();
+  const applyButton = walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === 'Apply');
+  await applyButton.props.onClick();
+  await flush(20);
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.includes('scope=agent-agent-a')));
 });
 
 test('client polling effects always clear timers', () => {

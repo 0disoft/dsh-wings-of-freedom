@@ -56,6 +56,19 @@ test('createApi sends same-origin GET and action-header POST requests', async ()
   assert.equal(calls[0].options.credentials, 'same-origin');
   assert.equal(calls[1].options.headers['x-wings-action'], 'panel');
   assert.equal(calls[1].options.body, JSON.stringify({ goal: 'x' }));
+  const scopedCalls = [];
+  const scoped = createApi({
+    base: API,
+    query: () => ({ instance: 'alpha' }),
+    fetchImpl: async (url) => {
+      scopedCalls.push(url);
+      return new Response(JSON.stringify({ ok: true, value: {} }), { status: 200 });
+    },
+  });
+  await scoped('state');
+  await scoped('runs?limit=1');
+  assert.equal(scopedCalls[0], `${API}/state?instance=alpha`);
+  assert.equal(scopedCalls[1], `${API}/runs?limit=1&instance=alpha`);
 });
 
 test('createApi surfaces server error messages and HTTP status fallback', async () => {
@@ -78,7 +91,7 @@ test('payload and query builders preserve existing panel behavior', () => {
   assert.deepEqual(buildProbePayload(form), { backend: 'offline', provider: 'p', model: 'm', baseUrl: 'https://x', apiKey: 'k' });
   assert.deepEqual(buildPolicyPayload({ strategy: 'portable', goal: 'auto', seed: '0', ticketMode: 'none' }), { policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' } });
   assert.equal(buildExportPath('r1', 'json', 'root/x'), 'export?id=r1&format=json&root=root%2Fx');
-  assert.equal(buildAuditPath({ log: 'gate', limit: 20, offset: 40, query: 'a b', model: 'm', level: 'max', status: 'denied' }), 'audit?log=gate&limit=20&offset=40&q=a%20b&model=m&level=max&status=denied');
+  assert.equal(buildAuditPath({ log: 'gate', limit: 20, offset: 40, query: 'a b', model: 'm', level: 'max', status: 'denied', scope: 'agent-a' }), 'audit?log=gate&limit=20&offset=40&q=a%20b&model=m&level=max&status=denied&scope=agent-a');
   assert.equal(buildComparePath('a b', 'c'), 'runs/compare?a=a%20b&b=c');
 });
 
@@ -200,6 +213,8 @@ test('action controller drives API calls and state setters', async () => {
     if (args[0] === 'config') return { config: { gate: { summary: { profile: 'lab' } } }, reload: { revision: 0 } };
     if (args[0] === 'config/preview') return { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 0 } };
     if (args[0] === 'reload') return { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 1, lastReason: 'panel' } };
+    if (args[0] === 'instances') return { active: 'default', items: [{ id: 'default' }] };
+    if (args[0] === 'scopes') return { instance: 'default', scopes: { instance: 'default', levels: {}, entries: [] }, resolved: null, auditScopes: [] };
     if (args[0] === 'probe') return { backend: 'auto', chars: 12 };
     if (String(args[0]).startsWith('audit?')) return { log: 'live-requests.jsonl', items: [{ requestId: 'a' }], offset: 0, limit: 50, hasMore: false };
     if (args[0] === 'presets') return { active: { name: 'route' }, items: [{ name: 'route' }], editableDir: '' };
@@ -211,12 +226,12 @@ test('action controller drives API calls and state setters', async () => {
     arm: { armed: false }, preset: { name: 'x', text: '', mode: 'prepend' },
     policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' },
     gateGoal: 'lab target', goal: 'a goal', form: { backend: 'auto' }, profileId: '', prog: null,
-    audit: { items: [{ requestId: 'a', model: 'm' }] }, auditLog: 'live', auditQuery: '', auditModel: '', auditLevel: '', auditStatus: '',
+    audit: { items: [{ requestId: 'a', model: 'm' }] }, auditLog: 'live', auditQuery: '', auditModel: '', auditLevel: '', auditStatus: '', auditScope: 'agent-a',
     compareA: 'r1', compareB: 'r2', hub: { runs: [{ id: 'r1' }, { id: 'r2' }] },
   };
   const sets = {};
   const setters = {};
-  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe','ConfigInfo','ConfigPreview']) {
+  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe','ConfigInfo','ConfigPreview','Instances','Scopes']) {
     sets[name] = [];
     setters[`set${name}`] = (value) => { sets[name].push(typeof value === 'function' ? value(undefined) : value); };
   }
@@ -231,6 +246,7 @@ test('action controller drives API calls and state setters', async () => {
   assert.equal(calls.find((call) => call[0] === 'run')[1].goal, 'a goal');
   await actions.loadAudit(0);
   assert.equal(sets.Audit.at(-1).items[0].requestId, 'a');
+  assert.ok(calls.some((call) => String(call[0]).includes('scope=agent-a')));
   await actions.loadCompare();
   assert.equal(sets.Compare.at(-1).a.id, 'r1');
   await actions.loadMoreRuns();
@@ -246,6 +262,10 @@ test('action controller drives API calls and state setters', async () => {
   await actions.reloadConfig();
   assert.equal(sets.ConfigInfo.at(-1).reload.revision, 1);
   assert.equal(toasts.at(-1), STR.en.configReloaded);
+  await actions.loadInstances();
+  assert.equal(sets.Instances.at(-1)[0].id, 'default');
+  await actions.loadScopes();
+  assert.equal(sets.Scopes.at(-1).instance, 'default');
   await actions.copyAudit('csv');
   assert.match(copied.at(-1), /requestId/);
   actions.copyScopeTemplate();

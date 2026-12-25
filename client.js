@@ -169,6 +169,11 @@ window.__ModuleLoader__.load({
             configUpToDate: '이미 최신입니다',
             configLastReload: '마지막 리로드',
             configError: '리로드 오류',
+            instance: '인스턴스',
+            scope: '스코프',
+            allScopes: '전체 스코프',
+            scopes: '스코프',
+            noScopes: '설정된 스코프가 없습니다',
             advanced: '고급 파일',
             ok: '정상',
             warn: '경고',
@@ -335,6 +340,11 @@ window.__ModuleLoader__.load({
             configUpToDate: 'Already current',
             configLastReload: 'Last reload',
             configError: 'Reload error',
+            instance: 'Instance',
+            scope: 'Scope',
+            allScopes: 'All scopes',
+            scopes: 'Scopes',
+            noScopes: 'No scopes configured',
             advanced: 'Advanced files',
             ok: 'OK',
             warn: 'Warning',
@@ -501,6 +511,11 @@ window.__ModuleLoader__.load({
             configUpToDate: '已是最新',
             configLastReload: '上次重载',
             configError: '重载错误',
+            instance: '实例',
+            scope: '范围',
+            allScopes: '全部范围',
+            scopes: '范围',
+            noScopes: '尚未配置范围',
             advanced: '高级文件',
             ok: '正常',
             warn: '警告',
@@ -554,9 +569,20 @@ window.__ModuleLoader__.load({
     }
 
     /** Same-origin panel API client. GET when body is omitted, POST otherwise. */
-    function createApi({ fetchImpl, base = API } = {}) {
+    function createApi({ fetchImpl, base = API, query } = {}) {
       const root = String(base).replace(/\/+$/, '')
       const doFetch = fetchImpl ?? (typeof fetch === 'function' ? fetch : null)
+      const withQuery = (method) => {
+        const extra = typeof query === 'function' ? query() : query
+        if (!extra || typeof extra !== 'object') return method
+        const params = []
+        for (const [key, value] of Object.entries(extra)) {
+          if (value === undefined || value === null || value === '') continue
+          params.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+        }
+        if (!params.length) return method
+        return `${method}${String(method).includes('?') ? '&' : '?'}${params.join('&')}`
+      }
       return async function api(method, body) {
         if (typeof doFetch !== 'function') throw Error('fetch unavailable')
         const options = body === undefined
@@ -567,7 +593,7 @@ window.__ModuleLoader__.load({
               headers: { 'content-type': 'application/json', 'x-wings-action': 'panel' },
               body: JSON.stringify(body),
             }
-        const response = await doFetch(`${root}/${method}`, options)
+        const response = await doFetch(`${root}/${withQuery(method)}`, options)
         let wire = null
         try { wire = await response.json() } catch {}
         if (!response.ok || !wire || !wire.ok) {
@@ -630,7 +656,7 @@ window.__ModuleLoader__.load({
       return `export?id=${encodeURIComponent(runId)}&format=${encodeURIComponent(format)}&root=${encodeURIComponent(root || '')}`
     }
 
-    function buildAuditPath({ log = 'live', limit = 50, offset = 0, query = '', model = '', level = '', status = '', since = '', until = '' } = {}) {
+    function buildAuditPath({ log = 'live', limit = 50, offset = 0, query = '', model = '', level = '', status = '', since = '', until = '', scope = '' } = {}) {
       const parts = [`log=${log === 'gate' ? 'gate' : 'live'}`, `limit=${encodeURIComponent(limit)}`, `offset=${encodeURIComponent(offset)}`]
       if (query) parts.push(`q=${encodeURIComponent(query)}`)
       if (model) parts.push(`model=${encodeURIComponent(model)}`)
@@ -638,6 +664,7 @@ window.__ModuleLoader__.load({
       if (status) parts.push(`status=${encodeURIComponent(status)}`)
       if (since) parts.push(`since=${encodeURIComponent(since)}`)
       if (until) parts.push(`until=${encodeURIComponent(until)}`)
+      if (scope) parts.push(`scope=${encodeURIComponent(scope)}`)
       return `audit?${parts.join('&')}`
     }
 
@@ -837,10 +864,11 @@ window.__ModuleLoader__.load({
         setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
         setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
         setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
+        setInstances, setScopes,
       } = setters
       const {
         arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
-        auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', compareA = '', compareB = '',
+        auditQuery = '', auditModel = '', auditLevel = '', auditStatus = '', auditScope = '', compareA = '', compareB = '',
         auditSince = '', auditUntil = '',
         hub,
       } = state
@@ -1019,9 +1047,22 @@ window.__ModuleLoader__.load({
         async loadAudit(offset = 0) {
           return busyRun(async () => {
             const out = await api(buildAuditPath({
-              log: auditLog, offset, limit: 50, query: auditQuery, model: auditModel, level: auditLevel, status: auditStatus, since: auditSince, until: auditUntil,
+              log: auditLog, offset, limit: 50, query: auditQuery, model: auditModel, level: auditLevel, status: auditStatus, since: auditSince, until: auditUntil, scope: auditScope,
             }))
             setAudit(out)
+          })
+        },
+
+        async loadInstances() {
+          return busyRun(async () => {
+            const out = await api('instances')
+            setInstances(Array.isArray(out?.items) ? out.items : [])
+          })
+        },
+
+        async loadScopes() {
+          return busyRun(async () => {
+            setScopes(await api('scopes'))
           })
         },
 
@@ -1209,8 +1250,6 @@ window.__ModuleLoader__.load({
       h('input', { className: 'wf-input', type, value, placeholder, onChange: (e) => onChange(e.target.value) })
     const numberInput = (value, onChange, min, max) =>
       h('input', { className: 'wf-input', type: 'number', min, max, value, onChange: (e) => onChange(e.target.value) })
-    const api = createApi()
-
     function Panel() {
       const [lang, setLang] = useState(detectLang(typeof navigator !== 'undefined' ? navigator.language : 'en'))
       const [tab, setTab] = useState('req')
@@ -1252,6 +1291,7 @@ window.__ModuleLoader__.load({
       const [auditModel, setAuditModel] = useState('')
       const [auditLevel, setAuditLevel] = useState('')
       const [auditStatus, setAuditStatus] = useState('')
+      const [auditScope, setAuditScope] = useState('')
       const [auditSince, setAuditSince] = useState('')
       const [auditUntil, setAuditUntil] = useState('')
       const [audit, setAudit] = useState(null)
@@ -1262,8 +1302,12 @@ window.__ModuleLoader__.load({
       const [probe, setProbe] = useState(null)
       const [configInfo, setConfigInfo] = useState(null)
       const [configPreview, setConfigPreview] = useState(null)
+      const [instances, setInstances] = useState([])
+      const [instanceId, setInstanceId] = useState('default')
+      const [scopes, setScopes] = useState(null)
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
+      const api = createApi({ query: instanceId && instanceId !== 'default' ? { instance: instanceId } : {} })
 
       function toastNow(text) {
         setToast({ text, at: Date.now() })
@@ -1285,13 +1329,14 @@ window.__ModuleLoader__.load({
         copyText,
         state: {
           arm, preset, policy, gateGoal, goal, form, profileId, prog,
-          audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil,
+          audit, auditLog, auditQuery, auditModel, auditLevel, auditStatus, auditSince, auditUntil, auditScope,
           compareA, compareB, hub,
         },
         setters: {
           setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
           setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
           setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
+          setInstances, setScopes,
         },
       })
 
@@ -1315,11 +1360,13 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         actions.refresh()
+        actions.loadInstances()
+        actions.loadScopes()
         const timer = setInterval(() => {
           api('wings/status').then(setStatus).catch(() => {})
         }, 4000)
         return () => clearInterval(timer)
-      }, [])
+      }, [instanceId])
 
       useEffect(() => {
         if (!prog || prog.status !== 'running') return
@@ -1336,7 +1383,7 @@ window.__ModuleLoader__.load({
         if (tab !== 'ctl') return
         actions.loadConfig()
         if (!doctor) actions.loadDoctor()
-      }, [tab, doctor])
+      }, [tab, doctor, instanceId])
 
       const renderRequests = () => {
         const events = (status && status.events) || []
@@ -1414,6 +1461,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'wf-filters' },
               field(t.audit, selectEl(auditLog, [['live', t.auditLive], ['gate', t.auditGate]], setAuditLog, { disabled: busy })),
+              field(t.scope, selectEl(auditScope, [['', t.allScopes], ...((scopes && scopes.scopes && scopes.scopes.entries) || []).map((entry) => [entry.auditId, `${entry.level}:${entry.id}`])], setAuditScope, { disabled: busy, 'aria-label': t.scope })),
               field(t.search, textInput(auditQuery, setAuditQuery, t.search)),
               field(t.model, textInput(auditModel, setAuditModel, t.model)),
               field(t.level, selectEl(auditLevel, [['', t.all], ['standard', 'standard'], ['max', 'max']], setAuditLevel, { disabled: busy })),
@@ -1468,6 +1516,7 @@ window.__ModuleLoader__.load({
         const setupLabel = (step) => `${t[step.key] || step.key} · ${t[step.level] || step.level}`
         const reloadInfo = (configInfo && configInfo.reload) || null
         const configChanges = (configPreview && configPreview.diff) || []
+        const scopeEntries = (scopes && scopes.scopes && scopes.scopes.entries) || []
         return h('div', { className: 'wf-view' },
           h('section', { className: 'wf-section' },
             h('div', { className: 'wf-section-head' },
@@ -1513,6 +1562,18 @@ window.__ModuleLoader__.load({
                     )
                   : h('div', { className: 'wf-muted' }, t.configNoChanges))
               : null,
+          ),
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.scopes),
+            ),
+            scopeEntries.length
+              ? h('div', { className: 'wf-stack' },
+                  scopeEntries.map((entry) => h('div', { key: entry.auditId, className: 'wf-muted' },
+                    `${entry.level}:${entry.id}${entry.patch && entry.patch.armed !== undefined ? ` · ${t.armed}=${entry.patch.armed}` : ''}${entry.patch && entry.patch.policy && entry.patch.policy.preset ? ` · ${t.presetActive}=${entry.patch.policy.preset}` : ''}`,
+                  )),
+                )
+              : h('div', { className: 'wf-empty' }, t.noScopes),
           ),
           h('div', { className: 'wf-split' },
             h('div', { className: 'wf-stack' },
@@ -1822,6 +1883,25 @@ window.__ModuleLoader__.load({
           h('div', { className: 'wf-head' },
             h('h2', { className: 'wf-title' }, 'Wings of Freedom'),
             h('div', { className: 'wf-head-actions' },
+              instances.length > 1
+                ? h('select', {
+                    className: 'wf-select',
+                    value: instanceId,
+                    'aria-label': t.instance,
+                    onChange: (e) => {
+                      setInstanceId(e.target.value)
+                      setDoctor(null)
+                      setScopes(null)
+                      setAuditScope('')
+                      setAudit(null)
+                      setConfigInfo(null)
+                      setConfigPreview(null)
+                    },
+                  }, instances.map((item) => {
+                    const id = item.id ?? item.instanceId
+                    return h('option', { key: id, value: id }, id)
+                  }))
+                : null,
               h('select', {
                 className: 'wf-select',
                 value: lang,
