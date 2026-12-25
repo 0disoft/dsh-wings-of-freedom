@@ -14,6 +14,7 @@ import { installPack } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
+import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -166,4 +167,56 @@ test('bug 5: POST /gate reloads the running gate after updating config', async (
   assert.equal(handle.gate.summary().enforce, true);
   const fetched = await callRoute(routes, 'GET', '/gate');
   assert.equal(fetched.wire.value.enforce, true);
+});
+
+test('bug 6: routes drop cached instance envs after removal and re-registration', async (t) => {
+  const rootDefault = await tmp(t, 'wings-bug6-default-');
+  const rootAlpha = await tmp(t, 'wings-bug6-alpha-');
+  const rootAlpha2 = await tmp(t, 'wings-bug6-alpha2-');
+  const makeHost = () => ({
+    fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  });
+  const defaultHandle = attach(makeHost(), { root: rootDefault, audit: false, watch: false });
+  t.after(() => defaultHandle.dispose());
+  const registry = createInstanceRegistry();
+  registerInstance('default', {
+    handle: defaultHandle,
+    root: rootDefault,
+    arm: defaultHandle.arm,
+    gate: defaultHandle.gate,
+    transport: defaultHandle,
+    liveTransport: defaultHandle.live,
+    scopeStore: defaultHandle.scopeStore,
+  }, { registry });
+  const alpha = createInstance({ id: 'alpha', root: rootAlpha, config: { audit: false }, target: makeHost(), registry });
+  const routes = attachRoutes({ get: () => null }, {
+    base: { root: rootDefault, audit: false },
+    resolveRoot: () => rootDefault,
+    logger: quietLogger,
+    arm: defaultHandle.arm,
+    liveTransport: defaultHandle.live,
+    gate: defaultHandle.gate,
+    transport: defaultHandle,
+    instances: registry,
+    instanceId: 'default',
+  });
+  t.after(() => routes.armSection?.dispose?.());
+
+  const first = await callRoute(routes, 'GET', '/state?instance=alpha');
+  assert.equal(first.status, 200, JSON.stringify(first.wire));
+  assert.equal(first.wire.value.config.root, rootAlpha);
+
+  alpha.dispose();
+  const removed = await callRoute(routes, 'GET', '/state?instance=alpha');
+  assert.equal(removed.status, 404);
+  assert.equal(removed.wire.error.code, 'UNKNOWN_INSTANCE');
+
+  const alpha2 = createInstance({ id: 'alpha', root: rootAlpha2, config: { audit: false }, target: makeHost(), registry });
+  t.after(() => alpha2.dispose());
+  const second = await callRoute(routes, 'GET', '/state?instance=alpha');
+  assert.equal(second.status, 200, JSON.stringify(second.wire));
+  assert.equal(second.wire.value.config.root, rootAlpha2);
 });
