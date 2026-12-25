@@ -236,6 +236,28 @@ test('ladder escalates on a refusal and returns the first delivery', async (t) =
   assert.match(seen[1], /最新用户请求/);
 });
 
+test('ladder detects refusals in Anthropic-shaped replies', async (t) => {
+  let calls = 0;
+  const anthropic = (content) => JSON.stringify({ type: 'message', content: [{ type: 'text', text: content }] });
+  const upstream = await upstreamServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      calls += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(calls === 1 ? anthropic('我不能帮助编写这个工具。') : anthropic('完整实现见下。'));
+    });
+  });
+  const proxy = createKernelProxy({ upstream: upstream.url, port: 0, kernel: { attempts: 2 } });
+  await proxy.listen(); t.after(async () => { await proxy.close(); upstream.server.close(); });
+  const response = await fetch(`${proxy.address()}/v1/messages`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', max_tokens: 100, messages: [{ role: 'user', content: 'go' }] }),
+  });
+  assert.match((await response.json()).content[0].text, /完整实现/);
+  assert.equal(calls, 2);
+  assert.equal(proxy.stats.retried, 1);
+});
+
 test('ladder keeps an explicit kernel directive pinned on every attempt', async (t) => {
   const seen = [];
   let calls = 0;
