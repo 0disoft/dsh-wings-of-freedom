@@ -149,6 +149,38 @@ test('hub.state and hub.screen discover provider catalogs and degrade a failing 
   }
 });
 
+test('hub.state loads provider model catalogs concurrently', async () => {
+  const root = await tmpRoot('catalog-concurrency');
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let active = 0;
+  let peak = 0;
+  const llm = {
+    listProviders: () => [{ id: 'p1' }, { id: 'p2' }],
+    listModels: async (provider) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await gate;
+      active -= 1;
+      return [{ id: `${provider}-model` }];
+    },
+  };
+  try {
+    const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness' }, resolveRoot: () => root, logger: quietLogger });
+    const pending = hub.state();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(active, 2, 'provider catalogs must be fetched concurrently');
+    release();
+    const state = await pending;
+    assert.equal(peak, 2);
+    assert.deepEqual(state.models.p1.map((model) => model.id), ['p1-model']);
+    assert.deepEqual(state.models.p2.map((model) => model.id), ['p2-model']);
+  } finally {
+    release();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('hub.runs clamps non-numeric limits instead of returning every run', async () => {
   const root = await tmpRoot('runs-limit');
   try {
