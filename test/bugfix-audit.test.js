@@ -20,6 +20,8 @@ import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
+import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
+import { resolveEffectiveConfig } from '../lib/config.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -690,4 +692,19 @@ test('bug 24: pruneRuns keeps runs with a live claim', async (t) => {
   assert.deepEqual(pruned.removed, []);
   assert.equal(pruned.keptActive, 1);
   assert.equal(await fs.stat(path.join(activeDir, '.claim')).then(() => true, () => false), true);
+});
+
+test('bug 25: policy lock covers packs extended transitively', async (t) => {
+  const root = await makeConfigRoot(t, { policyPack: { file: 'child.json' } });
+  await fs.writeFile(path.join(root, 'grand.json'), JSON.stringify({ id: 'grand', version: 1, policy: { seed: 1 } }));
+  await fs.writeFile(path.join(root, 'base.json'), JSON.stringify({ id: 'base', version: 1, extends: ['./grand.json'] }));
+  await fs.writeFile(path.join(root, 'child.json'), JSON.stringify({ id: 'child', version: 1, extends: ['./base.json'] }));
+  const before = resolveEffectiveConfig({ root, env: {} });
+  writePolicyLock(root, before);
+  assert.equal(verifyPolicyLock(root, before).ok, true);
+  await fs.writeFile(path.join(root, 'grand.json'), JSON.stringify({ id: 'grand', version: 1, policy: { seed: 999 } }));
+  const after = resolveEffectiveConfig({ root, env: {} });
+  const check = verifyPolicyLock(root, after);
+  assert.equal(check.ok, false);
+  assert.ok(check.warnings.some((warning) => /extends/.test(warning)));
 });
