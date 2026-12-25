@@ -673,7 +673,7 @@ async function main() {
       if (action === 'list') {
         const result = await listPacks({ root: rootDir, env: process.env });
         out(result);
-        if (result.failed > 0) process.exitCode = 1;
+        if (!result.ok || result.failed > 0) process.exitCode = 1;
         return;
       }
       if (action === 'verify') {

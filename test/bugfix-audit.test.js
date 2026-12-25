@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 
 import { installExtension, readConfiguredExtensions } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
@@ -257,4 +258,18 @@ test('bug 7: createInstance scope persistence updates runtime snapshot revision 
   });
   assert.equal(current.status, 200, JSON.stringify(current.wire));
   assert.equal(instance.handle.snapshot().configRevision, 2);
+});
+
+test('bug 8: packs list exits non-zero when the lock report is not ok', async (t) => {
+  const root = await makeConfigRoot(t);
+  await fs.writeFile(path.join(root, 'wings-pack-lock.json'), JSON.stringify({ schema: 'bad', packs: {} }));
+  const result = spawnSync(process.execPath, [path.join(REPO, 'bin/wings.js'), 'packs', 'list', '--root', root], {
+    cwd: REPO,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ok, false);
+  assert.equal(report.failed, 0);
+  assert.match(report.lock.error, /schema/);
 });
