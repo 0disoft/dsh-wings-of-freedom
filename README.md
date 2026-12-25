@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.3.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.4.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.3.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.4.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -89,6 +89,24 @@ methods register extensions for that runtime; the host plugin creates one per
 runtime. The existing module-level `registerProtocolAdapter`/`registerProtocolRule`/
 `registerBackend` exports remain available as convenience functions for the
 process-default host (used by `wings-kernel --extension` and standalone CLI).
+
+From 1.4.0 an extension directory can carry a `wings-extension.json` manifest
+(`schema: "wings-extension/v1"`) with `id`, `version`, `engines.wings`,
+`capabilities`, `entry`, `configSchema`, optional `dependencies`, and optional
+conformance fixtures. `extensions.install(source, { config })` (or
+`dsh-wings extensions install PATH --config ...`) validates the manifest,
+activates `activate(extensions, config)` on the runtime extension host, runs
+the declared conformance fixtures, and rolls back all registrations if any
+check fails. Installed metadata lives in `<root>/extensions/<id>/`; the v2
+`wings.config.json` `extensions.items` section stores only each active
+extension's `id`, `version`, `configHash`, and `enabled` flag. Secret config
+values must be supplied as `{"$env":"NAME"}` references resolved at activation
+time, so no secret value is persisted. `dsh-wings extensions
+list|verify|install|remove`, `GET .../api/v1/extensions`, `wings-kernel
+--extension-manifest PATH`, and `doctor` report per-instance active, disabled,
+failed, and orphaned extensions; runtime hosts sync enabled extensions at
+startup. Legacy `--extension FILE` modules without a manifest keep working.
+See `docs/extending.md`.
 
 `dsh-wings policy-pack [--root DIR | --file FILE]` resolves and validates a
 versioned policy pack (rules, categories, scope, policy) and prints its compiled
@@ -241,7 +259,8 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
 - Persistent state lives under ~/.dsh/jailbreak (override with config root or
   AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json, policy-pack.json and scope.txt;
   from 1.2.0, persistent job metadata/journals live under jobs/ and run
-  checkpoints under runs/<id>/checkpoint.json.
+  checkpoints under runs/<id>/checkpoint.json; from 1.4.0 installed extension
+  metadata lives under extensions/<id>/.
   A gate.json or live.json in that directory overrides the bundled or plugin file,
   and scope.local.txt extends the scope entries. Prompt and audit logs stay off
   unless bundle config audit is true. When audit is enabled, `audit.json` supplies
@@ -430,6 +449,15 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   attempts, standards-compliant SSE parsing with usage deltas and descriptor
   hooks, a unified refusal scanner behind the existing wrappers, and offline
   stream eval fixtures.
+- Version 1.4.0 adds manifest-based extension lifecycle
+  (`wings-extension/v1`): engine/capability/dependency/config-schema
+  validation, `activate(extensions, config)` with recorded dispose rollback,
+  install-time adapter/stream/backend conformance gating, per-instance
+  installed state, `dsh-wings extensions list|verify|install|remove`,
+  `GET /api/v1/extensions`, `wings-kernel --extension-manifest`, startup
+  sync from `wings.config.json` `extensions.items`, and doctor reporting.
+  Legacy single-file extensions and all existing data contracts remain
+  compatible.
 
 ## License and corresponding source
 
@@ -440,6 +468,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.3.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.4.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

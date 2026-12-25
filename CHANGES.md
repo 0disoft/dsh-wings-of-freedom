@@ -1,3 +1,41 @@
+# 1.4.0 · 2026-12-26
+
+Extensions gain a manifest-based lifecycle (`wings-extension/v1`). An
+extension directory can provide `wings-extension.json` (or a package.json
+`wingsExtension` field) with `id`, `version`, `engines.wings`,
+`capabilities`, `entry`, `configSchema`, optional `dependencies`, and optional
+adapter/stream/backend conformance fixtures. `lib/extension-manifest.js`
+validates the schema, semver-ish engine/dependency ranges, supported host
+capabilities, entry-path containment, config schema types, and secret config
+references (`{"$env":"NAME"}` resolved at activation time). Legacy 1.0
+modules without a manifest synthesize a compatible manifest and still load.
+
+`lib/extension-lifecycle.js` and the extension host API add
+`extensions.install(source, { config })`, `verify`, `remove`,
+`listExtensions`, and `syncInstalled` with per-instance installed state.
+`activate(extensions, config)` runs in a recording scope: every registration
+disposer is captured, declared conformance fixtures run through
+`checkProtocolAdapter`/`checkProtocolStream`/`checkBackend`, and a failed
+conformance or activation check rolls back all registrations before persistence.
+The persistent form is `<root>/extensions/<id>/{manifest,install}.json`;
+`wings.config.json` gains an optional `extensions.items` list with only each
+active extension's `id`, `version`, `configHash`, and `enabled` flag (no
+config values or secrets). Installed extensions sync on runtime startup,
+respecting `enabled`, dependencies, and manifest checks; failures are recorded
+per instance without aborting startup. Removing an extension is blocked while
+another enabled extension depends on it unless `force` is used.
+
+New surfaces: `dsh-wings extensions list|verify|install|remove`,
+`GET /api/v1/extensions`, and `wings-kernel --extension-manifest PATH`
+(with `--extension-config JSON|FILE`); `bin/kernel.js` now normalizes kebab-case
+flags such as `--stream-retry` and the new manifest flags. `lib/doctor.js`
+reports per-instance active/disabled/failed/orphaned extensions, versions, and
+errors, and the contract manifest advertises `extensionManifest: 1`.
+`examples/custom-extension.mjs` now exports `activate` and ships an example
+`examples/wings-extension.json`. No existing data schema or CLI contract broke;
+removing `extensions.items` or restoring an earlier config snapshot rolls back
+manifest installs, and leftover `extensions/` directories are ignored.
+
 # 1.3.0 · 2026-12-26
 
 Streaming responses now run through `lib/pipeline.js` instead of cloned or

@@ -29,7 +29,7 @@
    migration, but v2 is authoritative once written):
 
    ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.3.0
+   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.4.0
    dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
    dsh-wings migrate --root ~/.dsh/jailbreak
    dsh-wings doctor --profile web
@@ -111,6 +111,25 @@
   retries, and all data schemas are unchanged. `npm run eval:stream` (also
   included in `npm run eval:offline` and the offline matrix) covers normal,
   refusal, cancel, disconnect, oversized, and usage stream fixtures.
+
+- Since 1.4.0 extensions can be installed from a `wings-extension/v1` manifest
+  (`wings-extension.json` or `package.json` `wingsExtension`) through
+  `extensions.install(source, { config })` or `dsh-wings extensions
+  list|verify|install|remove`. Installed files live under
+  `<root>/extensions/<id>/` and `wings.config.json` gains an optional
+  `extensions.items` list containing only `id`, `version`, `configHash`, and
+  `enabled`. Secret config values must use `{"$env":"NAME"}` references
+  resolved from the environment at activation; no config values or secrets are
+  written to `wings.config.json`. `GET .../api/v1/extensions` and `doctor`
+  report per-instance active/disabled/failed/orphaned extensions.
+  `wings-kernel transform|proxy --extension-manifest PATH` installs a manifest
+  extension; legacy `--extension FILE` modules and existing configs work
+  unchanged. To roll back, remove `extensions.items` from `wings.config.json`
+  (or restore the previous config v2 snapshot) and leave or delete
+  `<root>/extensions/`; 1.3 ignores the directory and starts normally. To
+  disable an extension without deleting it, install with `--no-enable` or set
+  its item's `enabled` to `false`. A failed conformance check rolls back all
+  registrations before persistence, so installations are all-or-nothing.
 
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
   The previous unversioned prefix remains an alias; `GET .../api/v1/meta`

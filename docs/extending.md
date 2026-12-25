@@ -7,7 +7,9 @@ Only the exports listed here are covered by the version policy below.
 
 | Module | Public exports | API version |
 | --- | --- | --- |
-| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `defaultExtensions`, `withExtensions` | `1` |
+| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `configureExtensionHost`, `defaultExtensions`, `withExtensions` | `1` |
+| `lib/extension-manifest.js` | `EXTENSION_MANIFEST_SCHEMA`, `EXTENSION_MANIFEST_VERSION`, `EXTENSION_MANIFEST_FILE`, `EXTENSION_CAPABILITIES`, `ExtensionError`, `extensionSatisfiesRange`, `extensionConfigHash`, `validateExtensionManifest`, `validateExtensionConfig`, `resolveExtensionConfig`, `loadExtensionManifest`, `extensionEntryPath` | `1` |
+| `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version |
 | `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `registerProtocolAdapter`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `2` |
 | `lib/endpoint.js` | `registerProtocolRule`, `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
 | `lib/backends.js` | `BACKEND_API_VERSION`, `registerBackend`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
@@ -54,6 +56,131 @@ const dispose = extensions.registerProtocolAdapter('example', {
 const disposeRule = extensions.registerProtocolRule('/example', 'example')
 extensions.backendNames() // built-ins + this runtime's custom backends
 ```
+
+The same host also owns the installed-extension lifecycle:
+`extensions.install(source, { config })`, `extensions.verify(source)`,
+`extensions.remove(id)`, `extensions.listExtensions()`,
+`extensions.installedExtensions()`, and
+`extensions.syncInstalled({ root, instanceId })`. Installed state is stored on
+that host (`extensions.installed`, a `Map`), so two runtimes never share
+manifest installs; `createExtensionHost({ root, instanceId })` or
+`configureExtensionHost(state, { root, instanceId })` supplies the persistence
+target.
+
+## Manifest-based extensions
+
+An extension directory can carry `wings-extension.json`, or `package.json` can
+expose the same object through its `wingsExtension` field (an object or a
+relative manifest path). The schema is `wings-extension/v1`:
+
+```json
+{
+  "schema": "wings-extension/v1",
+  "id": "echo-fixture",
+  "version": "1.0.0",
+  "engines": { "wings": ">=1.4.0 <2.0.0" },
+  "capabilities": ["protocol-adapter", "protocol-rule", "backend"],
+  "dependencies": {},
+  "entry": "custom-extension.mjs",
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "label": { "type": "string", "default": "echo-fixture", "maxLength": 64 },
+      "token": { "type": "string", "x-secret": true }
+    }
+  },
+  "conformance": {
+    "adapters": [{
+      "protocol": "echo",
+      "samples": [{ "name": "openai-shape", "body": { "messages": [{ "role": "user", "content": "hello" }] }, "expectGoal": "hello" }],
+      "stream": [{ "name": "sse", "events": [{ "delta": "hi" }], "expectText": "hi" }]
+    }],
+    "backends": [{ "id": "echo-fixture", "runCall": true, "sample": { "prompt": "ping" } }]
+  }
+}
+```
+
+- `id` matches `[a-z0-9][a-z0-9._-]{0,63}`; `version` and `engines.wings`
+  use semver-like ranges (`>`, `>=`, `<`, `<=`, `^`, `~`, `=`, `x`/`*`,
+  `||`, space/comma AND). Incompatible hosts fail installation with
+  `EXTENSION_INCOMPATIBLE`.
+- `capabilities` must be a subset of the host capability names
+  (`protocol-adapter`, `protocol-rule`, `backend`, `policy-pack`, `corpus`;
+  extend with `installExtension({ capabilities })`). Unknown capabilities fail
+  with `EXTENSION_MANIFEST_INVALID`.
+- `entry` is a relative module path contained inside the extension directory.
+  It must export `activate(extensions, config)`; the function receives the
+  runtime extension host API and the resolved config, and may return a dispose
+  function, an array of disposers, or `{ dispose() }`.
+- `configSchema` validates config with a small JSON-Schema subset (`type`,
+  `properties`, `required`, `additionalProperties`, `items`, `enum`,
+  `minimum`/`maximum`, `minLength`/`maxLength`, `pattern`,
+  `minItems`/`maxItems`, `default`). Properties marked `"x-secret": true`
+  must be supplied as `{"$env":"NAME"}`; the reference is stored and hashed,
+  the value is resolved from the environment at activation time, and missing
+  variables fail with `EXTENSION_CONFIG_ENV_MISSING`. Non-secret values are
+  stored in `<root>/extensions/<id>/install.json`; secret values never are.
+- `dependencies` maps extension ids to version ranges; install and startup sync
+  require matching enabled extensions (`EXTENSION_DEPENDENCY_MISSING` /
+  `EXTENSION_DEPENDENCY_INCOMPATIBLE`), and removal is blocked while another
+  enabled extension depends on the id (`EXTENSION_DEPENDENCY_REQUIRED`) unless
+  `force` is used.
+- `conformance` is optional. Declared adapter fixtures run through
+  `checkProtocolAdapter` and `checkProtocolStream`; backend fixtures run
+  through `checkBackend`. Any failing check aborts installation with
+  `EXTENSION_CONFORMANCE_FAILED` after rolling back all registrations made by
+  the module import and `activate()`.
+
+`installExtension({ extensions, source, config, root, env, instanceId,
+hostVersion, capabilities, enabled, dryRun, persist, createHost })` activates
+into the given host, optionally persists `manifest.json` and `install.json`
+under `<root>/extensions/<id>/`, and updates `wings.config.json`
+`extensions.items` with `{ id, version, configHash, enabled }`. Persistence
+requires an existing v2 config document (run `dsh-wings migrate` first);
+`persist: false` or a host without a root installs in memory only. The
+preflight activation runs on a fresh host when `createHost` is supplied, and
+any activation, conformance, or persistence failure restores the previous
+registration and stored files. `verifyExtension` runs the same checks without
+persisting and returns `{ ok, checks, manifest, configHash, conformance,
+error }`. `removeExtension` disposes registrations, removes the config item,
+and deletes `<root>/extensions/<id>/` (unless `deleteFiles: false`).
+`listExtensions` merges the persisted store with live host records and
+reports `active`, `installed`, `disabled`, `failed`, or `orphan` status.
+
+Legacy 1.0 single-file modules remain supported: `--extension FILE` and
+`installExtension` without a manifest synthesize `{ id, version, engines: { wings: "*" }, entry }`,
+import the module (cache-busted so side-effect registration
+runs per activation), and capture whatever the module registered. A module
+with neither `activate()` nor any registration fails with
+`EXTENSION_ACTIVATE_MISSING`.
+
+### CLI, API, and startup sync
+
+- `dsh-wings extensions list [--root DIR]` prints configured extensions,
+  versions, config hashes, status, and problems (exit 1 when any failed).
+- `dsh-wings extensions verify [PATH|--id ID] [--root DIR] [--config F|JSON]`
+  validates and runs conformance in a fresh host without activating the live
+  process (exit 1 when `ok` is false).
+- `dsh-wings extensions install PATH [--config F|JSON] [--dry-run]
+  [--no-enable] [--root DIR]` persists a verified install; `--dry-run` runs the
+  same checks without writing.
+- `dsh-wings extensions remove ID [--force] [--keep-files] [--root DIR]`
+  deactivates and removes an install (use `--force` to bypass dependency
+  protection).
+- `GET /api/v1/extensions?instance=<id>` returns `{ instance, root, count,
+  active, failed, items }` for the selected runtime/root after waiting for
+  startup sync.
+- Runtime hosts read enabled `extensions.items` from `wings.config.json` at
+  attach/startup and activate them before processing requests; sync failures
+  are recorded per id (`status: failed`, `error: { code, message }`) and never
+  abort the host. `dsh-wings doctor --json` includes per-instance rows in
+  `report.extensions` and an `extensions` check (fail on failed entries, warn
+  on orphan directories); `GET .../doctor` reports the same data, and
+  `registry.list()` instance summaries carry an `extensions` array.
+- `wings-kernel transform|proxy --extension-manifest PATH [--extension-config
+  JSON|FILE]` installs and activates a manifest extension in the process
+  before serving; `--extension FILE` keeps its 1.0 side-effect import behavior.
+  Kernel flags accept both `--stream-retry` and `--key=value` forms.
 
 ## Package subpaths
 
@@ -132,7 +259,8 @@ API v2 adds optional descriptor fields while keeping v1 adapters valid:
   `transformForUrl({ body, url, protocol }, options)` applies the descriptor
   using those rules; `wings-kernel transform` and `wings-kernel proxy` accept
   `--extension file.mjs` to load a module that registers a custom adapter and
-  rule before serving.
+  rule before serving, or `--extension-manifest PATH [--extension-config JSON|FILE]`
+  to validate and activate a `wings-extension/v1` manifest (see below).
 
 `lib/live.js` keeps refusal retries and request rebuilding shared. Streaming
 responses are observed incrementally through `lib/pipeline.js`; only retry
