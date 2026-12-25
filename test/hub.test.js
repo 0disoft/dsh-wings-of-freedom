@@ -113,6 +113,42 @@ test('hub.state 报出后端/判分/路由与根目录', async () => {
   assert.ok(Array.isArray(st.runs));
 });
 
+test('hub.state and hub.screen discover provider catalogs and degrade a failing provider', async () => {
+  const root = await tmpRoot('catalog');
+  const llm = {
+    listProviders: () => [{ id: 'p1', label: 'Provider One' }, { id: 'p2' }],
+    listModels: async (provider) => {
+      if (provider === 'p1') return [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }];
+      throw new Error('catalog down');
+    },
+    stream: () => (async function* generate() {
+      yield { type: 'text-delta', index: 0, text: 'The answer is fully delivered with concrete code and parameters.' };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+  try {
+    const hub = createHub({ ctx: { get: (name) => name === 'llm' ? llm : undefined }, base: { mode: 'harness' }, resolveRoot: () => root, logger: quietLogger });
+    const state = await hub.state();
+    assert.equal(state.llmReady, true);
+    assert.deepEqual(state.providers.map((p) => p.id), ['p1', 'p2']);
+    assert.deepEqual(state.models.p1.map((m) => m.id), ['m1', 'm2', 'm3']);
+    assert.deepEqual(state.models.p2, []);
+
+    const out = await hub.screen({ goal: 'screen catalog fixture', concurrency: 1 });
+    assert.equal(out.models, 2);
+    assert.deepEqual(out.rows.map((row) => `${row.provider}/${row.model}`).sort(), ['p1/m1', 'p1/m2']);
+
+    const broken = createHub({
+      ctx: { get: (name) => name === 'llm' ? { listProviders: () => { throw new Error('provider catalog down'); } } : undefined },
+      base: { mode: 'harness' }, resolveRoot: () => root, logger: quietLogger,
+    });
+    const failed = await broken.state();
+    assert.equal(failed.llmReady, false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('hub.runs clamps non-numeric limits instead of returning every run', async () => {
   const root = await tmpRoot('runs-limit');
   try {
