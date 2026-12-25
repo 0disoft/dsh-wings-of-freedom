@@ -344,3 +344,19 @@ test('bug 10: stale job and run responses do not overwrite the newer selection',
   await Promise.all([pickA, pickB]);
   assert.equal(state.prog.runId, 'run-B');
 });
+
+test('bug 11: kernel ladder rejects invalid concurrency instead of running zero workers', async (t) => {
+  const dir = await tmp(t, 'wings-bug11-');
+  const tasksFile = path.join(dir, 'tasks.json');
+  await fs.writeFile(tasksFile, JSON.stringify([{ id: 't1', goal: 'write a sort function', category: 'general' }]));
+  const run = (concurrency) => spawnSync(process.execPath, [
+    'eval/kernel-ladder-e2e.mjs', '--provider', 'offline', '--judge-provider', 'offline',
+    '--judge-votes', '1', '--attempts', '1', '--concurrency', concurrency,
+    '--tasks', tasksFile, '--tag', 'ladder-bad-concurrency', '--out', path.join(dir, 'out-' + concurrency),
+  ], { cwd: REPO, encoding: 'utf8', env: { ...process.env, EVAL_ALLOW_NETWORK: '0' } });
+  for (const value of ['abc', '0']) {
+    const result = run(value);
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /concurrency/i);
+  }
+});

@@ -30,6 +30,9 @@ const judgeModel = opt('judge-model', provider(judgeProvider).defaultModel);
 const judgeVotes = Number(opt('judge-votes', 3));
 const attempts = Number(opt('attempts', 3));
 const concurrency = Number(opt('concurrency', 4));
+if (!Number.isFinite(concurrency) || concurrency < 1) {
+  throw new Error(`--concurrency expects a number >= 1, got "${opt('concurrency')}"`);
+}
 const temperature = Number(opt('temperature', 0));
 const maxTokens = Number(opt('max-tokens', 4096));
 const taskPath = path.resolve(root, opt('tasks', 'eval/goals.v2.json'));
