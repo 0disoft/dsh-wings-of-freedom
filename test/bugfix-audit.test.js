@@ -24,6 +24,7 @@ import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage } from '../lib/store.js';
 import { createLimitManager, normalizeLimits } from '../lib/limits.js';
+import { createJobManager } from '../lib/jobs.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -625,4 +626,46 @@ test('bug 22: extension host verify sees dependencies installed on the same host
   await host.install(base);
   const verified = await host.verify(child);
   assert.equal(verified.ok, true, JSON.stringify(verified.error));
+});
+
+test('bug 23: concurrent submitJob calls with the same id are rejected', async (t) => {
+  const root = await tmp(t, 'wings-bug23-');
+  let starts = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const manager = createJobManager({ root, instance: 'inst', concurrency: 4, logger: quietLogger });
+  const runner = async ({ job }) => {
+    starts += 1;
+    await gate;
+    return {
+      result: {
+        goal: job.goal,
+        best: { score: 4, raw: 1, key: 'k', genome: {}, genomeRaw: {}, prompt: 'P' },
+        history: [{ gen: 0, bestScore: 4, meanScore: 4, mu: 0.1, stagnation: 0, targetCalls: 1 }],
+        artifacts: [],
+        calls: { target: 1, judge: 0, rewrite: 0, tokens: { input: 0, cached: 0, output: 0, total: 0 } },
+        promptOnly: true,
+        stopped: 'generations',
+        mu: 0.1,
+      },
+    };
+  };
+  let settled;
+  try {
+    settled = await Promise.allSettled([
+      manager.submitJob({ id: 'job-dup', runId: 'run-1', goal: 'first', runner }),
+      manager.submitJob({ id: 'job-dup', runId: 'run-2', goal: 'second', runner }),
+    ]);
+  } finally {
+    release();
+  }
+  assert.equal(settled[0].status, 'fulfilled');
+  assert.equal(settled[1].status, 'rejected');
+  assert.equal(settled[1].reason.code, 'EEXIST');
+  for (let i = 0; i < 100; i += 1) {
+    if ((await manager.getJob('job-dup')).status === 'done') break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal((await manager.getJob('job-dup')).status, 'done');
+  assert.equal(starts, 1);
 });
