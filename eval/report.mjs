@@ -35,8 +35,13 @@ async function main() {
   const result = await writeReport({ input, out, jsonOut, title, json: args.includes('--json') });
   if (args.includes('--json')) process.stdout.write(result.json);
   else if (!out) process.stdout.write(result.markdown);
-  if (out) console.log(`[report] wrote ${path.relative(root, path.resolve(out))}`);
-  if (jsonOut) console.log(`[report] wrote ${path.relative(root, path.resolve(jsonOut))}`);
+  const announce = (file) => {
+    const message = `[report] wrote ${path.relative(root, path.resolve(file))}`;
+    if (args.includes('--json')) console.error(message);
+    else console.log(message);
+  };
+  if (out) announce(out);
+  if (jsonOut) announce(jsonOut);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

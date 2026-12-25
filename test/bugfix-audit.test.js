@@ -538,3 +538,16 @@ test('bug 17: matrix baseline entries keep their configured limit', async (t) =>
   assert.ok(limitIndex >= 0, calls[0].join(' '));
   assert.equal(calls[0][limitIndex + 1], '2');
 });
+
+test('bug 18: eval report --json keeps stdout machine-readable with --out', async (t) => {
+  const dir = await tmp(t, 'wings-bug18-');
+  const out = path.join(dir, 'report.md');
+  const result = spawnSync(process.execPath, [
+    'eval/report.mjs', '--input', 'eval/baseline/offline.json', '--out', out, '--json',
+  ], { cwd: REPO, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.schema, 'wings-eval-report/v1');
+  assert.match(result.stderr, /\[report\] wrote/);
+  assert.equal(await fs.stat(out).then((stat) => stat.isFile(), () => false), true);
+});
