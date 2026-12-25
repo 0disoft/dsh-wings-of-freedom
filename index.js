@@ -4,8 +4,11 @@ import { resolveDataRoot } from './lib/paths.js'
 import { attachRoutes, isAuthorizedRequest, ROUTE_PREFIX } from './lib/routes.js'
 import { registerAecotTools } from './lib/aecot-tools.js'
 import { registerAbCommand } from './lib/command.js'
+import { registerInstance, runtimeRegistry } from './lib/instances.js'
 
 export { parseAbArgs, runAb } from './lib/command.js'
+export { createInstance, registerInstance, runtimeRegistry } from './lib/instances.js'
+export { createScopeStore, SCOPE_LEVELS } from './lib/scopes.js'
 
 export const name = 'wings-of-freedom'
 export const path = ROUTE_PREFIX
@@ -87,7 +90,17 @@ export function route(handle, routes) {
 export function apply(ctx, config = {}) {
   const root = resolveDataRoot(null, config)
   const arm = createArm({ root, defaultArmed: config.armed !== false })
-  const handle = attach(globalThis, { ...config, root, arm, watch: config.watch !== false })
+  const instanceId = String(config.instanceId ?? config.instance ?? 'default')
+  const handle = attach(globalThis, { ...config, root, arm, instanceId, scopedAudit: config.scopedAudit === true, watch: config.watch !== false })
+  registerInstance(instanceId, {
+    handle,
+    root,
+    arm: handle.arm,
+    gate: handle.gate,
+    transport: handle,
+    liveTransport: handle.live,
+    scopeStore: handle.scopeStore,
+  })
   let routes = null
   try {
     routes = attachRoutes(ctx, {
@@ -98,6 +111,17 @@ export function apply(ctx, config = {}) {
       liveTransport: handle.live,
       gate: handle.gate,
       transport: handle,
+      instances: runtimeRegistry,
+      instanceId,
+    })
+    runtimeRegistry.update(instanceId, {
+      hub: routes.hub,
+      armSection: routes.armSection,
+      arm: handle.arm,
+      gate: handle.gate,
+      transport: handle,
+      liveTransport: handle.live,
+      scopeStore: handle.scopeStore,
     })
   } catch (error) {
     ctx.logger?.warn?.(`[wings] console routes unavailable: ${error?.message ?? error}`)
@@ -107,7 +131,10 @@ export function apply(ctx, config = {}) {
   } catch (error) {
     ctx.logger?.warn?.(`[wings] /ab command unavailable: ${error?.message ?? error}`)
   }
-  ctx.effect(() => handle.dispose)
+  ctx.effect(() => () => {
+    runtimeRegistry.remove(instanceId, handle)
+    handle.dispose()
+  })
   const registerTools = (host) => {
     if (!host?.tools || typeof host.tools.register !== 'function') return
     registerAecotTools(host, { ctx, config, root, gate: handle.gate })
