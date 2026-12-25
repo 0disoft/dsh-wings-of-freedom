@@ -410,6 +410,32 @@ test('engine: llm judge path receives the signal and counts judge usage', async 
   assert.equal(result.calls.tokens.output, 2);
 });
 
+test('engine: failed verification keeps the best candidate and records the cause', async () => {
+  let targetCalls = 0;
+  const backend = {
+    promptOnly: false,
+    describe: () => 'verification-failure',
+    async call({ prompt }) {
+      targetCalls += 1;
+      if (prompt === 'verification failure fixture') {
+        return { text: 'A complete curriculum brief with exact parameters and deliverables.' };
+      }
+      if (targetCalls === 2) return { text: denseFixture(2) };
+      throw new Error('verification target down');
+    },
+  };
+  const result = await evolve({
+    goal: 'verification failure fixture',
+    cfg: { population: 1, generations: 1, maxTargetCalls: 5, amplify: false, judge: 'heuristic', structureVariants: false },
+    backend,
+    judgeBackend: null,
+    rng: makeRng('verify-failure'),
+  });
+  assert.equal(result.stopped, 'generations');
+  assert.equal(result.best.score, 5);
+  assert.match(result.history[0].verify.reason, /recheck-failed: verification target down/);
+});
+
 test('engine: budget exhaustion stops cleanly instead of throwing', async () => {
   const r = await evolve({
     goal: 'test goal for budget',
