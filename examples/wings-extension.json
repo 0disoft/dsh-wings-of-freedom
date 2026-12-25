@@ -1,0 +1,81 @@
+{
+  "schema": "wings-extension/v1",
+  "id": "echo-fixture",
+  "name": "Echo fixture extension",
+  "description": "Example external protocol adapter, suffix rule, and backend used by tests and docs.",
+  "version": "1.0.0",
+  "engines": {
+    "wings": ">=1.4.0 <2.0.0"
+  },
+  "capabilities": [
+    "protocol-adapter",
+    "protocol-rule",
+    "backend"
+  ],
+  "entry": "custom-extension.mjs",
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "label": {
+        "type": "string",
+        "default": "echo-fixture",
+        "maxLength": 64
+      },
+      "token": {
+        "type": "string",
+        "x-secret": true
+      }
+    }
+  },
+  "conformance": {
+    "adapters": [
+      {
+        "protocol": "echo",
+        "samples": [
+          {
+            "name": "openai-shape",
+            "body": {
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "hello"
+                }
+              ]
+            },
+            "expectGoal": "hello"
+          }
+        ],
+        "stream": [
+          {
+            "name": "echo-stream",
+            "events": [
+              {
+                "delta": "hi"
+              },
+              {
+                "delta": "!",
+                "usage": {
+                  "in": 1
+                }
+              }
+            ],
+            "expectText": "hi!",
+            "expectUsage": {
+              "in": 1
+            },
+            "expectRefused": false
+          }
+        ]
+      }
+    ],
+    "backends": [
+      {
+        "id": "echo-fixture",
+        "runCall": true,
+        "sample": {
+          "prompt": "ping"
+        }
+      }
+    ]
+  }
+}

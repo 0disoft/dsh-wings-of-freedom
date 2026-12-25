@@ -48,6 +48,8 @@ import { migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyContext, parseScopeSelector, planPolicy } from '../lib/policy-plan.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { writePolicyLock } from '../lib/policy-lock.js';
+import { createExtensionHost } from '../lib/extension-host.js';
+import { installExtension, listExtensions, removeExtension, verifyExtension } from '../lib/extension-lifecycle.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
@@ -123,6 +125,17 @@ function pickCfg(extra = {}) {
 
 const root = () => resolveDataRoot(f.root);
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
+async function parseJsonFlag(value, label) {
+  if (value === undefined) return undefined;
+  if (value === true) throw new FlagError(`${label} requires JSON or a file path`);
+  const raw = String(value).trim();
+  try {
+    if (raw.startsWith('{') || raw.startsWith('[')) return JSON.parse(raw);
+    return JSON.parse(await fs.readFile(path.resolve(raw), 'utf8'));
+  } catch (err) {
+    throw new FlagError(`${label} 读取失败：${err?.message ?? err}`);
+  }
+}
 const need = (key, what) => {
   if (!f[key]) {
     console.error(`missing --${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} (${what})`);
@@ -515,6 +528,79 @@ async function main() {
       else out({ schema: 'wings-corpus/v1', items: listCorpora() });
       return;
     }
+    case 'extensions': {
+      const action = typeof f._?.[0] === 'string' ? f._[0] : 'list';
+      const rootDir = root();
+      const positional = typeof f._?.[1] === 'string' ? f._[1] : null;
+      if (action === 'list') {
+        const result = await listExtensions({
+          root: rootDir,
+          instanceId: typeof f.instance === 'string' ? f.instance : 'default',
+          env: process.env,
+        });
+        out(result);
+        if (result.failed > 0) process.exitCode = 1;
+        return;
+      }
+      if (action === 'verify') {
+        const report = await verifyExtension({
+          source: typeof f.path === 'string' ? f.path : positional,
+          id: typeof f.id === 'string' ? f.id : null,
+          root: rootDir,
+          config: await parseJsonFlag(f.config, '--config'),
+          env: process.env,
+          createHost: createExtensionHost,
+        });
+        out(report);
+        if (!report.ok) process.exitCode = 1;
+        return;
+      }
+      if (action === 'install') {
+        const source = typeof f.path === 'string' ? f.path : positional;
+        if (!source) throw new FlagError('extensions install requires an extension path');
+        const host = createExtensionHost();
+        let result;
+        try {
+          result = await installExtension({
+            extensions: host,
+            source,
+            config: await parseJsonFlag(f.config, '--config'),
+            root: rootDir,
+            instanceId: typeof f.instance === 'string' ? f.instance : 'default',
+            env: process.env,
+            enabled: !bool(f.noEnable, false) && !bool(f.disabled, false),
+            dryRun: bool(f.dryRun, false),
+            persist: !bool(f.dryRun, false),
+            createHost: createExtensionHost,
+          });
+        } finally {
+          for (const record of [...(host.installed?.values?.() ?? [])]) {
+            for (const dispose of [...(record.disposers ?? [])].reverse()) {
+              try { dispose(); } catch { /* process exits */ }
+            }
+          }
+        }
+        out(result);
+        return;
+      }
+      if (action === 'remove') {
+        const id = typeof f.id === 'string' ? f.id : positional;
+        if (!id) throw new FlagError('extensions remove requires an extension id');
+        const result = await removeExtension({
+          extensions: createExtensionHost(),
+          id,
+          root: rootDir,
+          persist: true,
+          deleteFiles: !bool(f.keepFiles, false),
+          force: bool(f.force, false),
+          env: process.env,
+        });
+        out(result);
+        return;
+      }
+      console.error(`[dsh-wings] unknown extensions action: ${action} (use list|verify|install|remove)`);
+      process.exit(2);
+    }
     case 'bench': {
       const result = await runLocalBench(1000);
       console.log(JSON.stringify(result));
@@ -538,6 +624,10 @@ async function main() {
           '  policy lock                    write wings-policy-lock.json for the current pack',
           '  policy apply --file F [--update-lock] apply scopes/policy/gate/policyPack with rollback',
           '  corpus [--id ID]               list versioned research corpora or load one fixture',
+          '  extensions list                list installed extensions from wings.config.json',
+          '  extensions verify [PATH|--id ID] validate manifest and run conformance fixtures',
+          '  extensions install PATH [--config F|JSON] [--dry-run] [--no-enable]',
+          '  extensions remove ID [--keep-files] deactivate and remove an installed extension',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
@@ -577,6 +667,10 @@ main().catch((err) => {
     process.exit(2);
   }
   if (err?.name === 'PolicyApplyError') {
+    console.error(`[dsh-wings] ${err.message}`);
+    process.exit(1);
+  }
+  if (err?.name === 'ExtensionError') {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }
