@@ -617,3 +617,12 @@ test('bug 21: a fresh scope reports its full request budget remaining', async ()
   assert.equal(manager.usageFor(scopeState)[0].usage.requests.remaining, 4);
   admitted.reservation.release();
 });
+
+test('bug 22: extension host verify sees dependencies installed on the same host', async (t) => {
+  const host = createExtensionHost();
+  const base = await makeExtension(t, { id: 'host-base' });
+  const child = await makeExtension(t, { id: 'host-child', dependencies: { 'host-base': '^1.0.0' } });
+  await host.install(base);
+  const verified = await host.verify(child);
+  assert.equal(verified.ok, true, JSON.stringify(verified.error));
+});
