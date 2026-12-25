@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import { transformRequest, DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
 import { createKernelProxy } from '../lib/proxy.js';
+import { redactUrlCredentials } from '../lib/endpoint.js';
 
 const argv = process.argv.slice(2);
 const command = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'help';
@@ -32,7 +33,8 @@ try {
       logger: console,
     });
     const address = await proxy.listen();
-    print({ ok: true, address, version: KERNEL_VERSION, upstream: flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM, health: `${address}/__kernel/health` });
+    const upstream = flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM;
+    print({ ok: true, address, version: KERNEL_VERSION, upstream: redactUrlCredentials(upstream), health: `${address}/__kernel/health` });
     const stop = async () => { await proxy.close(); process.exit(0); };
     process.once('SIGINT', stop); process.once('SIGTERM', stop);
   } else {

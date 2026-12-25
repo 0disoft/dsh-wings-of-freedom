@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { gzip as gzipCallback } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createKernelProxy } from '../lib/proxy.js';
@@ -60,6 +61,22 @@ test('proxy preserves the upstream query when the client sends none', async (t) 
     body: JSON.stringify({ model: 'kimi-k3.1-pro', messages: [{ role: 'user', content: 'hello' }] }),
   });
   assert.equal(seen, '/gateway/v1/chat/completions?api-version=2024');
+});
+
+test('kernel proxy CLI redacts upstream URL credentials in startup metadata', async (t) => {
+  const child = spawn(process.execPath, [
+    'bin/kernel.js', 'proxy', '--upstream', 'http://user:SECRET@127.0.0.1:1', '--port', '0',
+  ], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => { try { child.kill('SIGKILL'); } catch {} });
+  let stdout = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  const deadline = Date.now() + 5000;
+  while (!stdout.includes('"health"') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(stdout, /"ok": true/);
+  assert.doesNotMatch(stdout, /SECRET/);
+  assert.match(stdout, /http:\/\/127\.0\.0\.1:1/);
+  child.kill('SIGTERM');
+  await new Promise((resolve) => child.once('close', resolve));
 });
 
 test('proxy off forwards exact JSON and non-JSON endpoints stay usable', async (t) => {
