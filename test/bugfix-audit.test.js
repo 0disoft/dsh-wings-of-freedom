@@ -9,11 +9,11 @@ import { execFile, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { promisify } from 'node:util';
 
-import { installExtension, readConfiguredExtensions } from '../lib/extension-lifecycle.js';
+import { installExtension, readConfiguredExtensions, removeExtension } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { configHashOf, readWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
-import { installPack } from '../lib/packs.js';
+import { installPack, removePack } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
@@ -31,15 +31,39 @@ async function tmp(t, prefix) {
   return dir;
 }
 
-async function makeExtension(t, { id, version = '1.0.0', source = 'export function activate() {}\n' }) {
+async function makeExtension(t, { id, version = '1.0.0', source = 'export function activate() {}\n', dependencies = null }) {
   const dir = await tmp(t, 'wings-bug-ext-' + id + '-');
   await fs.writeFile(path.join(dir, 'index.mjs'), source);
   await fs.writeFile(path.join(dir, 'wings-extension.json'), JSON.stringify({
     schema: 'wings-extension/v1', id, name: id, version,
     engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
     configSchema: { type: 'object', properties: {} },
+    ...(dependencies ? { dependencies } : {}),
   }, null, 2));
   return dir;
+}
+
+async function makeExtensionPack(t, { packId = 'p1', extensionId = 'ext-pack', version = '1.0.0' } = {}) {
+  const src = await tmp(t, 'wings-bug-pack-');
+  const dir = path.join(src, 'extensions', extensionId);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'index.mjs'), 'export function activate() {}\n');
+  await fs.writeFile(path.join(dir, 'wings-extension.json'), JSON.stringify({
+    schema: 'wings-extension/v1', id: extensionId, name: extensionId, version,
+    engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+    configSchema: { type: 'object', properties: {} },
+  }, null, 2));
+  const files = {};
+  for (const rel of [`extensions/${extensionId}/index.mjs`, `extensions/${extensionId}/wings-extension.json`]) {
+    files[rel] = createHash('sha256').update(await fs.readFile(path.join(src, rel))).digest('hex');
+  }
+  await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: packId, version,
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    extensions: [{ path: `extensions/${extensionId}` }],
+    files,
+  }, null, 2));
+  return src;
 }
 
 async function makeConfigRoot(t, initial = {}) {
@@ -398,4 +422,28 @@ test('bug 12: kernel ladder records a judge failure instead of aborting the run'
   const row = JSON.parse((await fs.readFile(path.join(outDir, 'rows.jsonl'), 'utf8')).trim());
   assert.match(row.error, /judge:.*HTTP 500/);
   assert.ok(row.response.length > 0);
+});
+
+test('bug 13: removePack keeps pack assets when an extension removal fails', async (t) => {
+  const root = await makeConfigRoot(t);
+  const src = await makeExtensionPack(t, { packId: 'p1', extensionId: 'ext-pack' });
+  await installPack({ root, source: src, env: process.env });
+  const dependent = await makeExtension(t, { id: 'dep-ext', dependencies: { 'ext-pack': '^1.0.0' } });
+  await installExtension({
+    extensions: createExtensionHost(), source: dependent, root, env: process.env, createHost: createExtensionHost,
+  });
+
+  const result = await removePack({ root, id: 'p1', env: process.env });
+  assert.equal(result.ok, false);
+  assert.match(result.extensionProblems.join(' '), /required by: dep-ext/);
+  assert.equal(await fs.stat(path.join(root, 'packs', 'p1', '1.0.0')).then(() => true, () => false), true);
+  const config = readWingsConfig(root).config;
+  assert.ok(config.packs.items.some((item) => item.id === 'p1'));
+  assert.ok(config.extensions.items.some((item) => item.id === 'ext-pack'));
+  assert.equal(await fs.stat(path.join(root, 'extensions', 'ext-pack', 'install.json')).then(() => true, () => false), true);
+
+  await removeExtension({ extensions: createExtensionHost(), id: 'dep-ext', root, env: process.env });
+  const retry = await removePack({ root, id: 'p1', env: process.env });
+  assert.equal(retry.ok, true);
+  assert.equal(await fs.stat(path.join(root, 'packs', 'p1', '1.0.0')).then(() => true, () => false), false);
 });
