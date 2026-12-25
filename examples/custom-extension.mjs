@@ -10,6 +10,12 @@ export function registerEchoProtocol() {
     transform: (body) => ({ body: { ...body, system: 'echo-fixture' }, changed: true }),
     extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
     extractAnswer: answerTextOf,
+    parseStreamEvent: (payload) => ({
+      text: payload?.choices?.[0]?.delta?.content ?? payload?.delta ?? '',
+      usage: payload?.usage ?? null,
+      refused: Boolean(payload?.refusal),
+      toolCalls: false,
+    }),
   });
   const disposeRule = registerProtocolRule('/echo', 'echo');
   return () => { disposeRule(); disposeAdapter(); };

@@ -91,7 +91,7 @@ test('doctor reports API, extension, and data contract versions', async (t) => {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const report = await collectDoctor({ root, pluginRoot: PLUGIN_ROOT, env: {} });
   assert.equal(report.contracts.apiVersion, API_VERSION);
-  assert.equal(report.contracts.versions.protocolAdapter, 1);
+  assert.equal(report.contracts.versions.protocolAdapter, 2);
   assert.equal(report.contracts.versions.runSchema, 1);
   assert.equal(report.contracts.versions.backup, 1);
 });
