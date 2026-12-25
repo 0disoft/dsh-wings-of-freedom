@@ -16,6 +16,7 @@ import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
+import { applyPolicyChange } from '../lib/policy-apply.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -272,4 +273,17 @@ test('bug 8: packs list exits non-zero when the lock report is not ok', async (t
   assert.equal(report.ok, false);
   assert.equal(report.failed, 0);
   assert.match(report.lock.error, /schema/);
+});
+
+test('bug 9: applyPolicyChange preserves unknown fields under scopes', async (t) => {
+  const root = await makeConfigRoot(t, { scopes: { futureField: 'keep', levels: {} } });
+  const result = await applyPolicyChange({
+    root,
+    env: {},
+    changes: { scopes: [{ level: 'agent', id: 'a', patch: { policy: { preset: 'creative' } } }] },
+  });
+  assert.equal(result.ok, true);
+  const raw = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
+  assert.equal(raw.scopes.futureField, 'keep');
+  assert.equal(raw.scopes.levels.agent.a.policy.preset, 'creative');
 });
