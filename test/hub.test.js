@@ -637,7 +637,7 @@ test('routes: own live transport keeps audit logs off unless base.audit is true'
         body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
       });
       await routes.liveTransport.wrapped.call(globalThis, request);
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await routes.liveTransport.dispose?.();
       assert.equal(existsSync(path.join(root, 'gate-audit.jsonl')), false);
       assert.equal(existsSync(path.join(root, 'live-requests.jsonl')), false);
     } finally {

@@ -9,6 +9,15 @@ import { createKernelProxy } from '../lib/proxy.js';
 
 const gzip = promisify(gzipCallback);
 
+async function waitFor(check, { timeoutMs = 2000, intervalMs = 10 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() >= deadline) throw new Error('timed out waiting for proxy state');
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 async function upstreamServer(handler) {
   const server = http.createServer(handler);
   server.listen(0, '127.0.0.1');
@@ -138,9 +147,10 @@ test('proxy ignores a client that disconnects during its request body', async (t
   await once(socket, 'connect');
   socket.write('POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\n{"input":');
   socket.destroy();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const health = await (await fetch(`${proxy.address()}/__kernel/health`)).json();
-  assert.equal(health.stats.errors, 1);
+  await waitFor(async () => {
+    const health = await (await fetch(`${proxy.address()}/__kernel/health`)).json();
+    return health.stats.errors === 1;
+  });
 });
 
 test('proxy stops retrying when the client disconnects during buffered escalation', async (t) => {
