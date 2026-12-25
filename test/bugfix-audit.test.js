@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 
 import { installExtension, readConfiguredExtensions } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
-import { readWingsConfig } from '../lib/config-v2.js';
+import { configHashOf, readWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { installPack } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
@@ -219,4 +219,42 @@ test('bug 6: routes drop cached instance envs after removal and re-registration'
   const second = await callRoute(routes, 'GET', '/state?instance=alpha');
   assert.equal(second.status, 200, JSON.stringify(second.wire));
   assert.equal(second.wire.value.config.root, rootAlpha2);
+});
+
+test('bug 7: createInstance scope persistence updates runtime snapshot revision and hash', async (t) => {
+  const root = await makeConfigRoot(t);
+  const registry = createInstanceRegistry();
+  const instance = createInstance({ id: 'work', root, registry });
+  t.after(() => instance.dispose());
+  assert.equal(instance.handle.snapshot().configRevision, 0);
+  instance.setScope('agent', 'a', { policy: { preset: 'creative' } });
+  const raw = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
+  assert.equal(raw.revision, 1);
+  const snapshot = instance.handle.snapshot();
+  assert.equal(snapshot.configRevision, raw.revision);
+  assert.equal(snapshot.configHash, configHashOf(raw));
+  assert.equal(snapshot.scopes.levels.agent.a.policy.preset, 'creative');
+
+  const routes = attachRoutes({ get: () => null }, {
+    base: { root, audit: false },
+    resolveRoot: () => root,
+    logger: quietLogger,
+    arm: instance.handle.arm,
+    liveTransport: instance.handle.live,
+    gate: instance.handle.gate,
+    transport: instance.handle,
+    instances: registry,
+    instanceId: 'work',
+  });
+  t.after(() => routes.armSection?.dispose?.());
+  const stale = await callRoute(routes, 'POST', '/scopes?instance=work', {
+    level: 'agent', id: 'a', expectedRevision: 0, patch: { policy: { preset: 'route' } },
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.wire.error.code, 'CONFIG_CONFLICT');
+  const current = await callRoute(routes, 'POST', '/scopes?instance=work', {
+    level: 'agent', id: 'a', expectedRevision: 1, patch: { policy: { preset: 'route' } },
+  });
+  assert.equal(current.status, 200, JSON.stringify(current.wire));
+  assert.equal(instance.handle.snapshot().configRevision, 2);
 });
