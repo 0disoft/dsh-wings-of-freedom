@@ -54,6 +54,13 @@
 - Configuration files (`arm.json`, `gate.json`, `scope.txt`, `live.json`,
   `audit.json`, `prompts/`) keep their existing names and formats. Invalid
   values fall back or warn through `dsh-wings doctor` and preflight.
+- Since 0.9.0 the host resolves one runtime config snapshot for requests,
+  doctor, and preflight. Config edits are applied by the panel reload control,
+  `POST /plugins/wings-of-freedom/api/v1/reload`, or host-side file watching;
+  use `dsh-wings config --json` to preview the resolved snapshot and
+  `dsh-wings config --diff --baseline <file>` to compare saved snapshots. The
+  `/wings/session` endpoint and unversioned API prefix remain compatibility
+  aliases.
 - `dsh-wings reindex` is idempotent. Use `dsh-wings prune` only after a backup
   if disk pressure requires removing old runs/profiles.
 

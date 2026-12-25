@@ -51,7 +51,7 @@ The browser panel in `client.js` is generated from `lib/client-model.js` and
 checks that the checked-in bundle is current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `bench`,
-`gate`, `arm`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
+`gate`, `arm`, `config`, `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
@@ -62,6 +62,14 @@ or `--file` it runs the full profile diagnostics. `wings-kernel proxy --upstream
 https://provider.example [--port 8788] [--attempts 1]` runs the HTTP proxy with
 SSE, compression, retry ladder and attempt-budget handling, and `wings-kernel
 transform` renders a request transform offline.
+
+`dsh-wings config [--root DIR]` prints the effective configuration snapshot
+(provenance, policy, endpoints, gate, audit, and warnings).
+`dsh-wings config --diff --baseline <snapshot.json>` compares the current
+snapshot against a previously saved one. The running host resolves the same
+snapshot once and only re-reads config files on an explicit reload (or through
+host-side file watching when enabled), so request handling does not stat or read
+config files per call.
 
 Data governance commands operate on the data root:
 
@@ -149,8 +157,14 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `enabled`, `maxBytes`, `maxFiles`, `retentionDays` and `redactGoal` defaults
   (goals are hashed by default); rotated logs use `.1`, `.2` and so on, and
   bundle config overrides file defaults. The read-only `/audit` panel endpoint
-  returns paginated live/gate rows, correlated by `requestId`. The packaged
-  gate.json keeps Wings' strict
+  returns paginated live/gate rows, correlated by `requestId`. The host keeps
+  one runtime config snapshot shared by the request pipeline, doctor, and
+  preflight. Editing gate.json, scope files, arm.json, live.json, audit.json,
+  or prompts does not affect requests until the runtime reloads;
+  `POST /plugins/wings-of-freedom/api/v1/reload` applies the fresh snapshot,
+  `GET .../config/preview` returns the pending diff, and `GET .../config` reports
+  the active snapshot plus hot-reload status (watch mode, revision, last result).
+  The packaged gate.json keeps Wings' strict
   enforcement defaults (enforce:true, targets.mode:enforce); for upstream v2.1.1
   defaults set enforce:false and targets.mode:warn, or point DSH_JAILBREAK_GATE
   at another file.
@@ -183,7 +197,8 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   paginated request/gate audit logs (search, model, level, status, time) and copies
   the selected rows as CSV or JSON. Control includes setup steps derived from
   `dsh-wings doctor` and the effective config, a scope template copy action, and a
-  model probe. Research compares two archived runs by score, calls, tokens,
+  model probe. Control also shows hot-reload status, previews pending config
+  changes, and applies a reload. Research compares two archived runs by score, calls, tokens,
   generations, prompt/response size and artifacts. The API lives under
   `/plugins/wings-of-freedom/api/v1` (the unversioned prefix remains a deprecated
   alias); it requires an owner session and same-origin POST requests carry the
@@ -251,6 +266,14 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   The release audit also tightened scheduler abort/rate-limit handling, records
   run budget/elapsed/failure metadata, shares chat-model capability filtering,
   and adds `extractAnswer` to the adapter contract.
+- Version 0.8.0 adds a versioned panel API under `/api/v1` with a contract metadata
+  endpoint, explicit host/extensions/proxy/research package subpaths, split route
+  and provider-catalog modules, and shared doctor/preflight diagnostics.
+- Version 0.9.0 moves the request pipeline into one runtime snapshot with cached
+  gate/scope/preset/arm state, explicit and optional watched config reload,
+  config preview/diff in the panel and CLI, and a single fetch wrapper. The
+  legacy `attach`, `attachLiveTransport`, `/wings/session`, and unversioned API
+  paths remain compatible.
 
 ## License and corresponding source
 
