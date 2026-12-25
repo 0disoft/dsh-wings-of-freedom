@@ -197,6 +197,9 @@ test('action controller drives API calls and state setters', async () => {
     if (args[0] === 'run') return { runId: 'r1', status: 'running' };
     if (args[0] === 'runs/compare?a=r1&b=r2') return { a: { id: 'r1' }, b: { id: 'r2' } };
     if (args[0] === 'doctor') return { ok: true, config: { warnings: [] }, checks: [] };
+    if (args[0] === 'config') return { config: { gate: { summary: { profile: 'lab' } } }, reload: { revision: 0 } };
+    if (args[0] === 'config/preview') return { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 0 } };
+    if (args[0] === 'reload') return { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 1, lastReason: 'panel' } };
     if (args[0] === 'probe') return { backend: 'auto', chars: 12 };
     if (String(args[0]).startsWith('audit?')) return { log: 'live-requests.jsonl', items: [{ requestId: 'a' }], offset: 0, limit: 50, hasMore: false };
     if (args[0] === 'presets') return { active: { name: 'route' }, items: [{ name: 'route' }], editableDir: '' };
@@ -213,7 +216,7 @@ test('action controller drives API calls and state setters', async () => {
   };
   const sets = {};
   const setters = {};
-  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe']) {
+  for (const name of ['Status','Arm','Presets','PresetActive','PresetDir','Preset','Policy','Hub','Prog','Profiles','ProfileId','Preview','Tax','GateResult','Busy','Err','Audit','Compare','Doctor','Probe','ConfigInfo','ConfigPreview']) {
     sets[name] = [];
     setters[`set${name}`] = (value) => { sets[name].push(typeof value === 'function' ? value(undefined) : value); };
   }
@@ -236,6 +239,13 @@ test('action controller drives API calls and state setters', async () => {
   assert.equal(sets.Doctor.at(-1).ok, true);
   await actions.probeModel();
   assert.equal(sets.Probe.at(-1).chars, 12);
+  await actions.loadConfig();
+  assert.equal(sets.ConfigInfo.at(-1).reload.revision, 0);
+  await actions.previewConfig();
+  assert.equal(sets.ConfigPreview.at(-1).diff[0].path, 'gate.summary.profile');
+  await actions.reloadConfig();
+  assert.equal(sets.ConfigInfo.at(-1).reload.revision, 1);
+  assert.equal(toasts.at(-1), STR.en.configReloaded);
   await actions.copyAudit('csv');
   assert.match(copied.at(-1), /requestId/);
   actions.copyScopeTemplate();

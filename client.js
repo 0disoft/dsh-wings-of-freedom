@@ -157,6 +157,18 @@ window.__ModuleLoader__.load({
             probeDone: '모델 응답을 받았습니다',
             rootPath: '루트',
             configWarnings: '설정 경고',
+            configReload: '설정 리로드',
+            configWatching: '자동 감시',
+            configManual: '수동',
+            configRevision: '리비전',
+            configPreview: '변경 미리보기',
+            configApply: '설정 리로드',
+            configNoChanges: '변경 사항이 없습니다',
+            configChanges: '변경 사항',
+            configReloaded: '설정을 리로드했습니다',
+            configUpToDate: '이미 최신입니다',
+            configLastReload: '마지막 리로드',
+            configError: '리로드 오류',
             advanced: '고급 파일',
             ok: '정상',
             warn: '경고',
@@ -311,6 +323,18 @@ window.__ModuleLoader__.load({
             probeDone: 'Model responded',
             rootPath: 'Root',
             configWarnings: 'Config warnings',
+            configReload: 'Config reload',
+            configWatching: 'Watching',
+            configManual: 'Manual',
+            configRevision: 'Revision',
+            configPreview: 'Preview changes',
+            configApply: 'Reload config',
+            configNoChanges: 'No changes',
+            configChanges: 'Changes',
+            configReloaded: 'Configuration reloaded',
+            configUpToDate: 'Already current',
+            configLastReload: 'Last reload',
+            configError: 'Reload error',
             advanced: 'Advanced files',
             ok: 'OK',
             warn: 'Warning',
@@ -465,6 +489,18 @@ window.__ModuleLoader__.load({
             probeDone: '已收到模型响应',
             rootPath: '根目录',
             configWarnings: '配置警告',
+            configReload: '配置重载',
+            configWatching: '自动监视',
+            configManual: '手动',
+            configRevision: '版本',
+            configPreview: '预览更改',
+            configApply: '重载配置',
+            configNoChanges: '没有更改',
+            configChanges: '变更',
+            configReloaded: '配置已重载',
+            configUpToDate: '已是最新',
+            configLastReload: '上次重载',
+            configError: '重载错误',
             advanced: '高级文件',
             ok: '正常',
             warn: '警告',
@@ -800,7 +836,7 @@ window.__ModuleLoader__.load({
       const {
         setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
         setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
-        setBusy, setErr, setAudit, setCompare, setDoctor, setProbe,
+        setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
       } = setters
       const {
         arm, preset, policy, gateGoal, goal, form = {}, profileId, prog, auditLog = 'live',
@@ -1016,6 +1052,29 @@ window.__ModuleLoader__.load({
           })
         },
 
+        async loadConfig() {
+          return busyRun(async () => {
+            setConfigInfo(await api('config'))
+          })
+        },
+
+        async previewConfig() {
+          return busyRun(async () => {
+            const out = await api('config/preview')
+            setConfigPreview(out)
+            setConfigInfo({ config: out.snapshot, reload: out.reload })
+          })
+        },
+
+        async reloadConfig() {
+          return busyRun(async () => {
+            const out = await api('reload', {})
+            setConfigInfo({ config: out.snapshot, reload: out.reload })
+            setConfigPreview({ changed: out.changed, diff: out.diff, snapshot: out.snapshot, reload: out.reload })
+            toastNow(out.changed ? t.configReloaded : t.configUpToDate)
+          })
+        },
+
         async probeModel() {
           return busyRun(async () => {
             try { setProbe(await api('probe', buildProbePayload(form))) } catch (error) { setProbe({ error: String(error && error.message ? error.message : error) }); throw error }
@@ -1201,6 +1260,8 @@ window.__ModuleLoader__.load({
       const [compare, setCompare] = useState(null)
       const [doctor, setDoctor] = useState(null)
       const [probe, setProbe] = useState(null)
+      const [configInfo, setConfigInfo] = useState(null)
+      const [configPreview, setConfigPreview] = useState(null)
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
 
@@ -1230,7 +1291,7 @@ window.__ModuleLoader__.load({
         setters: {
           setStatus, setArm, setPresets, setPresetActive, setPresetDir, setPreset, setPolicy,
           setHub, setProg, setProfiles, setProfileId, setPreview, setTax, setGateResult,
-          setBusy, setErr, setAudit, setCompare, setDoctor, setProbe,
+          setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
         },
       })
 
@@ -1272,8 +1333,9 @@ window.__ModuleLoader__.load({
       }, [prog && prog.status, prog && prog.runId])
 
       useEffect(() => {
-        if (tab !== 'ctl' || doctor) return
-        actions.loadDoctor()
+        if (tab !== 'ctl') return
+        actions.loadConfig()
+        if (!doctor) actions.loadDoctor()
       }, [tab, doctor])
 
       const renderRequests = () => {
@@ -1404,6 +1466,8 @@ window.__ModuleLoader__.load({
         const modes = ['prepend', 'append', 'replace', 'strip', 'off'].map((m) => [m, t[m] || m])
         const setup = buildOnboardingSteps({ doctor, state: hub, arm, presets: { active: presetActive, items: presets }, probe })
         const setupLabel = (step) => `${t[step.key] || step.key} · ${t[step.level] || step.level}`
+        const reloadInfo = (configInfo && configInfo.reload) || null
+        const configChanges = (configPreview && configPreview.diff) || []
         return h('div', { className: 'wf-view' },
           h('section', { className: 'wf-section' },
             h('div', { className: 'wf-section-head' },
@@ -1428,6 +1492,27 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'wf-alert' }, `${t.configWarnings} · ${doctor.config.warnings.join('; ')}`)
               : null,
             doctor && doctor.error ? h('div', { className: 'wf-alert' }, `${t.doctorError} · ${doctor.error}`) : null,
+          ),
+          h('section', { className: 'wf-section' },
+            h('div', { className: 'wf-section-head' },
+              h('h3', { className: 'wf-h3' }, t.configReload),
+              h('span', { className: 'wf-badge' + (reloadInfo && reloadInfo.watching ? ' on' : '') }, reloadInfo && reloadInfo.watching ? t.configWatching : t.configManual),
+              h('span', { className: 'wf-muted' }, `${t.configRevision} ${reloadInfo ? reloadInfo.revision : 0}`),
+              h('div', { className: 'wf-actions' },
+                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.previewConfig }, t.configPreview),
+                h('button', { className: 'wf-btn', disabled: busy, onClick: actions.reloadConfig }, t.configApply),
+              ),
+            ),
+            reloadInfo && reloadInfo.lastError ? h('div', { className: 'wf-alert' }, `${t.configError} · ${reloadInfo.lastError}`) : null,
+            reloadInfo && reloadInfo.lastReloadAt ? h('div', { className: 'wf-muted' }, `${t.configLastReload}: ${reloadInfo.lastReloadAt}${reloadInfo.lastReason ? ` (${reloadInfo.lastReason})` : ''}`) : null,
+            configPreview
+              ? (configChanges.length
+                  ? h('div', { className: 'wf-config-diff' },
+                      h('div', { className: 'wf-muted' }, `${t.configChanges} (${configChanges.length})`),
+                      configChanges.map((entry) => h('div', { key: entry.path, className: 'wf-muted wf-mono' }, `${entry.path}: ${JSON.stringify(entry.before)} -> ${JSON.stringify(entry.after)}`)),
+                    )
+                  : h('div', { className: 'wf-muted' }, t.configNoChanges))
+              : null,
           ),
           h('div', { className: 'wf-split' },
             h('div', { className: 'wf-stack' },

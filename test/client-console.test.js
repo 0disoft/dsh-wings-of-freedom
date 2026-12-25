@@ -33,6 +33,9 @@ function bootClient() {
     else if (path === 'progress') value = null;
     else if (path.startsWith('profiles')) value = { profiles: [] };
     else if (path === 'doctor') value = { ok: true, config: { root: { path: '/tmp/wings-fixture', source: 'explicit' }, gate: { file: 'gate.json', summary: { enforce: true } }, warnings: [] }, checks: [{ id: 'config', level: 'ok', detail: 'ok' }] };
+    else if (path === 'config') value = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { profile: 'lab', enforce: true } }, warnings: [] }, reload: { revision: 0, watching: false, lastReloadAt: null, lastReason: null, lastError: null, files: {} } };
+    else if (path === 'config/preview') value = { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 0, watching: false, lastReloadAt: null, lastReason: null, lastError: null, files: {} } };
+    else if (path === 'reload') value = { changed: true, diff: [{ path: 'gate.summary.profile', before: 'lab', after: 'authorized' }], snapshot: { gate: { summary: { profile: 'authorized' } } }, reload: { revision: 1, watching: false, lastReloadAt: '2026-12-26T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} } };
     else if (path.startsWith('audit')) value = { log: 'gate-audit.jsonl', items: [{ at: '2026-12-25T00:00:00.000Z', requestId: 'req-1', model: 'alpha', level: 'max', allow: false, code: 'deny-target:x', endpoint: 'https://api.example.test/chat/completions' }], ...{ limit: 50, offset: 0, hasMore: false } };
     else if (path.startsWith('runs/compare')) value = {
       a: { id: 'run-a', bestScore: 3, targetCalls: 10, tokens: { total: 100 }, artifactCount: 1, artifacts: [{ kind: 'response', label: 'best-response' }] },
@@ -177,6 +180,16 @@ test('Control tab shows onboarding steps and model probe feedback', async () => 
   app.requestRender();
   assert.match(textOf(app.tree), /Model responded/);
   assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/probe')));
+  await button('Preview changes').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/config/preview')));
+  assert.match(textOf(app.tree), /gate\.summary\.profile/);
+  await button('Reload config').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/reload')));
+  assert.match(textOf(app.tree), /Configuration reloaded/);
   await button('Copy scope template').props.onClick();
   await flush();
   assert.match(app.clipboard.at(-1), /Add authorized public targets/);
