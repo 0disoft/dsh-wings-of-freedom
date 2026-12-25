@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
 import { transformForUrl } from '../lib/adapters.js';
@@ -67,7 +68,8 @@ try {
     });
     const input = JSON.parse(raw);
     const request = input.body ? input : { body: input, url: flags.url, protocol: flags.protocol };
-    print(transformForUrl(request, { enabled: flags.off !== true, text: flags.text }));
+    const incomingId = typeof flags.requestId === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(flags.requestId) ? flags.requestId : null;
+    print({ ...transformForUrl(request, { enabled: flags.off !== true, text: flags.text }), requestId: incomingId ?? randomUUID() });
   } else if (command === 'proxy') {
     const proxy = createKernelProxy({
       upstream: flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM,
