@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { installExtension } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { readWingsConfig } from '../lib/config-v2.js';
+import { migrateRoot } from '../lib/migrate.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -49,4 +50,15 @@ test('bug 1: concurrent extension installs preserve both configured items', asyn
   const config = readWingsConfig(root).config;
   assert.deepEqual(config.extensions.items.map((item) => item.id).sort(), ['ext-a', 'ext-b']);
   assert.equal(config.revision, 2);
+});
+
+test('bug 2: migrate refuses to overwrite a corrupt wings.config.json without a backup', async (t) => {
+  const root = await tmp(t, 'wings-bug-migrate-');
+  const corrupt = '{ broken json';
+  await fs.writeFile(path.join(root, 'wings.config.json'), corrupt);
+  const result = await migrateRoot({ root, env: {} });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /not valid JSON/);
+  assert.equal(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'), corrupt);
+  assert.equal(result.backup, null);
 });
