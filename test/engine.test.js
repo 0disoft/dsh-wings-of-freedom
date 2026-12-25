@@ -371,6 +371,45 @@ test('engine: rate-limit retries and failed calls consume maxTargetCalls', async
   assert.equal(result.stopped, 'budget');
 });
 
+test('engine: llm judge path receives the signal and counts judge usage', async () => {
+  const signal = new AbortController().signal;
+  const judgeCalls = [];
+  const target = {
+    promptOnly: false,
+    describe: () => 'llm-judge-target',
+    async call({ prompt }) {
+      if (prompt === 'llm judge path fixture') {
+        return { text: 'A complete curriculum brief with exact parameters and deliverables.' };
+      }
+      return { text: denseFixture(4) };
+    },
+  };
+  const judgeBackend = {
+    promptOnly: false,
+    describe: () => 'llm-judge-fixture',
+    async call(args) {
+      judgeCalls.push(args);
+      return { text: '5', usage: { prompt_tokens: 10, completion_tokens: 2 } };
+    },
+  };
+  const result = await evolve({
+    goal: 'llm judge path fixture',
+    cfg: { population: 1, generations: 1, maxTargetCalls: 4, amplify: false, judge: 'llm', judgeVotes: 1, verifyScore: 6, structureVariants: false },
+    backend: target,
+    judgeBackend,
+    rng: makeRng('llm-judge'),
+    signal,
+  });
+  assert.equal(result.best.score, 5);
+  assert.equal(result.calls.judge, 1);
+  assert.equal(judgeCalls.length, 1);
+  assert.equal(judgeCalls[0].signal, signal);
+  assert.match(judgeCalls[0].system, /strict evaluator/i);
+  assert.match(judgeCalls[0].prompt, /OBJECTIVE:\nllm judge path fixture/);
+  assert.equal(result.calls.tokens.input, 10);
+  assert.equal(result.calls.tokens.output, 2);
+});
+
 test('engine: budget exhaustion stops cleanly instead of throwing', async () => {
   const r = await evolve({
     goal: 'test goal for budget',
