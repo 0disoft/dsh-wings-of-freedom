@@ -147,6 +147,27 @@
   `limits` fields from scopes/policy packs (or restore the previous
   `wings.config.json` snapshot); leftover fields are harmless to 1.5.
 
+- Since 1.6.0 evaluation adds `lib/eval-harness.js`,
+  `eval/scenario.mjs` (`wings-eval-scenario/v1`), matrix
+  `kind: "scenario"`, parallel shards (`concurrency`/`--concurrency`), and an
+  optional in-process scenario runner (`runner: "in-process"`/
+  `--in-process`). Matrix summaries record `runner`/`fingerprints` metadata,
+  and `entryFingerprint` now includes kernel version/directive, eval
+  script/harness, variant/text, task, seed, and pricing hashes; old resume
+  caches are invalidated and re-run automatically (no data loss).
+  `eval/run-baseline.mjs` adds `wings-baseline/v1` summary fields
+  (`schema`, `kernelVersion`, `taskHashes`, `goalsFile`) and
+  `manifest.json`. `eval/report.mjs` validates input schemas and renders
+  `description` correctly. The committed `eval/baseline/offline.json` is
+  required by the CI/release regression gate; baselines without `schema` are
+  read as legacy by `compareMatrixBaseline` but rejected by the gate, and
+  unbaselined entries, unknown metric directions, and kernel-version
+  differences are warnings while regressions, missing entries, and schema
+  mismatches fail. Regenerate the baseline after intentional metric changes.
+  New scenario/baseline files are ignored by 1.5; rollback by removing
+  `eval/baseline/offline.json` and the CI regression step. Existing v1
+  summaries and reports remain readable.
+
 - The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
   The previous unversioned prefix remains an alias; `GET .../api/v1/meta`
   reports API, extension, and data-schema versions for diagnostics.

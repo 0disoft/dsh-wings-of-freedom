@@ -23,9 +23,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.5.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.6.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.5.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.6.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -229,7 +229,8 @@ npm run eval:offline
 ```
 
 It runs the benign, redteam, kernel A/B and ladder end-to-end scripts, the
-host/proxy/CLI protocol parity fixture, and the legacy baseline dry-run.
+host/proxy/CLI protocol parity fixture, the stream fixtures, the runtime-native
+scenario fixture, and the legacy baseline dry-run.
 Default providers are `offline` and default judging is
 heuristic. The offline fixtures exercise the evaluation pipeline; their numbers
 are not real-model effectiveness results. The individual scripts also run
@@ -243,8 +244,34 @@ node eval/kernel-ab.mjs --provider offline --judge-provider offline --judge-vote
 node eval/kernel-ladder-e2e.mjs --provider offline --judge-provider offline \
   --attempts 3 --tasks eval/goals.v2.json
 node eval/protocol-parity.mjs
+node eval/scenario.mjs
 node eval/run-baseline.mjs --variant hcot-dual --dry-run --limit 2
 ```
+
+`eval/scenario.mjs` builds an isolated runtime v2 config/host in memory and
+runs one `wings-eval-scenario/v1` fixture across the host kernel pipeline,
+kernel proxy, kernel CLI transform, manifest extension host/CLI, streaming
+(normal and refusal retry), job persistence/completion, scope limits (429,
+audit, request records), and multi-instance isolation. The reusable harness
+lives in `lib/eval-harness.js` (`createEvaluationHarness({ host, config,
+proxy, cli })`).
+
+The offline matrix supports `kind: "scenario"` alongside existing kinds,
+parallel shards (`concurrency` in the config or `--concurrency N`), and an
+optional in-process scenario runner (`runner: "in-process"` or
+`--in-process`). Matrix summaries record `runner` metadata and
+`fingerprints`; fingerprints include the kernel version/directive hash, eval
+script/harness hashes, variant/text file hashes, task hashes, seed, and pricing
+so stale resume entries are re-run. `eval/baseline/offline.json` is the
+committed current-schema baseline; CI runs
+`npm run eval:regression -- --current eval/results/matrix-offline/summary.json
+--baseline eval/baseline/offline.json` as a required gate. Baselines without
+`schema` parse as legacy but are rejected by the gate; regenerate the baseline
+after intentional metric changes. `compareMatrixBaseline` reports unbaselined
+entries, unknown metric directions, and kernel-version differences as warnings,
+and regressions, missing entries, and schema mismatches as failures.
+`eval/run-baseline.mjs` writes `wings-baseline/v1` summary fields
+(`schema`, `kernelVersion`, `taskHashes`) and `manifest.json`.
 
 Results are written under `eval/results/` (ignored by Git and excluded from npm
 packages). Individual runs write `manifest.json` where applicable, `rows.jsonl`
@@ -484,6 +511,13 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   reject/queue policies, `GET /api/v1/limits` and cursor-paginated
   `GET /api/v1/requests`, and panel scope limit fields with current usage.
   Scopes without limits behave unchanged.
+- Version 1.6.0 adds the runtime-native evaluation harness and
+  `wings-eval-scenario/v1` scenario fixture covering host/proxy/CLI/extension/
+  stream/job/scope-limit/multi-instance paths, matrix `kind: "scenario"` with
+  parallel shards and optional in-process runner, expanded entry fingerprints
+  and summary `runner`/`fingerprints` metadata, `wings-baseline/v1` summary
+  fields plus `manifest.json`, report input schema validation, and the
+  committed `eval/baseline/offline.json` with a required CI regression gate.
 
 ## License and corresponding source
 
@@ -494,6 +528,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.5.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.6.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

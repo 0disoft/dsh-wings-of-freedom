@@ -18,6 +18,7 @@ dependency to the package.
    npm run eval:offline
    npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline
    node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
+   npm run eval:regression -- --current eval/results/matrix-offline/summary.json --baseline eval/baseline/offline.json
    npm run pack:check
    ```
 
@@ -29,6 +30,18 @@ dependency to the package.
    `EVAL_ALLOW_NETWORK=1`, `EVAL_MAX_CALLS`, provider credentials, and an
    approved budget. Do not put real-model keys in pull-request CI. Offline
    fixture results are pipeline checks, not effectiveness claims.
+
+   The regression gate is mandatory: `eval/baseline/offline.json` is the
+   committed current-schema matrix baseline, and `npm run eval:regression`
+   rejects missing/regressed baseline entries and schema mismatches (legacy
+   baselines without `schema` are rejected; regenerate the baseline). After an
+   intentional metric change, regenerate the baseline with
+   `npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline --no-resume`
+   and copy `eval/results/matrix-offline/summary.json` to
+   `eval/baseline/offline.json`; commit the baseline together with the change.
+   Matrix summaries include `runner` and `fingerprints` metadata; changing the
+   kernel/directive, eval scripts, variant/text files, seed, or pricing
+   invalidates the resume cache automatically.
 
 4. Commit the release metadata locally. Tagging, pushing, npm publishing, and
    catalog updates are separate steps and require explicit authorization.

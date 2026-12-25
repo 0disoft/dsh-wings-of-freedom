@@ -1,3 +1,45 @@
+# 1.6.0 · 2026-12-26
+
+Runtime-native evaluation scenarios and baseline governance. `lib/eval-harness.js`
+adds `createEvaluationHarness({ host, config, proxy, cli })`: it builds an
+isolated runtime v2 config/host from an in-memory config object (deterministic
+offline responder, no network) and executes fixtures across the host kernel
+pipeline, kernel proxy (local ephemeral upstream), kernel CLI transform,
+manifest extension host and `--extension-manifest` CLI path, streaming
+(exact SSE bytes, usage observation, draft-buffer refusal retry), job
+persistence/completion/events, scope limits (429/Retry-After/audit/request
+records), and multi-instance isolation. `eval/scenario.mjs` writes
+`wings-eval-scenario/v1` summaries (`fixture`, `runner`, `configHash`,
+`checks`, `ok`) plus `rows.jsonl`; `npm run eval:scenario` and
+`eval:offline` include it.
+
+`eval/matrix.mjs` keeps existing kinds and adds `kind: "scenario"`, parallel
+shards (`concurrency` config or `--concurrency N`), and an optional in-process
+scenario runner (`runner: "in-process"` or `--in-process`). Matrix summaries
+and manifests record `runner` and `fingerprints` metadata plus
+`kernelVersion`. `entryFingerprint` now hashes the kernel version/directive
+hash, entry script and shared eval/harness modules, variant/text file
+contents, task hashes, seed, and pricing, so stale resume entries are
+re-executed automatically (internal cache only; no data loss).
+
+`eval/run-baseline.mjs` writes `wings-baseline/v1` summaries with optional
+`schema`, `kernelVersion`, `goalsFile`, and `taskHashes` plus
+`manifest.json` (dry-run writes them when `--out` is provided). `eval/report.mjs`
+validates input schemas (matrix summary or previously rendered report) and
+`renderMarkdownReport` now renders the matrix `description` when present
+(as well as `descriptions`). `compareMatrixBaseline` separates warnings
+(legacy baseline without `schema`, unbaselined current entries, unknown metric
+directions, kernel-version differences) from failures (regressions, missing
+entries, schema mismatches), includes `warnings`/`errors`/`legacy`/
+`unbaselined`, and the regression gate rejects legacy baselines.
+
+The offline matrix adds the scenario entry, `eval/baseline/offline.json` is
+committed as the current-schema baseline, and CI plus `docs/releasing.md`
+require `npm run eval:regression -- --current eval/results/matrix-offline/
+summary.json --baseline eval/baseline/offline.json`. Existing v1 summaries and
+reports remain readable; 1.5 ignores new scenario/baseline files. To roll back,
+remove `eval/baseline/offline.json` and the CI regression step.
+
 # 1.5.0 · 2026-12-26
 
 Scopes and policy packs gain optional `limits` (`requestsPerMinute`,
