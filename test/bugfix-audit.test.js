@@ -11,6 +11,7 @@ import { createExtensionHost } from '../lib/extension-host.js';
 import { readWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { installPack } from '../lib/packs.js';
+import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -96,4 +97,18 @@ test('bug 3: failed pack install restores an existing extension instead of delet
   assert.equal(stored.version, '1.0.0');
   const storedManifest = JSON.parse(await fs.readFile(path.join(root, 'extensions', 'shared-ext', 'manifest.json'), 'utf8'));
   assert.equal(storedManifest.version, '1.0.0');
+});
+
+test('bug 4: eval bundle verification rejects tasks whose data was blanked', async (t) => {
+  const root = await makeConfigRoot(t);
+  const bundle = await collectEvalBundle({ root, cwd: REPO, configPath: 'eval/matrix.offline.json' });
+  assert.equal((await verifyEvalBundle(bundle)).ok, true);
+  const tampered = structuredClone(bundle);
+  const task = tampered.tasks.find((item) => item.data !== null);
+  task.data = null;
+  task.sha256 = null;
+  tampered.hashes.tasks[task.spec] = null;
+  const report = await verifyEvalBundle(tampered);
+  assert.equal(report.ok, false);
+  assert.ok(report.problems.some((problem) => problem.includes('task data is missing: ' + task.spec)));
 });
