@@ -1924,3 +1924,36 @@ test('bug 70: corrupt matrix summary stops resume before deleting completed entr
   assert.equal(calls, 1);
   assert.equal(await fs.readFile(marker, 'utf8'), 'kept\n');
 });
+
+test('bug 71: proxy records upstream streaming error causes', async (t) => {
+  const upstream = http.createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: {"choices":[{"delta":{"content":"x"}}]}\n\n');
+    setTimeout(() => res.destroy(new Error('upstream boom')), 15);
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const logs = [];
+  const proxy = createKernelProxy({
+    upstream: `http://127.0.0.1:${upstream.address().port}`, port: 0,
+    logger: { info: (message) => logs.push(message) },
+  });
+  t.after(async () => {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  });
+  await proxy.listen();
+  const response = await fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'hello' }] }),
+  });
+  await assert.rejects(async () => {
+    for await (const _chunk of response.body) { /* consume until disconnect */ }
+  });
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline && proxy.stats.errors === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(proxy.stats.errors, 1);
+  assert.equal(proxy.stats.lastError?.stage, 'stream');
+  assert.ok(proxy.stats.lastError?.message);
+  assert.ok(logs.some((line) => /stream error:/.test(line)));
+});
