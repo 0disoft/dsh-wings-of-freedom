@@ -45,6 +45,7 @@ import { savePreset } from '../lib/presets.js';
 import { saveProfile } from '../lib/profile.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { readAuditLog } from '../lib/audit.js';
+import { createBackend } from '../lib/backends.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1956,4 +1957,20 @@ test('bug 71: proxy records upstream streaming error causes', async (t) => {
   assert.equal(proxy.stats.lastError?.stage, 'stream');
   assert.ok(proxy.stats.lastError?.message);
   assert.ok(logs.some((line) => /stream error:/.test(line)));
+});
+
+test('bug 72: openai/ollama backend errors preserve the network cause', async (t) => {
+  const probe = http.createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  const baseUrl = `http://127.0.0.1:${port}`;
+  for (const [mode, suffix] of [['openai', '/v1'], ['ollama', '']]) {
+    const backend = await createBackend({ ctx: null, cfg: { mode, baseUrl: baseUrl + suffix, model: 'm', timeoutMs: 1000 } });
+    await assert.rejects(() => backend.call({ prompt: 'hello' }), (error) => {
+      assert.match(error.message, /ECONNREFUSED/);
+      assert.equal(error.cause?.code, 'ECONNREFUSED');
+      return true;
+    });
+  }
 });
