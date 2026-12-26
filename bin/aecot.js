@@ -10,7 +10,7 @@
  *   dsh-wings export   --run RUNID [--format markdown|jsonl|json]
  *   dsh-wings prune    [--runs|--profiles|--jobs] [--keep N] [--days D] [--max-bytes B] [--dry-run] [--stale-claims]
  *   dsh-wings reindex  [--runs|--profiles]
- *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run]
+ *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
  *   dsh-wings doctor   [--profile P] [--json] [--self-test]
  *   dsh-wings selftest
@@ -334,6 +334,7 @@ async function main() {
         file: path.resolve(f.file),
         overwrite: bool(f.overwrite, false),
         dryRun: bool(f.dryRun, false),
+        includeSensitive: bool(f.includeSensitive, false),
         backupFile: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : undefined,
       });
       out(result);

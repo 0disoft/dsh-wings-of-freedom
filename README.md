@@ -256,7 +256,8 @@ files are skipped unless `restore --overwrite` is used, and
 `scope.local.txt` plus `apiKey`-like JSON fields are excluded unless
 `--include-sensitive` is passed. Backup v2 includes `wings.config.json`,
 `policy-pack.json`, referenced authorization files, and `session.key` only with
-`--include-sensitive`; `restore` accepts v1 and v2 bundles. Use
+`--include-sensitive`; `restore` accepts v1 and v2 bundles and requires
+`--include-sensitive` to restore sensitive entries. Use
 `dsh-wings backup --format-version 1` for a legacy 0.x rollback bundle. Use
 `--backup-out FILE` with `--overwrite` to
 save the current state before replacing it.

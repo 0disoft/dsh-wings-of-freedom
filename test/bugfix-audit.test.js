@@ -1288,3 +1288,39 @@ test('bug 44: bundle config references cannot expand restore into protected file
     await assert.rejects(() => fs.access(path.join(root, ...extraPath.split('/'))), { code: 'ENOENT' });
   }
 });
+
+test('bug 45: sensitive backup restore requires explicit caller opt-in', async (t) => {
+  const root = await tmp(t, 'wings-bug45-');
+  const data = Buffer.from('SECRET_NEW\n');
+  const bundle = {
+    format: 'wings-backup', version: 2, createdAt: new Date().toISOString(),
+    includes: { config: true, runs: false, profiles: false, sensitive: true },
+    manifest: [{ path: 'session.key', bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') }],
+    files: { 'session.key': data.toString('base64') },
+  };
+  await assert.rejects(() => restoreBackup({ root, bundle }), /includeSensitive/);
+  await assert.rejects(() => fs.access(path.join(root, 'session.key')), { code: 'ENOENT' });
+  const restored = await restoreBackup({ root, bundle, includeSensitive: true });
+  assert.ok(restored.restored.includes('session.key'));
+  assert.equal(await fs.readFile(path.join(root, 'session.key'), 'utf8'), 'SECRET_NEW\n');
+
+  const routeRoot = await makeConfigRoot(t);
+  const handle = attach({ fetch: async () => new Response('{}', { status: 200 }) }, { root: routeRoot, audit: false, watch: false });
+  t.after(() => handle.dispose());
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline', audit: false },
+    resolveRoot: () => routeRoot,
+    logger: quietLogger,
+    arm: handle.arm,
+    liveTransport: handle.live,
+    gate: handle.gate,
+    transport: handle,
+    instanceId: 'default',
+  });
+  t.after(() => routes.armSection?.dispose?.());
+  const denied = await callRoute(routes, 'POST', '/restore', { bundle });
+  assert.notEqual(denied.status, 200);
+  const allowed = await callRoute(routes, 'POST', '/restore', { bundle, overwrite: true, includeSensitive: true });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.wire));
+  assert.equal(await fs.readFile(path.join(routeRoot, 'session.key'), 'utf8'), 'SECRET_NEW\n');
+});

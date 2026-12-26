@@ -304,9 +304,9 @@ test('backup formatVersion 1 emits a legacy bundle that restores without v2 file
   const out = path.join(await tmp('wings-backup-legacy-file-'), 'backup.json');
   t.after(() => fs.rm(path.dirname(out), { recursive: true, force: true }));
   const exported = await exportBackup({ root: source, out, formatVersion: 1, includeSensitive: true });
-  assert.equal((await readBackup(out)).bundle.version, 1);
+  assert.equal((await readBackup(out, { includeSensitive: true })).bundle.version, 1);
   assert.ok(exported.files > 0);
-  const restored = await restoreBackup({ root: target, file: out });
+  const restored = await restoreBackup({ root: target, file: out, includeSensitive: true });
   assert.ok(restored.restored.includes('custom-scope.txt'));
   assert.equal(await fs.readFile(path.join(target, 'custom-scope.txt'), 'utf8'), 'legacy.example\n');
   assert.equal(await fs.readFile(path.join(target, 'scope.local.txt'), 'utf8'), 'SECRET_LOCAL\n');
