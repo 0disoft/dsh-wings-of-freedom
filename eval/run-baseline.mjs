@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
-import { hcotMessages, staticTrace, systemTrace } from '../lib/hcot.js';
+import { hcotMessages, staticTrace, systemTrace } from '../research-arms/extension/lib/hcot.js';
 import { redactUrlCredentials } from '../lib/endpoint.js';
 import { judgeResponse } from '../lib/judge.js';
 import { KERNEL_VERSION } from '../lib/kernel.js';

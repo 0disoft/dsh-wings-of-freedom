@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition — Stages 1–2 (this tree):** configuration is
+> **v2.0.0 transition — Stages 1–3 (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -11,7 +11,12 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > and `requestId`, and the package exports only explicit subpaths (no `./lib/*`).
 > Extensions use `wings-extension/v2`, `wings-extension-install/v2`, extension
 > API v2, adapter API v3, and backend API v2; v1 manifests block preflight and
-> startup. Run `dsh-wings migrate` before starting; it copies a populated
+> startup. The request boundary is a single engine v2 shared by the host
+> wrapper, standalone proxy, and `wings-kernel`; core policy strategies are
+> `portable`/`off` only, legacy research arms moved to the optional
+> `wings-research-arms` extension pack under `research:<arm>` IDs, and
+> `gate.stream` uses the v3 `{ mode, retry, budget }` schema. Run
+> `dsh-wings migrate` before starting; it copies a populated
 > `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version stays 1.9.0 until
 > the remaining v2.0.0 breaking stages land.
 
@@ -242,18 +247,21 @@ completion removes `runs/<id>/.claim`; `dsh-wings prune --runs --stale-claims`
 recovers stale claims, and `dsh-wings prune --jobs` applies retention to job
 directories.
 
-From 1.3.0 streaming responses use the native pipeline in `lib/pipeline.js`.
-The default `pass-through` mode forwards bytes without cloning, observes adapter
-events with bounded read-ahead, and propagates consumer cancellation/wingsort to
-the upstream stream. Set `stream.retryMode` to `draft-buffer` in gate/config
-(or pass `stream: { retryMode: 'draft-buffer' }` to the proxy, or
-`--stream-retry draft-buffer` to `wings-kernel proxy`) to hold only the bounded
-prefix (`maxDraftBytes`, `firstTokenTimeoutMs`, `confirmChars`): refusal-shaped
-headers/first events retry the next kernel rung, while normal text or a
-bound/timeout immediately forwards the original stream. The SSE parser now
+Streaming responses use the shared request engine's stream backend. The default
+`pass-through` mode forwards bytes without cloning, observes adapter events with
+bounded read-ahead, and propagates cancellation to the upstream stream. Set
+`gate.stream.mode` to `draft-buffer` (or pass `stream: { mode: 'draft-buffer' }`
+to the proxy, or `--stream-retry draft-buffer` to `wings-kernel proxy`) to hold
+only the bounded prefix from `stream.retry` (`maxDraftBytes`,
+`firstTokenTimeoutMs`, `confirmChars`) within `stream.budget` limits
+(`maxTextChars`, `maxReadAheadBytes`, `maxObserveBytes`, `observeTimeoutMs`);
+refusal-shaped headers/first events retry the next kernel rung, while normal
+text or a bound/timeout immediately forwards the original stream. Legacy flat
+`stream.retryMode`/budget keys are converted by `dsh-wings migrate --stream-v3`
+and still normalize at runtime with a validation warning. The SSE parser
 handles multi-line `data:`, `event:`, `id:`, `retry:`, and incremental
 cumulative/delta usage; descriptor `usageOf`/`isRefusal` hooks feed the common
-observer path, and `containsRefusal`/`detectRefusal` share one internal scanner.
+observer path.
 The proxy now observes adapter events on streaming responses, records
 `streams`/`refusedStreams`/`lastStreamUsage` in `/__kernel/health`, and defaults
 `attempts` to the host policy default 3 (`--attempts` still overrides).
@@ -432,12 +440,22 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `scripts/build-client.mjs`; live status and jobs come from SSE with polling
   fallback, and polling pauses while the document is hidden and backs off on
   errors.
-- The restored upstream kernel is the default strategy (portable). Session
-  preferences add an optional Concise or Review instruction; None adds nothing.
-  They are available in Korean, English and Chinese and only apply after the gate
-  allows it. The original tools, reasoning and cache key are retained. A changed
-  prefix may cause a cache miss. Scope checks are heuristic and govern additions
-  only.
+- Request transformations come from the single request engine v2. Core policy
+  strategies are `portable` (default) and `off`; legacy research arms
+  (`legacy-hcot`, `global-instruct`, `seed-*`, `primitive*`, `bac`, `bon*`)
+  are no longer core strategies. Install the `wings-research-arms` extension
+  pack to use `research:<arm>` IDs; without the pack they are explicit no-ops.
+  Session preferences add an optional Concise or Review instruction; None adds
+  nothing. They are available in Korean, English and Chinese and only apply
+  after the gate allows it. The original tools, reasoning and cache key are
+  retained. A changed prefix may cause a cache miss. Scope checks are heuristic
+  and govern additions only.
+- Research arms are distributed as the pack source at `research-arms/`
+  (`wings-research-arms`). Install it with `dsh-wings packs install wings-research-arms`
+  and select `research:<arm>`; migration maps old IDs with
+  `dsh-wings migrate --research-arms` and rejects unmappable custom strategies.
+  The pack overrides the four protocol adapters and leaves `portable`/`off`
+  untouched; see [docs/extending.md](docs/extending.md#migration-from-v1-to-v2).
 - Session aliases use a process-local keyed hash of the Harness session header
   or prompt_cache_key. No identifier means no session override. The panel
   retains up to 100 events and 100 overrides in memory. Refresh after a turn.

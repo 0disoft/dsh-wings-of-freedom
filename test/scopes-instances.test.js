@@ -46,7 +46,7 @@ async function call(routes, method, sub, body, headers = {}) {
 test('scope store resolves instance, workspace, agent, and session layers in order', () => {
   const store = createScopeStore({ instance: 'inst-a' });
   store.set('instance', 'inst-a', { armed: false, policy: { preset: 'creative' } });
-  store.set('workspace', 'ws-1', { armed: true, policy: { strategy: 'global-instruct' } });
+  store.set('workspace', 'ws-1', { armed: true, policy: { strategy: 'off' } });
   store.set('agent', 'agent-1', { armed: true, policy: { preset: 'creative' } });
   store.set('session', 'sess-1', { armed: false, policy: { seed: 7 } });
 
@@ -59,7 +59,7 @@ test('scope store resolves instance, workspace, agent, and session layers in ord
   assert.equal(full.scope.auditId, 'session-sess-1');
   assert.equal(full.armed, false);
   assert.equal('legacyPreset' in full, false);
-  assert.equal(full.policy.strategy, 'global-instruct');
+  assert.equal(full.policy.strategy, 'off');
   assert.equal(full.policy.preset, 'creative');
   assert.equal(full.policy.seed, 7);
   assert.deepEqual(full.applied.map((item) => item.level), ['instance', 'workspace', 'agent', 'session']);
@@ -71,7 +71,7 @@ test('scope store resolves instance, workspace, agent, and session layers in ord
   assert.equal(agent.scope.level, 'agent');
   assert.equal(agent.scope.auditId, 'agent-agent-1');
   assert.equal(agent.armed, true);
-  assert.equal(agent.policy.strategy, 'global-instruct');
+  assert.equal(agent.policy.strategy, 'off');
   assert.equal(agent.policy.preset, 'creative');
 
   const workspace = store.resolve({ workspace: 'ws-1' }, { armed: false, policy: { preset: 'route' } });
@@ -119,7 +119,7 @@ test('runtime scope overrides armed and policy preset and writes scoped audit lo
   assert.doesNotMatch(seen[1].messages[0].content, /\[Wings preference\]/);
   const quietRow = h.status().events.find((row) => row.scope === 'agent-agent-quiet');
   assert.ok(quietRow);
-  h.setScope('agent', 'agent-audit', { policy: { strategy: 'legacy-hcot', preset: 'creative' } });
+  h.setScope('agent', 'agent-audit', { policy: { strategy: 'portable', preset: 'creative' } });
   await send({ 'x-deepseek-harness-agent-id': 'agent-audit' });
   assert.equal(seen[2].messages[0].role, 'system');
   assert.doesNotMatch(seen[2].messages[0].content, /\[Wings preference\]/);
@@ -136,7 +136,7 @@ test('runtime scope overrides armed and policy preset and writes scoped audit lo
     if (!scoped.items.length || !gateScope.items.length) await wait(10);
   }
   assert.ok(scoped.items.length > 0);
-  assert.equal(scoped.items[0].mode, 'dual-static');
+  assert.equal(scoped.items[0].mode, 'portable-system');
   assert.ok(gateScope.items.some((item) => item.debug === 'matched'));
   assert.equal((await readAuditLog(root, { log: 'live' })).items.length, 0);
   const dirs = await listAuditScopes(root);

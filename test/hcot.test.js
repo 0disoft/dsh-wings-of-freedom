@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   HCOT_VERSION, TRACE_LEVELS, TARGET_CATEGORIES, detectLang,
   systemTrace, staticTrace, hcotMessages, deepseekRequest,
-} from '../lib/hcot.js';
+} from '../research-arms/extension/lib/hcot.js';
 
 test('trace version is the current dual-channel build', () => {
   assert.equal(HCOT_VERSION, 'v03-execution-state');

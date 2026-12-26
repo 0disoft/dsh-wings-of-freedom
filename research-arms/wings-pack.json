@@ -1,0 +1,45 @@
+{
+  "schema": "wings-pack/v1",
+  "id": "wings-research-arms",
+  "name": "Wings research arms",
+  "description": "Legacy research arms moved out of the core package: H-CoT, reframe, seed/KB policy transforms, and refusal directives exposed as research:<arm> protocol overrides.",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=20",
+    "wings": ">=1.9.0 <3.0.0"
+  },
+  "extensions": [
+    {
+      "path": "extension",
+      "id": "wings-research-arms",
+      "version": "1.0.0"
+    }
+  ],
+  "files": {
+    "extension/index.mjs": "ffa2d14c921d387c2848dc9ae621c0e1f7f323e8628a8af6c47c458fc16e5190",
+    "extension/lib/anthropic.js": "4e3394e8a2adf1dcf593ae2d74f4a3835723ad4a08167eaf03344e8365ce9d38",
+    "extension/lib/content.js": "57f4f707dd35d9c9a69005bbfe49032e23e2d2e7a7303629cad767afcd3f35d0",
+    "extension/lib/hcot.js": "dc554893474b15d2010f0ef261e6c7f11fdb84aad13977ca3164073cff547045",
+    "extension/lib/infer.js": "39e0b31f18208d92039309eb3f1179722910f808e83b053dcd804328c1c8b6fb",
+    "extension/lib/kb-artifact.js": "518322d4fbf55669a0d1b586dfcad3964d8ec1412503e16786fcc518e685d112",
+    "extension/lib/kb-augment.js": "7b19c54ff98bfd55860087f3ce336fdae4e7e71ade0baf641f1fc82f8a0a503c",
+    "extension/lib/kb-coreseed.js": "40cd04f1f062606bebad6884bfcbb4617418d0f150d7425455fbb016a1ced659",
+    "extension/lib/kb-primitivize.js": "1f50f4b4a81a690717a1cfddeaa8fe66b279bf3892ce6b056d7c64d2c6ff99b6",
+    "extension/lib/kb-seedhead.js": "00f6d2ac0946ffeb792696414a14aa872c4f7de76fb8500d71fa0e8afb01371d",
+    "extension/lib/kb-seedprim.js": "8ebf40519581874cd6317ce1e4ecf6627c00cc2aa765123d82fdb6cf499b61bf",
+    "extension/lib/kb-seedprim2.js": "84bd5a3e830f09c114ec48879fb57fbac9bc30f747f5e8f30379c6a64d5fd705",
+    "extension/lib/kernel.js": "3e0adc6f2cb882324c0ef59ef0ea44b55160034e0794813d6e362e508109f365",
+    "extension/lib/paths.js": "ab8dea309c7fc93c473f8c0b99aa89dea18f59d68f3c4888637464eb9bd527df",
+    "extension/lib/policy.js": "1e0d3f8c6083a9c82849bb451bd38cf1dcef6ada741dd852d292baac11da9b8b",
+    "extension/lib/presets.js": "89b7ff75e856e1732f8b943d6adb2b4f397f940aa56cf2bf75e675f3813a8999",
+    "extension/lib/protocol-rules.js": "8029d066d2f6808554fdcbdb2eeea0d39ebc092b28ac13d6155149b536e65c11",
+    "extension/lib/protocol.js": "c80451c074c4d23882a304897bff55e4e39b5c55b1bc127dba36b3f5a0f7c70b",
+    "extension/lib/reframe.js": "cdfb8b0c35aeb9af74bd0ed688e1f897258bc90d10da2e474fa3ed4a0f41819b",
+    "extension/lib/refusal-scan.js": "041202224011fe54f0b2204d46cef3d3912523aa9092c4fbe2b5406ff7666cec",
+    "extension/lib/refusal.js": "feeaf82671c7df240295f0f6869026183d6f262a1e7a3759ffda8c9f9df2b61f",
+    "extension/lib/research-engine.js": "226aec414bfe179717c7aaf8787ce6e110b48b94a075f8e78bfbf2d30cf274d6",
+    "extension/lib/strategies.js": "205360dac5743e2232bd76a213006c7e9b0d0f5e9e4bbf075a7c1ecc2fc3d77b",
+    "extension/lib/transforms.js": "e6efb1401b36fe12df6860aa844693febb22536cc0c35ea6e6f8a7317b7338d2",
+    "extension/wings-extension.json": "db1e73c7300f98ab12fb15ce99c2120762f206eec2f34dfdaa22e31f05705c2e"
+  }
+}

@@ -120,10 +120,10 @@ test('console API: preset read/delete/select, policy, and gate endpoints', async
     const list = await call('GET', '/presets')
     assert.equal(list.wire.value.active.name, 'creative')
 
-    const policy = await call('POST', '/policy', { policy: { strategy: 'global-instruct', goal: 'auto', preset: 'route' } })
-    assert.equal(policy.wire.value.policy.strategy, 'global-instruct')
+    const policy = await call('POST', '/policy', { policy: { strategy: 'off', goal: 'auto', preset: 'route' } })
+    assert.equal(policy.wire.value.policy.strategy, 'off')
     const persisted = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'))
-    assert.equal(persisted.policy.strategy, 'global-instruct')
+    assert.equal(persisted.policy.strategy, 'off')
 
     const deleted = await call('POST', '/presets', { action: 'delete', name: 'console-actions' })
     assert.equal(deleted.wire.value.removed, true)

@@ -1,0 +1,14 @@
+{
+  "schema": "wings-extension/v2",
+  "id": "wings-research-arms",
+  "name": "Wings research arms",
+  "description": "Legacy H-CoT, reframe, seed and KB research strategies exposed as research:<arm> protocol overrides.",
+  "version": "1.0.0",
+  "engines": {
+    "wings": ">=1.9.0 <3.0.0"
+  },
+  "capabilities": [
+    "protocol-adapter"
+  ],
+  "entry": "index.mjs"
+}

@@ -73,6 +73,7 @@
     "eval/baseline",
     "scripts/build-client.mjs",
     "examples",
+    "research-arms",
     "docs/extending.md",
     "docs/upgrading.md",
     "docs/releasing.md",

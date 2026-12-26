@@ -37,7 +37,7 @@ test('wings.config.json v3 overrides legacy root files and reports consistent po
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
     schemaVersion: 3,
     armed: true,
-    policy: { preset: 'deepseek', strategy: 'legacy-hcot', seed: 0 },
+    policy: { preset: 'deepseek', strategy: 'portable', seed: 0 },
     gate: { enforce: true, profile: 'lab', dryRun: false, onDeny: 'passthrough', retryAttempts: 2 },
     audit: { enabled: true, maxBytes: 4096, maxFiles: 2, retentionDays: 0, redactGoal: 'hash' },
     customField: { keep: true },
@@ -64,7 +64,7 @@ test('scopes and arm policy persist in wings.config.json across runtime restarts
   const host = hostWithMemory();
   const first = attach(host, { root, audit: false, watch: false });
   const keyBefore = await fs.readFile(path.join(root, 'session.key'), 'utf8');
-  await first.arm.setPolicy({ preset: 'creative', strategy: 'global-instruct' });
+  await first.arm.setPolicy({ preset: 'creative', strategy: 'portable' });
   first.setScope('agent', 'agent-persist', { armed: false, policy: { preset: 'creative' }, label: 'persisted' });
   first.dispose();
   const raw = readWingsConfig(root).config;
@@ -82,7 +82,7 @@ test('scopes and arm policy persist in wings.config.json across runtime restarts
 test('migrateRoot creates wings.config.json v3, a v2 rollback backup, and imports policy pack policy', async (t) => {
   const root = await tmp('wings-v3-migrate-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { strategy: 'legacy-hcot', preset: 'creative' } }));
+  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { strategy: 'portable', preset: 'creative' } }));
   await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ enforce: false }));
   await fs.writeFile(path.join(root, 'audit.json'), JSON.stringify({ enabled: true, maxBytes: 2048 }));
   await fs.writeFile(path.join(root, 'policy-pack.json'), JSON.stringify({ id: 'migrated-pack', version: 2, rules: { dryRun: true }, policy: { seed: 9 } }));
@@ -100,7 +100,7 @@ test('migrateRoot creates wings.config.json v3, a v2 rollback backup, and import
   const config = readWingsConfig(root).config;
   assert.equal(config.schemaVersion, 3);
   assert.equal(config.armed, false);
-  assert.equal(config.policy.strategy, 'legacy-hcot');
+  assert.equal(config.policy.strategy, 'portable');
   assert.equal(config.gate.enforce, false);
   assert.equal(config.audit.enabled, true);
   assert.deepEqual(config.policyPack, { file: 'policy-pack.json' });
@@ -120,11 +120,11 @@ test('policy pack policy values are validated and applied by config v3', async (
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
     schemaVersion: 3,
-    policy: { strategy: 'global-instruct', goal: 'auto', seed: 0, ticketMode: 'none', preset: 'route' },
+    policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none', preset: 'route' },
     policyPack: { id: 'inline-pack', version: 1, policy: { seed: 9 }, rules: { dryRun: true } },
   }));
   const config = resolveEffectiveConfig({ root, env: {} });
-  assert.equal(config.policy.strategy, 'global-instruct');
+  assert.equal(config.policy.strategy, 'portable');
   assert.equal(config.policy.seed, 9);
   assert.equal(config.gate.summary.dryRun, true);
 });

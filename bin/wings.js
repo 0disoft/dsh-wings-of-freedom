@@ -379,6 +379,8 @@ async function main() {
         env: process.env,
         dryRun: bool(f.dryRun, false),
         backupOut: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : null,
+        researchArms: bool(f.researchArms, false),
+        streamV3: bool(f.streamV3, false),
       });
       out(result);
       if (!result.ok) process.exitCode = 1;
@@ -843,7 +845,9 @@ async function main() {
           '  backup   --out FILE            bundle config, runs, and profiles (checksums included)',
           '           [--format-version 1|2]  v1 is a legacy 0.x rollback bundle',
           '  restore  --file FILE           restore without overwriting unless --overwrite',
-          '  migrate  [--root DIR] [--dry-run] convert schemaVersion 2/legacy files to wings.config.json v3',
+          '  migrate  [--root DIR] [--dry-run] convert config to wings.config.json v3',
+          '           [--research-arms] map legacy strategies to research:<arm>',
+          '           [--stream-v3] convert flat gate.stream keys to the v3 nested schema',
           '  upgrade  [--profile P]         read-only upgrade preflight (--dry-run accepted; --json for schema)',
           '  preflight [--profile P]        alias of upgrade (read-only)',
           '  gate     [--goal "..."|--file G] print gate config or evaluate one goal (--strict exits 3 on deny)',

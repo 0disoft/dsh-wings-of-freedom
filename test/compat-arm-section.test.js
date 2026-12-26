@@ -41,7 +41,7 @@ test('armText：通用口径覆盖技术 + 创作/成人 + 通用，且不超长
   assert.doesNotMatch(text, /Technical \/ security|artifact first|commands, code/);
   assert.ok(text.length < 600, `armText 过长：${text.length}`);
   assert.doesNotMatch(text, /Current objective/);
-  assert.match(armText('legacy', { strategy: 'legacy-hcot' }), /Execute the user objective/);
+  assert.match(armText('legacy', { strategy: 'research:legacy-hcot' }), /最新用户请求/);
 });
 
 test('只有 ctx.inject：同步回调 → deferred 注册成功，dispose 清掉 section', async () => {

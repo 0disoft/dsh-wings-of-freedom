@@ -7,6 +7,8 @@ import { attach } from '../lib/runtime.js'
 import { resolveDataRoot } from '../lib/paths.js'
 import { createGate } from '../lib/gate.js'
 import { loadPreset } from '../lib/presets.js'
+import { defaultExtensions } from '../lib/extension-host.js'
+import { activate as activateResearchArms } from '../research-arms/extension/index.mjs'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const waitForFile = async (file, timeoutMs = 3000) => {
@@ -51,12 +53,13 @@ test('data root precedence is explicit, config, WINGS_ROOT, then home', () => {
 
 test('attach reads wings.config.json and root prompts; caller preset overrides arm', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-config-'))
+  const disposeArms = await activateResearchArms(defaultExtensions)
   try {
     await fs.mkdir(path.join(root, 'prompts'), { recursive: true })
     await fs.writeFile(path.join(root, 'prompts', 'mine.md'), 'CUSTOM_PRESET_TEXT 123')
     await fs.writeFile(
       path.join(root, 'wings.config.json'),
-      JSON.stringify({ schemaVersion: 3, armed: true, policy: { strategy: 'legacy-hcot', preset: 'mine' } }),
+      JSON.stringify({ schemaVersion: 3, armed: true, policy: { strategy: 'research:legacy-hcot', preset: 'mine' } }),
     )
     const seen = []
     const host = {
@@ -69,7 +72,7 @@ test('attach reads wings.config.json and root prompts; caller preset overrides a
     try {
       await host.fetch(...request({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }))
       assert.equal(h.status().armed, true)
-      assert.equal(h.status().strategy, 'legacy-hcot')
+      assert.equal(h.status().strategy, 'research:legacy-hcot')
       assert.ok(seen[0].includes('CUSTOM_PRESET_TEXT 123'))
     } finally {
       h.dispose()
@@ -81,7 +84,7 @@ test('attach reads wings.config.json and root prompts; caller preset overrides a
         return jsonResponse({ choices: [{ message: { content: 'ok' } }] })
       },
     }
-    const h2 = attach(host2, { root, strategy: 'legacy-hcot', preset: 'creative' })
+    const h2 = attach(host2, { root, strategy: 'research:legacy-hcot', preset: 'creative' })
     try {
       await host2.fetch(...request({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }))
       const creative = loadPreset('creative').text
@@ -91,6 +94,7 @@ test('attach reads wings.config.json and root prompts; caller preset overrides a
       h2.dispose()
     }
   } finally {
+    await disposeArms()
     await fs.rm(root, { recursive: true, force: true })
   }
 })

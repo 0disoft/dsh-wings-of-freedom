@@ -68,6 +68,7 @@ test('API v2 serves only the versioned prefix and returns the v2 envelope', asyn
   assert.equal(meta.wire.value.versions.protocolAdapter, 3);
   assert.equal(meta.wire.value.versions.extensionHost, 2);
   assert.equal(meta.wire.value.versions.backend, 2);
+  assert.equal(meta.wire.value.versions.requestEngine, 'v2');
   assert.equal(meta.wire.value.versions.extensionManifest, 2);
   assert.ok(Array.isArray(meta.wire.value.routes));
   assert.ok(meta.wire.value.routes.some((route) => route.method === 'GET' && route.path === '/meta' && route.capability === 'owner'));
@@ -148,6 +149,7 @@ test('doctor reports API v2, extension host v2, adapter v3, and backend v2 contr
   assert.equal(report.contracts.versions.extensionHost, 2);
   assert.equal(report.contracts.versions.extensionManifest, 2);
   assert.equal(report.contracts.versions.backend, 2);
+  assert.equal(report.contracts.versions.requestEngine, 'v2');
   assert.equal(report.contracts.versions.runSchema, 1);
   assert.equal(report.contracts.versions.backup, 2);
   assert.equal(report.contracts.versions.jobSchema, 1);

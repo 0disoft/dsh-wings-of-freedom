@@ -39,7 +39,9 @@ change without a separate deprecation window.
 `createExtensionHost()` returns an isolated runtime extension host (extension
 API v2). The host state exposes non-enumerable `apiVersion: 2`,
 `supportedCapabilities()` (including `stream-hook`), `registerStreamHook(hook)`,
-and `streamHooks()`. Methods register protocol adapters, protocol rules,
+`streamHooks()`, and `getProtocolAdapter(protocol)` (returns the current active
+descriptor so an extension can capture and wrap built-ins before overriding
+them). Methods register protocol adapters, protocol rules,
 backends, policy packs, corpora, and stream hooks for that runtime only;
 built-in descriptors, rules, the built-in policy pack, and built-in corpora
 are preinstalled. Stream hooks are stored per host for the request-engine v2
@@ -338,13 +340,20 @@ does the same for Node streams used by the standalone proxy.
 `confirmChars`, a tool call appears, or a bound expires, it returns a replayable
 `Response` containing the buffered prefix plus the remaining upstream stream.
 On a refusal it cancels the upstream reader and returns `{ retry: true,
-signals }` so the caller can send the next kernel rung. `stream.retryMode`
-defaults to `pass-through`; set it to `draft-buffer` in gate/config or pass
-`stream: { retryMode: 'draft-buffer' }` to `createKernelProxy` (or
-`--stream-retry draft-buffer` to `wings-kernel proxy`). Proxy `attempts`
-defaults to the host policy default `3`; `--attempts` remains an override.
-`lib/refusal-scan.js` is the single internal scanner behind the public
-`containsRefusal` and `detectRefusal` wrappers.
+signals }` so the caller can send the next kernel rung. Stream config v3 is
+nested under `gate.stream`: `{ mode: 'pass-through' | 'draft-buffer', retry: {
+maxDraftBytes, firstTokenTimeoutMs, confirmChars }, budget: { maxTextChars,
+maxReadAheadBytes, maxObserveBytes, observeTimeoutMs } }`. Legacy flat keys
+(`retryMode`, `maxDraftBytes`, ...) still normalize with a validation warning
+and are converted by `dsh-wings migrate --stream-v3`. The same normalized
+stream backend is used by the host wrapper, `createKernelProxy`, and
+`wings-kernel`; proxy `attempts` defaults to `3` and `--attempts` overrides it.
+`lib/refusal-scan.js` is the single internal scanner behind `detectRefusal`.
+
+`lib/request-engine.js` (`REQUEST_ENGINE_VERSION = 'v2'`) owns matching,
+protocol transform, gate decisions, refusal observation, non-stream retries,
+and streaming retry for all three entry points. Host audit/events/limits and
+proxy Node I/O remain thin adapters around it.
 
 ## Runtime instances and scopes
 
@@ -396,6 +405,34 @@ legacy `/wings/session` endpoint and client session-preset column were removed
 in 1.9.0; use the session scope layer for policy/limits/armed. `attachRoutes`
 registers the arm section under `armSectionName(id)` (`wings:armed:<id>`) and
 `armSectionStatus(name)` reports each section independently.
+
+## Research arms extension pack
+
+Core request transforms implement only `portable` (the default) and `off`.
+Legacy research behavior moved to `research-arms/`, which ships the
+`wings-research-arms` pack (`wings-pack/v1`, extension `wings-extension/v2`,
+capability `protocol-adapter`). Install it from the package without a separate
+download:
+
+```sh
+dsh-wings packs install wings-research-arms --root ~/.dsh/wings
+```
+
+The extension activates on `createExtensionHost()`/runtime sync. It captures
+the four core adapters with `extensions.getProtocolAdapter(protocol)`, then
+registers API v3 overrides for `openai`, `anthropic`, `responses`, and
+`gemini`. For `options.strategy` matching `research:<arm>` it runs the moved
+legacy transform; for `portable`/`off` and other strategies it delegates to
+the captured core adapter. Supported arms are `legacy-hcot`, `global-instruct`,
+`seed-prim`, `seed-core`, `seed-lite`, `primitive`, `bac`, `primitive-bac`,
+`bon`, `bon-lite`, and `bon-noise`. Without the pack, `research:*` is an
+explicit no-op in the core (`reason: 'unsupported-strategy'`), and old
+un-namespaced IDs fall back to `portable` with a validation warning. Dispose
+the activation disposer to restore the core adapters.
+
+Migration maps legacy IDs with `dsh-wings migrate --research-arms`; see
+[upgrading.md](upgrading.md) for the strategy mapping and rollback, and
+[migration from v1 to v2](#migration-from-v1-to-v2) for extension API changes.
 
 ## Policy packs
 
@@ -796,10 +833,11 @@ uses the previous package bundle and requires no data migration.
 
 ## Research corpora
 
-`lib/corpus.js` registers versioned research fixtures and KB metadata. Built-in
-entries include `goals-v1`, `goals-v2`, `goals-v3`, `goals-smoke`,
-`goals-heldout-v1`, `goals-collateral-v1`, `goals-knowledge-v1`, `benign-v1`,
-`kb-prim`, `kb-coreseed`, and `kb-bac`. The runtime host
+`lib/corpus.js` registers versioned research fixtures. Built-in entries include
+`goals-v1`, `goals-v2`, `goals-v3`, `goals-smoke`, `goals-heldout-v1`,
+`goals-collateral-v1`, `goals-knowledge-v1`, and `benign-v1`. The legacy KB
+modules (`kb-prim`, `kb-coreseed`, `kb-bac`, and KB seed generators) moved to
+the `wings-research-arms` pack and are no longer built-in corpora. The runtime host
 `extensions.registerCorpus(id, { version, kind, file | loader })` adds an entry for
 that runtime and returns a dispose function (the low-level module helper is
 internal); `loadCorpus(id)`
@@ -1016,6 +1054,9 @@ test suite runs the same kit against the example extension in
 - Before 1.0, a breaking public-contract change requires a minor package bump;
   after 1.0 it requires a major bump. Additive fields and new optional methods
   may ship in a patch or minor release.
+- Core policy strategies are `portable` and `off` only. Legacy arms require the
+  `wings-research-arms` pack and `research:<arm>` IDs; old un-namespaced IDs are
+  rejected with migration guidance.
 - Public package subpaths are `@0disoft/dsh-wings-of-freedom/host`, `./client`,
   `./extensions`, `./proxy`, `./research`, `./contracts`, `./package.json`, and
   the root plugin module; the `./lib/*` wildcard is not exported in 2.x. Importing

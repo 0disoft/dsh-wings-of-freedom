@@ -51,11 +51,11 @@ test('createArm reload re-reads wings.config.json and resets when it disappears'
   const root = await tmpRoot();
   const arm = createArm({ root });
   await arm.ready();
-  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false, policy: { preset: 'creative', strategy: 'global-instruct' } }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false, policy: { preset: 'creative', strategy: 'portable' } }));
   await arm.reload();
   assert.equal(arm.armed, false);
   assert.equal(arm.policy.preset, 'creative');
-  assert.equal(arm.policy.strategy, 'global-instruct');
+  assert.equal(arm.policy.strategy, 'portable');
   assert.equal(arm.hasExplicitPreset, true);
 
   await fs.rm(path.join(root, 'wings.config.json'));

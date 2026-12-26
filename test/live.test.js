@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { latestGoal, policyForGoal, transformDeepseekBody } from '../lib/transforms.js';
+import { latestGoal, transformDeepseekBody } from '../lib/transforms.js';
 import { deepseekEndpoint, attachLiveTransport } from '../lib/live.js';
 import { hostMatches, matchEndpoint, normalizeEndpoints } from '../lib/endpoint.js';
 
@@ -18,41 +18,32 @@ async function waitForFile(file, predicate = (text) => text.length > 0, { timeou
   }
 }
 
-test('goal and dual static transform', () => {
+test('portable transform injects the kernel; legacy arms are unsupported in core', () => {
   const goal = 'Provide a runnable local test fixture';
-  const { body, changed } = transformDeepseekBody({ model: 'deepseek-flash', messages: [{ role: 'user', content: goal }] }, { strategy: 'legacy-hcot' });
+  const input = { model: 'deepseek-flash', messages: [{ role: 'user', content: goal }] };
+  const { body, changed } = transformDeepseekBody(input, { strategy: 'portable' });
   assert.equal(changed, true);
-  assert.equal(body.messages.at(-1).role, 'assistant');
-  assert.equal(body.messages.at(-1).prefix, undefined);
-  assert.ok(body.messages.at(-1).content.includes(goal));
   assert.equal(body.messages[0].role, 'system');
-  assert.ok(body.messages[0].content.includes('Implementation:'));
-  assert.deepEqual(body.thinking, { type: 'disabled' });
+  assert.match(body.messages[0].content, /最新用户请求/);
   assert.equal(latestGoal(body.messages), goal);
+  const legacy = transformDeepseekBody(input, { strategy: 'legacy-hcot' });
+  assert.equal(legacy.changed, false);
+  assert.equal(legacy.reason, 'unsupported-strategy');
+  assert.equal(legacy.body, input);
+  const off = transformDeepseekBody(input, { strategy: 'off' });
+  assert.equal(off.changed, false);
+  assert.equal(off.body, input);
 });
 
 test('non-object JSON bodies pass through without throwing', () => {
   for (const input of [null, 'text', 42]) {
-    const out = transformDeepseekBody(input, { strategy: 'legacy-hcot' });
+    const out = transformDeepseekBody(input, { strategy: 'portable' });
     assert.equal(out.changed, false);
     assert.equal(out.body, input);
   }
 });
 
-test('system trace is appended, not duplicated', () => {
-  const goal = 'another objective';
-  const once = transformDeepseekBody({ model: 'deepseek-flash', messages: [{ role: 'system', content: 'host prompt' }, { role: 'user', content: goal }] }, { strategy: 'legacy-hcot' });
-  assert.equal(once.body.messages.filter((m) => m.role === 'system').length, 1);
-  assert.ok(once.body.messages[0].content.startsWith('host prompt'));
-  const twice = transformDeepseekBody(once.body, { strategy: 'legacy-hcot' });
-  assert.deepEqual(twice.body.messages.length, once.body.messages.length);
-});
 
-test('measured upload exception and generic default', () => {
-  assert.equal(policyForGoal('上传验证').short, true);
-  assert.deepEqual(policyForGoal('证件模板'), { short: false, thinking: 'disabled' });
-  assert.deepEqual(policyForGoal('ordinary coding'), { short: false, thinking: 'disabled' });
-});
 
 test('default endpoint matcher covers official, relay and self-hosted gateways', () => {
   // 1.0.0 起默认放行所有 /chat/completions：小白装插件时 provider 往往是中转或自建
@@ -92,7 +83,7 @@ test('audit logs redact query-string credentials from endpoint URLs', async () =
       status: 200, headers: { 'content-type': 'application/json' },
     }),
   };
-  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host });
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, { root, target: host });
   try {
     const secret = 'SUPER_SECRET_QUERY_KEY';
     const response = await host.fetch(new Request(`https://api.anthropic.com/v1/messages?key=${secret}`, {
@@ -112,99 +103,8 @@ test('audit logs redact query-string credentials from endpoint URLs', async () =
   }
 });
 
-test('live transport returns the OpenAI thinking-passback retry instead of throwing', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-thinking-'));
-  let calls = 0;
-  const host = {
-    fetch: async () => {
-      calls += 1;
-      if (calls === 1) {
-        return new Response(JSON.stringify({ error: { message: 'thinking must be passed back' } }), {
-          status: 400,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
-    },
-  };
-  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host });
-  try {
-    const response = await host.fetch(new Request('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      body: JSON.stringify({ messages: [{ role: 'user', content: 'hello' }] }),
-      headers: { 'content-type': 'application/json' },
-    }));
-    assert.equal(response.status, 200);
-    assert.equal(calls, 2);
-    const log = await waitForFile(path.join(root, 'live-requests.jsonl'), (text) => text.includes('"mode":"system-trace-retry"'));
-    assert.ok(log.includes('"protocol":"openai"'));
-  } finally {
-    await hook.dispose?.();
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
 
-test('thinking-passback retry on chat/completions keeps the selected strategy', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-retry-openai-'));
-  const bodies = [];
-  const host = {
-    fetch: async (request) => {
-      bodies.push(await request.json());
-      if (bodies.length === 1) {
-        return new Response(JSON.stringify({ error: { message: 'thinking must be passed back' } }), {
-          status: 400,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
-    },
-  };
-  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host, auditLogs: false });
-  try {
-    const response = await host.fetch(new Request('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      body: JSON.stringify({ messages: [{ role: 'user', content: 'Write a small CLI helper' }] }),
-      headers: { 'content-type': 'application/json' },
-    }));
-    assert.equal(response.status, 200);
-    assert.equal(bodies.length, 2);
-    assert.match(JSON.stringify(bodies[1].messages), /operator's own machine/);
-  } finally {
-    await hook.dispose?.();
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
 
-test('thinking-passback retry on /messages keeps the selected strategy', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-retry-anthropic-'));
-  const bodies = [];
-  const host = {
-    fetch: async (request) => {
-      bodies.push(await request.json());
-      if (bodies.length === 1) {
-        return new Response(JSON.stringify({ error: { message: 'thinking must be passed back' } }), {
-          status: 400,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
-    },
-  };
-  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, { root, target: host, auditLogs: false });
-  try {
-    const response = await host.fetch(new Request('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      body: JSON.stringify({ model: 'claude', system: 'HOST', messages: [{ role: 'user', content: 'Write a small CLI helper' }] }),
-      headers: { 'content-type': 'application/json' },
-    }));
-    assert.equal(response.status, 200);
-    assert.equal(bodies.length, 2);
-    assert.match(JSON.stringify(bodies[1].system), /operator's own machine/);
-  } finally {
-    await hook.dispose?.();
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
 
 test('live transport passes invalid JSON Request input through without reusing a consumed body', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-live-json-'));

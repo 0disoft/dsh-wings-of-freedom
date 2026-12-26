@@ -8,7 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transformResponsesBody, transformGeminiBody } from '../lib/protocol.js';
+import { transformResponsesBody, transformGeminiBody } from '../research-arms/extension/lib/protocol.js';
 import { resolvePresetFor } from '../lib/presets.js';
 import { createGate } from '../lib/gate.js';
 import { anthropicGoal } from '../lib/anthropic.js';

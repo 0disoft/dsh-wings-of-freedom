@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_KERNEL_TEXT, KERNEL_VERSION } from '../lib/kernel.js';
-import { transformForUrl } from '../lib/adapters.js';
+import { createRequestEngine, resolveRequestId } from '../lib/request-engine.js';
 import { createKernelProxy, DEFAULT_ATTEMPTS } from '../lib/proxy.js';
 import { protocolRuleEntries, redactUrlCredentials } from '../lib/endpoint.js';
 import { createExtensionHost, defaultExtensions } from '../lib/extension-host.js';
@@ -80,9 +80,12 @@ try {
       let data = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => resolve(data));
     });
     const input = JSON.parse(raw);
-    const request = input.body ? input : { body: input, url: flags.url, protocol: flags.protocol };
-    const incomingId = typeof flags.requestId === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(flags.requestId) ? flags.requestId : null;
-    print({ ...transformForUrl(request, { enabled: flags.off !== true, text: flags.text }), requestId: incomingId ?? randomUUID() });
+    const engine = createRequestEngine();
+    const url = input.body ? (input.url ?? flags.url) : flags.url;
+    const protocol = input.body ? (input.protocol ?? flags.protocol) : flags.protocol;
+    const body = input.body ? input.body : input;
+    const transformed = engine.transformUrl(url, body, { enabled: flags.off !== true, text: flags.text, protocol });
+    print({ ...transformed, requestId: resolveRequestId(flags.requestId, randomUUID) });
   } else if (command === 'proxy') {
     const proxy = createKernelProxy({
       upstream: flags.upstream ?? process.env.WINGS_UPSTREAM,

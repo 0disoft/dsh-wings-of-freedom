@@ -1,5 +1,113 @@
 # Upgrading
 
+## v2.0.0 Stage 3 — request engine v2, stream schema v3, research pack
+
+Stage 3 replaces the duplicated host/proxy request paths with one request
+engine and moves legacy research arms out of the core package. It builds on
+Stages 1 and 2; the package version stays 1.9.0 until the remaining v2.0.0
+stages land.
+
+- `lib/request-engine.js` (`REQUEST_ENGINE_VERSION: "v2"`) owns endpoint/rule
+  matching, protocol adapter dispatch, gate decisions, refusal observation,
+  non-stream retries, and streaming draft-buffer retries. `lib/live.js` and
+  `lib/proxy.js` are thin adapters over the engine; `wings-kernel transform` and
+  `wings-kernel proxy` use the same engine.
+- Legacy Anthropic buffering/retry and H-CoT dual-static paths are removed.
+  The portable kernel retry is the single retry contract; adapter overrides
+  receive the selected strategy plus `attempt`/`kernelText`.
+- Core `policy.strategy` accepts only `portable` and `off`. Legacy IDs
+  (`legacy-hcot`, `global-instruct`, `seed-prim`, `seed-core`, `seed-lite`,
+  `primitive`, `bac`, `primitive-bac`, `bon`, `bon-lite`, `bon-noise`) fall
+  back to `portable` with a validation warning until migrated.
+- Legacy research behavior now lives in the `wings-research-arms` extension
+  pack (`research-arms/` in this package). Install it before relying on legacy
+  arms, then use namespaced strategy IDs such as `research:legacy-hcot` and
+  `research:seed-prim`. The pack overrides the four protocol adapters,
+  delegates `portable`/`off` to the core, and uses extension API v2.
+- `gate.stream` uses the stream schema v3 `{ mode, retry, budget }` shape. Flat
+  legacy keys (`retryMode`, `maxDraftBytes`, `firstTokenTimeoutMs`,
+  `confirmChars`, `maxTextChars`, `maxReadAheadBytes`, `maxObserveBytes`,
+  `observeTimeoutMs`) still normalize at runtime and produce a validation
+  warning; convert them with `dsh-wings migrate --stream-v3`.
+
+### Stream schema comparison
+
+| Legacy flat key | Stream v3 field | Default |
+| --- | --- | --- |
+| `retryMode` | `mode` (`pass-through`/`draft-buffer`) | `pass-through` |
+| `maxDraftBytes` | `retry.maxDraftBytes` | `65536` |
+| `firstTokenTimeoutMs` | `retry.firstTokenTimeoutMs` | `2000` |
+| `confirmChars` | `retry.confirmChars` | `48` |
+| `maxTextChars` | `budget.maxTextChars` | `65536` |
+| `maxReadAheadBytes` | `budget.maxReadAheadBytes` | `262144` |
+| `maxObserveBytes` | `budget.maxObserveBytes` | `4194304` |
+| `observeTimeoutMs` | `budget.observeTimeoutMs` | `120000` |
+
+Example: `{"retryMode":"draft-buffer","maxDraftBytes":4096}` becomes
+`{"mode":"draft-buffer","retry":{"maxDraftBytes":4096},"budget":{...}}`.
+
+### Strategy mapping
+
+| Legacy strategy | v2 strategy |
+| --- | --- |
+| `portable` | `portable` |
+| `off` | `off` |
+| `legacy-hcot` | `research:legacy-hcot` |
+| `global-instruct` | `research:global-instruct` |
+| `seed-prim` | `research:seed-prim` |
+| `seed-core` | `research:seed-core` |
+| `seed-lite` | `research:seed-lite` |
+| `primitive`, `bac`, `primitive-bac`, `bon`, `bon-lite`, `bon-noise` | `research:<same>` |
+
+### Procedure
+
+1. Stop the host and back up the data root. Run a dry-run preflight and compare
+   the stream/retry settings that would change:
+
+   ```sh
+   dsh-wings preflight --profile web --json
+   dsh-wings backup --out ~/wings-pre-2.0.0-stage3.json
+   dsh-wings migrate --dry-run --research-arms --stream-v3
+   ```
+
+   `--research-arms` maps known legacy strategies to `research:<arm>` and
+   reports unmappable custom strategies as errors. `--stream-v3` converts flat
+   stream keys to the canonical nested schema and reports the before/after
+   comparison in `streamMigration` and warnings.
+
+2. If legacy arms are needed, install the bundled pack before selecting them:
+
+   ```sh
+   dsh-wings packs install wings-research-arms --root ~/.dsh/wings
+   ```
+
+   The pack is installed from the package's `research-arms/` source under
+   `<root>/packs/wings-research-arms/<version>/`; it is not loaded by default.
+
+3. Apply migration, then verify:
+
+   ```sh
+   dsh-wings migrate --research-arms --stream-v3
+   dsh-wings doctor --json
+   ```
+
+   `wings.config.json` keeps schemaVersion 3; only the policy strategy and
+   `gate.stream` shape change. Reinstall the package and restart the host after
+   migration.
+
+4. Update code that imported removed research modules or legacy exports.
+   `lib/hcot.js`, `lib/reframe.js`, `lib/infer.js`, `lib/refusal.js`,
+   `lib/research-engine.js`, and `lib/kb-*.js` are package-internal and no
+   longer exist in the core; use the research pack or the public
+   `./research`/`./extensions` contracts instead. See
+   [extending.md](extending.md#migration-from-v1-to-v2) for extension changes.
+
+5. Roll back by stopping the host, restoring the Stage 2/1.9.0 package and the
+   pre-upgrade backup, and removing converted `research:*` strategy values and
+   the stream v3 nested fields (the 1.9.0 line only understands the flat shape).
+   Research pack files under `<root>/packs/` are not read by 1.9.0; back them up
+   or reinstall the pack after upgrading again.
+
 ## v2.0.0 Stage 2 — public contracts v2
 
 This tree also ships Stage 2 of the v2.0.0 transition. It supersedes the Stage 1

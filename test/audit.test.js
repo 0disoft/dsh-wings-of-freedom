@@ -184,7 +184,7 @@ test('live transport honors audit config, correlates IDs, and hashes goals', asy
       status: 200, headers: { 'content-type': 'application/json' },
     }),
   };
-  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, {
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, {
     root,
     target: host,
     audit: { enabled: true, maxBytes: 1024 * 1024, maxFiles: 2, retentionDays: 0 },
@@ -203,9 +203,9 @@ test('live transport honors audit config, correlates IDs, and hashes goals', asy
   }
   const live = await readAuditLog(root, { log: 'live', limit: 10 });
   const gate = await readAuditLog(root, { log: 'gate', limit: 10 });
-  const injected = live.items.find((item) => item.mode === 'dual-static');
+  const injected = live.items.find((item) => item.mode === 'portable-system');
   const matched = gate.items.find((item) => item.debug === 'matched');
-  assert.ok(injected, 'expected a request log row');
+  assert.ok(injected, 'expected a portable request log row');
   assert.ok(matched, 'expected a matched gate audit row');
   assert.equal(injected.requestId, matched.requestId);
   assert.equal(injected.goal, hashOf(goal));

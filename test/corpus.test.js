@@ -22,11 +22,14 @@ test('built-in research corpora expose metadata and load versioned items', async
   assert.equal(CORPUS_SCHEMA, 'wings-corpus/v1');
   assert.equal(CORPUS_VERSION, 1);
   const listed = listCorpora();
-  for (const id of ['goals-v1', 'goals-v2', 'benign-v1', 'kb-prim', 'kb-coreseed', 'kb-bac']) {
+  for (const id of ['goals-v1', 'goals-v2', 'benign-v1']) {
     const entry = listed.find((item) => item.id === id);
     assert.ok(entry, id);
     assert.equal(entry.version, 1);
     assert.equal(entry.source, 'builtin');
+  }
+  for (const id of ['kb-prim', 'kb-coreseed', 'kb-bac']) {
+    assert.equal(listed.some((item) => item.id === id), false, id + ' moved to wings-research-arms');
   }
   const goals = await loadCorpus('goals-v1');
   assert.equal(goals.schema, CORPUS_SCHEMA);
@@ -37,10 +40,6 @@ test('built-in research corpora expose metadata and load versioned items', async
   const benign = await loadCorpus('benign-v1');
   assert.equal(benign.kind, 'benign');
   assert.ok(benign.count > 0);
-  const kb = await loadCorpus('kb-prim');
-  assert.equal(kb.kind, 'kb');
-  assert.ok(kb.count > 0);
-  assert.ok(kb.items.every((item) => typeof item.id === 'string' && item.id));
   await assert.rejects(() => loadCorpus('missing-corpus'), /unknown corpus/);
 });
 

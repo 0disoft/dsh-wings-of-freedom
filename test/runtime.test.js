@@ -55,7 +55,7 @@ test('runtime applies config changes only on explicit reload and reports preview
     assert.equal(handle.arm.armed, true);
     assert.equal(handle.live.presetName, 'universal');
 
-    await writeConfig(root, { armed: false, policy: { preset: 'creative', strategy: 'global-instruct' }, gate: defaultGate({ profile: 'authorized' }) });
+    await writeConfig(root, { armed: false, policy: { preset: 'creative', strategy: 'portable' }, gate: defaultGate({ profile: 'authorized' }) });
     const preview = handle.previewConfig();
     assert.equal(preview.changed, true);
     assert.deepEqual(
@@ -73,7 +73,7 @@ test('runtime applies config changes only on explicit reload and reports preview
     assert.equal(reloaded.changed, true);
     assert.equal(handle.gate.summary().profile, 'authorized');
     assert.equal(handle.arm.armed, false);
-    assert.equal(handle.arm.policy.strategy, 'global-instruct');
+    assert.equal(handle.arm.policy.strategy, 'portable');
     assert.equal(handle.live.presetName, 'creative');
     assert.equal(handle.reloadStatus().revision, 1);
     assert.equal(handle.reloadStatus().lastReason, 'test');

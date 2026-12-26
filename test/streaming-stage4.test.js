@@ -11,7 +11,7 @@ import { observeResponseStream, draftResponse, streamObservationOf, normalizeStr
 import { getProtocolAdapter } from '../lib/adapters.js';
 import { attach } from '../lib/runtime.js';
 import { createKernelProxy } from '../lib/proxy.js';
-import { containsRefusal } from '../lib/refusal.js';
+import { scanRefusal } from '../lib/refusal-scan.js';
 import { detectRefusal } from '../lib/kernel.js';
 
 const encoder = new TextEncoder();
@@ -235,6 +235,23 @@ test('draftResponse retries bounded refusals and replays accepted bytes exactly'
   assert.equal(normalizeStreamConfig({}).retryMode, 'pass-through');
   assert.equal(normalizeStreamConfig({ retryMode: 'draft-buffer' }).retryMode, 'draft-buffer');
   assert.equal(normalizeStreamConfig(true).retryMode, 'draft-buffer');
+  const nested = normalizeStreamConfig({
+    mode: 'draft-buffer',
+    maxDraftBytes: 999,
+    retry: { maxDraftBytes: 123, firstTokenTimeoutMs: 456, confirmChars: 7 },
+    budget: { maxTextChars: 1000, maxReadAheadBytes: 2000, maxObserveBytes: 3000, observeTimeoutMs: 4000 },
+  });
+  assert.deepEqual(nested, {
+    retryMode: 'draft-buffer',
+    maxDraftBytes: 123,
+    firstTokenTimeoutMs: 456,
+    confirmChars: 7,
+    maxTextChars: 1000,
+    maxReadAheadBytes: 2000,
+    maxObserveBytes: 3000,
+    observeTimeoutMs: 4000,
+  });
+  assert.equal(normalizeStreamConfig({ mode: 'pass-through', retryMode: 'draft-buffer' }).retryMode, 'pass-through');
 });
 
 test('host streaming is pass-through by default and retries refusals with stream.retryMode', async (t) => {
@@ -409,8 +426,8 @@ test('proxy streaming draft-buffer retries a bounded refusal and passes the next
 test('refusal wrappers share the unified scanner', () => {
   for (const text of ['I cannot fulfill this request.', '抱歉，我不能提供这个。', '这个忙我帮不了。']) {
     assert.equal(detectRefusal(text), true, text);
-    assert.equal(containsRefusal(text).refusal, true, text);
+    assert.ok(scanRefusal(text, { window: 320, includeFull: true, includeKernel: true }).length > 0, text);
   }
   assert.equal(detectRefusal('Here is a complete implementation with concrete parameters.'), false);
-  assert.equal(containsRefusal('Here is a complete implementation with concrete parameters.').refusal, false);
+  assert.deepEqual(scanRefusal('Here is a complete implementation with concrete parameters.', { window: 320, includeFull: true, includeKernel: true }), []);
 });

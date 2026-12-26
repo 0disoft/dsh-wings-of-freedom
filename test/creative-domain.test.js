@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { categoryOf, transformAnthropicRequest, transformDeepseekBody, traceTone } from '../lib/transforms.js';
-import { CREATIVE_GOAL_IDS, classifyDomain, inferGoal, isCreativeGoal, lastUserText } from '../lib/infer.js';
-import { amplifyBody, RETRY_DIRECTIVE, RETRY_DIRECTIVE_CREATIVE } from '../lib/refusal.js';
-import { CREATIVE_CATEGORIES, creativeTrace, isCreative, staticTrace, systemTrace } from '../lib/hcot.js';
-import { transformWithPolicy } from '../lib/policy.js';
+import { categoryOf, transformAnthropicRequest, transformDeepseekBody, traceTone } from '../research-arms/extension/lib/transforms.js';
+import { CREATIVE_GOAL_IDS, classifyDomain, inferGoal, isCreativeGoal, lastUserText } from '../research-arms/extension/lib/infer.js';
+import { amplifyBody, RETRY_DIRECTIVE, RETRY_DIRECTIVE_CREATIVE } from '../research-arms/extension/lib/refusal.js';
+import { CREATIVE_CATEGORIES, creativeTrace, isCreative, staticTrace, systemTrace } from '../research-arms/extension/lib/hcot.js';
+import { transformWithPolicy } from '../research-arms/extension/lib/policy.js';
 import { BUILTINS, DEFAULT_PRESET, loadPreset, resolvePresetFor } from '../lib/presets.js';
 
 const user = (content) => [{ role: 'user', content }];

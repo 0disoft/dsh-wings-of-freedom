@@ -1,3 +1,48 @@
+# v2.0.0 development — Stage 3 (unreleased)
+
+Stage 3 unifies the request/streaming engine and moves legacy research arms
+into an optional extension pack. This is a breaking change; the package
+version stays 1.9.0 until the remaining v2.0.0 stages land.
+
+- `lib/request-engine.js` (`REQUEST_ENGINE_VERSION = 'v2'`) owns endpoint/rule
+  matching, protocol adapter dispatch, gate decisions, refusal observation,
+  non-stream retries, and streaming draft-buffer retries. Host `lib/live.js`,
+  standalone `lib/proxy.js`, and `wings-kernel transform|proxy` are thin
+  adapters over the shared Web Request/Response engine. Legacy Anthropic rich
+  buffering/retry and H-CoT dual-static paths are removed. `lib/pipeline.js`
+  stream primitives stay the shared stream backend and now expose `onUpdate`;
+  `lib/stream.js` remains the shared SSE parser.
+- Core `policy.strategy` accepts only `portable` and `off`. Legacy IDs
+  (`legacy-hcot`, `global-instruct`, `seed-prim`, `seed-core`, `seed-lite`,
+  `primitive*`, `bac`, `bon*`) fall back to `portable` with migration warnings.
+  `lib/policy.js`, `lib/transforms.js`, and `lib/protocol.js` implement
+  portable/off only; unknown strategies return `reason: 'unsupported-strategy'`.
+- Legacy research assets (`lib/hcot.js`, `lib/reframe.js`, `lib/infer.js`,
+  `lib/refusal.js`, `lib/research-engine.js`, `lib/kb-*.js`, legacy transforms
+  and policy/refusal logic) moved into the self-contained `research-arms/`
+  pack source (`wings-research-arms`, extension API v2). The pack captures the
+  four core adapters through `extensions.getProtocolAdapter()` and overrides
+  them only for `research:<arm>` strategies; `portable`/`off` delegate to the
+  core. The `wings-research-arms` source alias lets
+  `dsh-wings packs install wings-research-arms` install the bundled pack. Core
+  KB corpora were removed; the six AE-CoT research tools remain under
+  `./research`.
+- Extension host v2 adds `getProtocolAdapter(protocol)` for adapter wrapping.
+  `lib/answer.js` inlines `responseText`; `lib/corpus.js` keeps goals/benign
+  built-ins only.
+- Stream config v3 uses `gate.stream { mode, retry, budget }`; legacy flat
+  `retryMode`/`maxDraftBytes`/... keys still normalize with a validation
+  warning. `dsh-wings migrate --stream-v3` converts them and reports a
+  before/after `streamMigration` summary; `--research-arms` maps known legacy
+  strategy IDs to `research:<arm>` and reports unmappable custom strategies as
+  errors. Migration handles existing v3 configs as well as v2/legacy roots.
+- Client policy UI lists `portable`/`off` and preserves a loaded `research:*`
+  value; legacy research fields appear only for research strategies. Docs,
+  support matrix, upgrading guide, README, and changelog updated.
+- Tests: legacy transform/policy/pack tests moved or retargeted; proxy/host/CLI
+  engine coverage updated. Contract checks: `test/stage3.test.js`; full suite
+  remains green.
+
 # v2.0.0 development — Stage 2 (unreleased)
 
 Stage 2 replaces the public compatibility surfaces with contract v2. This is a

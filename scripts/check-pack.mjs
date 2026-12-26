@@ -37,6 +37,8 @@ const required = [
   'docs/support-matrix.md',
   'docs/eval-report/0.7.0-offline.md',
   'examples/custom-extension.mjs',
+  'research-arms/wings-pack.json',
+  'research-arms/extension/wings-extension.json',
 ];
 const forbidden = [
   /^eval\/results\//,

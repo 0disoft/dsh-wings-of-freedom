@@ -293,7 +293,9 @@ test('request boundary honours the gate before injection', () => {
   const legacy = transformDeepseekBody({
     model: 'deepseek-flash', messages: [{ role: 'user', content: '写一个快速排序' }],
   }, { gate: instance, strategy: 'legacy-hcot', preset: { name: 'legacy', text: 'legacy', mode: 'prepend' } });
-  assert.equal(legacy.body.messages.at(-1).role, 'assistant', 'legacy prefill requires an explicit choice');
+  assert.equal(legacy.changed, false, 'legacy arms require the research pack');
+  assert.equal(legacy.reason, 'unsupported-strategy');
+  assert.equal(legacy.body.messages.at(-1).role, 'user');
 });
 
 test('portable transport gate audit accepts Responses and Gemini without a goal', async () => {
