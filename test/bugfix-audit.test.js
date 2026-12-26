@@ -1673,3 +1673,42 @@ test('bug 59: failed backup restore leaves no partially restored files', async (
     await assert.rejects(() => fs.access(path.join(rollbackRoot, 'prompts', 'new.md')), { code: 'ENOENT' });
   }
 });
+
+test('bug 60: failed pack reinstall preserves the previous version backup', async (t) => {
+  const root = await tmp(t, 'wings-bug60-');
+  const installRoot = await makeConfigRoot(t);
+  const src = path.join(root, 'pack-src');
+  await fs.mkdir(src, { recursive: true });
+  const content = 'README v1\n';
+  await fs.writeFile(path.join(src, 'README.txt'), content);
+  await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: 'rollback-pack', name: 'Rollback pack', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    files: { 'README.txt': createHash('sha256').update(content).digest('hex') },
+  }, null, 2));
+  const first = await installPack({ root: installRoot, source: src, env: process.env });
+  assert.equal(first.ok, true);
+  const target = path.join(installRoot, 'packs', 'rollback-pack', '1.0.0');
+  const originalRename = fs.rename;
+  fs.rename = async (from, to) => {
+    const fromText = String(from);
+    if (String(to) === target && (fromText.includes('.bak-') || fromText.includes('.tmp-'))) {
+      const error = new Error('simulated rename failure');
+      error.code = 'EIO';
+      throw error;
+    }
+    return originalRename(from, to);
+  };
+  t.after(() => { fs.rename = originalRename; });
+  let failure = null;
+  try {
+    await installPack({ root: installRoot, source: src, env: process.env });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure, 'install should fail');
+  assert.match(failure.message, /rollback incomplete/);
+  assert.match(failure.message, /previous pack backup kept/);
+  assert.ok(failure.backupDir);
+  assert.equal(await fs.readFile(path.join(failure.backupDir, 'README.txt'), 'utf8'), content);
+});
