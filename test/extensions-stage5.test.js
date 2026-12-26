@@ -420,6 +420,54 @@ test('runtime instances isolate persisted extensions and expose them via the API
   assert.equal(inMemory.protocolAdapterNames().includes('echo'), false);
 });
 
+test('syncInstalled loads configured extensions when dependents precede dependencies', async (t) => {
+  const root = await makeConfigRoot(t);
+  const base = await makeExtensionDir(t, 'sync-base', { capabilities: ['protocol-adapter', 'protocol-rule'] }, adapterSource());
+  const child = await makeExtensionDir(t, 'sync-child', {
+    capabilities: ['backend'],
+    dependencies: { 'sync-base': '^1.0.0' },
+  }, [
+    'export function activate(extensions) {',
+    "  return extensions.registerBackend('sync-child', async () => ({ describe: () => 'sync-child', call: async () => ({ text: 'ok' }) }));",
+    '}',
+  ].join('\n'));
+  const seed = createExtensionHost({ root, instanceId: 'default' });
+  await installExtension({ extensions: seed, source: base, root, env: process.env, createHost: createExtensionHost });
+  await installExtension({ extensions: seed, source: child, root, env: process.env, createHost: createExtensionHost });
+  const config = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
+  config.extensions.items.reverse();
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify(config, null, 2));
+  const host = createExtensionHost({ root, instanceId: 'default' });
+  const sync = await host.syncInstalled({ root, env: process.env, createHost: createExtensionHost });
+  assert.deepEqual([...sync.loaded].sort(), ['sync-base', 'sync-child']);
+  assert.deepEqual(sync.failed, []);
+  assert.ok(host.protocolAdapterNames().includes('dep-base'));
+  assert.ok(host.backendNames().includes('sync-child'));
+});
+
+test('syncInstalled records failed extensions while loading independent ones', async (t) => {
+  const root = await makeConfigRoot(t);
+  const good = await makeExtensionDir(t, 'sync-good', { capabilities: ['protocol-adapter', 'protocol-rule'] }, adapterSource());
+  const orphan = await makeExtensionDir(t, 'sync-orphan', {
+    capabilities: ['backend'],
+    dependencies: { 'missing-base': '^1.0.0' },
+  }, [
+    'export function activate(extensions) {',
+    "  return extensions.registerBackend('sync-orphan', async () => ({ describe: () => 'sync-orphan', call: async () => ({ text: 'ok' }) }));",
+    '}',
+  ].join('\n'));
+  const seed = createExtensionHost({ root, instanceId: 'default' });
+  await installExtension({ extensions: seed, source: good, root, env: process.env, createHost: createExtensionHost });
+  await installExtension({ extensions: seed, source: orphan, root, env: process.env, checkDependencies: false, createHost: createExtensionHost });
+  const host = createExtensionHost({ root, instanceId: 'default' });
+  const sync = await host.syncInstalled({ root, env: process.env, createHost: createExtensionHost });
+  assert.ok(sync.loaded.includes('sync-good'));
+  assert.ok(sync.failed.some((item) => item.id === 'sync-orphan' && item.code === 'EXTENSION_DEPENDENCY_MISSING'), JSON.stringify(sync));
+  assert.equal(host.installedExtensions().find((item) => item.id === 'sync-orphan')?.status, 'failed');
+  assert.equal(host.backendNames().includes('sync-orphan'), false);
+  assert.ok(host.protocolAdapterNames().includes('dep-base'));
+});
+
 test('CLI extensions list/verify/install/remove, doctor, and kernel manifest loading', async (t) => {
   const root = await makeConfigRoot(t);
   const env = { ...process.env, TOKEN: 'cli-secret' };
