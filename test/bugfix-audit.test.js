@@ -1833,3 +1833,28 @@ test('bug 66: policy rollback does not delete an unreadable existing policy lock
   assert.ok(failure.rollbackErrors?.some((entry) => /policy lock/.test(entry)));
   assert.ok(await fs.lstat(lockFile).then(() => true, () => false));
 });
+
+test('bug 67: extension reinstall snapshot failure keeps the existing activation', async (t) => {
+  const root = await makeConfigRoot(t);
+  const source1 = await makeExtension(t, {
+    id: 'ext-snapshot', version: '1.0.0',
+    source: "export function activate(extensions) { extensions.registerBackend('snapshot-old', () => ({ call: async () => ({ text: 'old' }) })); }\n",
+  });
+  const source2 = await makeExtension(t, {
+    id: 'ext-snapshot', version: '2.0.0',
+    source: "export function activate(extensions) { extensions.registerBackend('snapshot-new', () => ({ call: async () => ({ text: 'new' }) })); }\n",
+  });
+  const host = createExtensionHost();
+  await installExtension({ extensions: host, source: source1, root, env: process.env, createHost: createExtensionHost });
+  assert.ok(host.backendNames().includes('snapshot-old'));
+  const storedFile = path.join(root, 'extensions', 'ext-snapshot', 'manifest.json');
+  if (process.platform !== 'win32') await fs.chmod(storedFile, 0o000);
+  else await fs.rm(storedFile);
+  t.after(() => fs.chmod(storedFile, 0o600).catch(() => {}));
+  await assert.rejects(() => installExtension({
+    extensions: host, source: source2, root, env: process.env, createHost: createExtensionHost,
+  }), /EACCES|permission denied|ENOENT/i);
+  assert.ok(host.backendNames().includes('snapshot-old'));
+  assert.equal(host.backendNames().includes('snapshot-new'), false);
+  assert.equal(host.installedExtensions().length, 1);
+});
