@@ -43,6 +43,7 @@ import { redactSensitive } from '../eval/matrix-lib.mjs';
 import { createArm } from '../lib/arm.js';
 import { savePreset } from '../lib/presets.js';
 import { saveProfile } from '../lib/profile.js';
+import { attachLiveTransport } from '../lib/live.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1540,4 +1541,68 @@ test('bug 56: preset, arm, and profile artifacts are created owner-only', async 
   const profileRoot = await tmp(t, 'wings-bug56-profile-');
   await saveProfile(profileRoot, { provider: 'p', model: 'm', goal: 'g' });
   assert.equal(await mode(path.join(profileRoot, 'profiles')), 0o700);
+});
+
+test('bug 57: live response observation is bounded and parse errors do not resend requests', async (t) => {
+  const root = await tmp(t, 'wings-bug57-');
+  const enc = new TextEncoder();
+  const hanging = () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(enc.encode('{"choices":[')); },
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const body = JSON.stringify({ model: 'm', stream: false, messages: [{ role: 'user', content: 'provide a fixture' }] });
+  const makeRequest = (signal) => new Request('https://api.example.test/v1/chat/completions', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body, ...(signal ? { signal } : {}),
+  });
+  let calls = 0;
+  const hangingHost = { fetch: async () => { calls += 1; return hanging(); } };
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, {
+    root, target: hangingHost, auditLogs: false, stream: { observeTimeoutMs: 25 },
+  });
+  t.after(() => hook.dispose?.());
+  let timer;
+  const started = Date.now();
+  const response = await Promise.race([
+    hangingHost.fetch(makeRequest()),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('live observation hung')), 1000); }),
+  ]);
+  clearTimeout(timer);
+  assert.equal(response.status, 200);
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 900);
+
+  const controller = new AbortController();
+  const cancelHost = { fetch: async () => hanging() };
+  const cancelHook = attachLiveTransport({ armed: true, policy: { strategy: 'portable' } }, {
+    root, target: cancelHost, auditLogs: false, stream: { observeTimeoutMs: 5000 },
+  });
+  t.after(() => cancelHook.dispose?.());
+  const pending = cancelHost.fetch(makeRequest(controller.signal));
+  controller.abort();
+  let cancelTimer;
+  const outcome = await Promise.race([
+    pending.then(() => ({ ok: true }), (error) => ({ ok: false, error })),
+    new Promise((resolve) => { cancelTimer = setTimeout(() => resolve({ timeout: true }), 500); }),
+  ]);
+  clearTimeout(cancelTimer);
+  assert.equal(outcome.timeout, undefined);
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.error?.name, 'AbortError');
+
+  let parseCalls = 0;
+  const parseHost = {
+    fetch: async () => {
+      parseCalls += 1;
+      return new Response('not-json-gateway-error', { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  const parseHook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot', preset: 'creative' } }, {
+    root, target: parseHost, auditLogs: false,
+  });
+  t.after(() => parseHook.dispose?.());
+  const parseResponse = await parseHost.fetch(new Request('https://api.example.test/v1/chat/completions', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', stream: false, messages: [{ role: 'user', content: 'write a novel scene about a dragon' }] }),
+  }));
+  assert.equal(parseResponse.status, 200);
+  assert.equal(parseCalls, 1);
 });
