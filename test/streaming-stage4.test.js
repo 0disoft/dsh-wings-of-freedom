@@ -307,12 +307,21 @@ test('host draft-buffer returns a confirming normal stream before upstream close
   ]);
   assert.ok(Date.now() - started < 500);
   const reader = response.body.getReader();
+  const decoder = new TextDecoder();
   const first = await reader.read();
-  assert.ok(new TextDecoder().decode(first.value).includes(normalLong.trim()));
+  let firstText = decoder.decode(first.value, { stream: true });
+  assert.ok(firstText.includes(normalLong.trim()));
+  const tailOne = `data: {"choices":[{"delta":{"content":"tail-1"}}]}\n\n`;
+  const tailTwo = `data: {"choices":[{"delta":{"content":"tail-2"}}]}\n\n`;
+  upstreamCtrl.enqueue(encoder.encode(tailOne));
+  upstreamCtrl.enqueue(encoder.encode(tailTwo));
   upstreamCtrl.close();
   let rest = '';
-  for (;;) { const { done, value } = await reader.read(); if (done) break; rest += new TextDecoder().decode(value); }
-  assert.ok(rest.length >= 0);
+  for (;;) { const { done, value } = await reader.read(); if (done) break; rest += decoder.decode(value, { stream: true }); }
+  rest += decoder.decode();
+  assert.equal(firstText + rest, firstChunk + tailOne + tailTwo);
+  assert.equal((firstText + rest).match(/tail-1/g)?.length, 1);
+  assert.equal((firstText + rest).match(/tail-2/g)?.length, 1);
   handle.dispose();
 });
 
