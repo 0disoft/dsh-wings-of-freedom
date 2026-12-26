@@ -83,7 +83,7 @@ async function panel(root) {
 async function writePackRoot(root, pack, config = {}) {
   if (pack) await fs.writeFile(path.join(root, 'policy-pack.json'), JSON.stringify(pack));
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 0,
     armed: true,
     policy: {},
@@ -328,7 +328,7 @@ test('panel policy routes require owner and support plan, apply, conflicts, and 
   assert.ok(audit.some((event) => event.event === 'config-write' && event.kind === 'scope' && event.configRevision === 4));
 });
 
-test('CLI policy plan, lock, and apply operate on v2 roots', async (t) => {
+test('CLI policy plan, lock, and apply operate on v3 roots', async (t) => {
   const root = await tmp('wings-policy-cli-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await writePackRoot(root, { id: 'p', version: 1, rules: { dryRun: true }, policy: { seed: 7 } }, {
@@ -370,7 +370,7 @@ test('CLI policy plan, lock, and apply operate on v2 roots', async (t) => {
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8')), saved);
 });
 
-test('migrateRoot writes a v2 document with revision 0', async (t) => {
+test('migrateRoot writes a v3 document with revision 0', async (t) => {
   const root = await tmp('wings-policy-migrate-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative' } }));
@@ -379,5 +379,5 @@ test('migrateRoot writes a v2 document with revision 0', async (t) => {
   assert.equal(migrated.ok, true);
   const config = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
   assert.equal(config.revision, 0);
-  assert.equal(config.schemaVersion, 2);
+  assert.equal(config.schemaVersion, 3);
 });

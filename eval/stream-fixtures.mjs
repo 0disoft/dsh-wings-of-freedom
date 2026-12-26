@@ -69,8 +69,9 @@ try {
   handle = null;
 
   // 2. refusal-shaped stream retried with draft-buffer opt-in
-  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({
-    enforce: false, stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 },
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
+    schemaVersion: 3,
+    gate: { enforce: false, stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 } },
   }));
   let retryCalls = 0;
   const retryHost = { fetch: async () => { retryCalls += 1; return sseResponse([retryCalls === 1 ? refusalSse : normalSse]); } };

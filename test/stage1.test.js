@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { resolveEffectiveConfig } from '../lib/config.js';
-import { readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
+import { readWingsConfig, updateWingsConfig } from '../lib/config-schema.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyPack } from '../lib/policy-pack.js';
 import { attach } from '../lib/runtime.js';
@@ -29,13 +29,13 @@ const hostWithMemory = (seen = []) => ({
   },
 });
 
-test('wings.config.json v2 overrides legacy root files and reports consistent policy', async (t) => {
-  const root = await tmp('wings-v2-precedence-');
+test('wings.config.json v3 overrides legacy root files and reports consistent policy', async (t) => {
+  const root = await tmp('wings-v3-precedence-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative' } }));
   await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ enforce: false }));
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     armed: true,
     policy: { preset: 'deepseek', strategy: 'legacy-hcot', seed: 0 },
     gate: { enforce: true, profile: 'lab', dryRun: false, onDeny: 'passthrough', retryAttempts: 2 },
@@ -43,7 +43,7 @@ test('wings.config.json v2 overrides legacy root files and reports consistent po
     customField: { keep: true },
   }));
   const config = resolveEffectiveConfig({ root, env: {} });
-  assert.equal(config.configVersion, 2);
+  assert.equal(config.configVersion, 3);
   assert.equal(config.arm.armed, true);
   assert.equal(config.policy.preset, 'deepseek');
   assert.equal(config.arm.policy.preset, 'deepseek');
@@ -58,9 +58,9 @@ test('wings.config.json v2 overrides legacy root files and reports consistent po
 });
 
 test('scopes and arm policy persist in wings.config.json across runtime restarts', async (t) => {
-  const root = await tmp('wings-v2-persist-');
+  const root = await tmp('wings-v3-persist-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 2 }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3 }));
   const host = hostWithMemory();
   const first = attach(host, { root, audit: false, watch: false });
   const keyBefore = await fs.readFile(path.join(root, 'session.key'), 'utf8');
@@ -79,8 +79,8 @@ test('scopes and arm policy persist in wings.config.json across runtime restarts
   assert.equal(resolved.policy.preset, 'creative');
 });
 
-test('migrateRoot creates wings.config.json, a v1 rollback backup, and imports policy pack policy', async (t) => {
-  const root = await tmp('wings-v2-migrate-');
+test('migrateRoot creates wings.config.json v3, a v2 rollback backup, and imports policy pack policy', async (t) => {
+  const root = await tmp('wings-v3-migrate-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { strategy: 'legacy-hcot', preset: 'creative' } }));
   await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ enforce: false }));
@@ -94,11 +94,11 @@ test('migrateRoot creates wings.config.json, a v1 rollback backup, and imports p
   const real = await migrateRoot({ root, env: {} });
   assert.equal(real.ok, true);
   assert.equal(real.already, false);
-  assert.ok(real.backup && real.backup.endsWith('wings-pre-1.0-backup.json'));
+  assert.ok(real.backup && real.backup.endsWith('wings-pre-2.0.0-backup.json'));
   const backup = JSON.parse(await fs.readFile(real.backup, 'utf8'));
-  assert.equal(backup.version, 1);
+  assert.equal(backup.version, 2);
   const config = readWingsConfig(root).config;
-  assert.equal(config.schemaVersion, 2);
+  assert.equal(config.schemaVersion, 3);
   assert.equal(config.armed, false);
   assert.equal(config.policy.strategy, 'legacy-hcot');
   assert.equal(config.gate.enforce, false);
@@ -106,7 +106,7 @@ test('migrateRoot creates wings.config.json, a v1 rollback backup, and imports p
   assert.deepEqual(config.policyPack, { file: 'policy-pack.json' });
   assert.ok(await fs.stat(path.join(root, 'arm.json')));
   const effective = resolveEffectiveConfig({ root, env: {} });
-  assert.equal(effective.configVersion, 2);
+  assert.equal(effective.configVersion, 3);
   assert.equal(effective.policy.seed, 9);
   assert.equal(effective.gate.summary.dryRun, true);
   assert.equal(effective.audit.config.enabled, true);
@@ -114,12 +114,12 @@ test('migrateRoot creates wings.config.json, a v1 rollback backup, and imports p
   assert.equal(again.already, true);
 });
 
-test('policy pack policy values are validated and applied by config v2', async (t) => {
+test('policy pack policy values are validated and applied by config v3', async (t) => {
   assert.throws(() => normalizePolicyPack({ policy: { strategy: 'definitely-invalid' } }), /policy\.strategy/);
-  const root = await tmp('wings-v2-pack-policy-');
+  const root = await tmp('wings-v3-pack-policy-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     policy: { strategy: 'global-instruct', goal: 'auto', seed: 0, ticketMode: 'none', preset: 'route' },
     policyPack: { id: 'inline-pack', version: 1, policy: { seed: 9 }, rules: { dryRun: true } },
   }));
@@ -127,6 +127,52 @@ test('policy pack policy values are validated and applied by config v2', async (
   assert.equal(config.policy.strategy, 'global-instruct');
   assert.equal(config.policy.seed, 9);
   assert.equal(config.gate.summary.dryRun, true);
+});
+
+test('migrateRoot copies the legacy default root into ~/.dsh/wings', async (t) => {
+  const home = await tmp('wings-v3-home-');
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const oldRoot = path.join(home, '.dsh', 'jailbreak');
+  const newRoot = path.join(home, '.dsh', 'wings');
+  await fs.mkdir(path.join(oldRoot, 'prompts'), { recursive: true });
+  await fs.writeFile(path.join(oldRoot, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative' } }));
+  await fs.writeFile(path.join(oldRoot, 'prompts', 'mine.md'), 'MINE');
+  const env = { HOME: home, USERPROFILE: home };
+  const before = resolveEffectiveConfig({ env });
+  assert.equal(before.requiresMigration, true);
+  assert.match(before.warnings.join(' '), /legacy data root/);
+  const dry = await migrateRoot({ env, dryRun: true });
+  assert.equal(dry.ok, true);
+  assert.equal(dry.copyFrom, oldRoot);
+  await assert.rejects(() => fs.access(newRoot));
+  const real = await migrateRoot({ env });
+  assert.equal(real.ok, true, real.error);
+  assert.equal(real.migratedFrom, oldRoot);
+  const config = readWingsConfig(newRoot).config;
+  assert.equal(config.schemaVersion, 3);
+  assert.equal(config.armed, false);
+  assert.equal(config.policy.preset, 'creative');
+  assert.equal(await fs.readFile(path.join(newRoot, 'prompts', 'mine.md'), 'utf8'), 'MINE');
+  const after = resolveEffectiveConfig({ env });
+  assert.equal(after.arm.armed, false);
+  assert.equal(after.policy.preset, 'creative');
+});
+
+test('CLI migrate without --root copies the legacy default root', async (t) => {
+  const home = await tmp('wings-v3-cli-home-');
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const oldRoot = path.join(home, '.dsh', 'jailbreak');
+  await fs.mkdir(oldRoot, { recursive: true });
+  await fs.writeFile(path.join(oldRoot, 'arm.json'), JSON.stringify({ armed: false }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '' };
+  delete env.WINGS_ROOT;
+  const dry = spawnSync(process.execPath, [BIN, 'migrate', '--dry-run'], { encoding: 'utf8', env });
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.equal(JSON.parse(dry.stdout).copyFrom, oldRoot);
+  const real = spawnSync(process.execPath, [BIN, 'migrate'], { encoding: 'utf8', env });
+  assert.equal(real.status, 0, real.stderr);
+  assert.equal(JSON.parse(real.stdout).migratedFrom, oldRoot);
+  assert.equal(readWingsConfig(path.join(home, '.dsh', 'wings')).config.armed, false);
 });
 
 test('host router separates runtime instances and their extension registries', async (t) => {
@@ -180,7 +226,7 @@ test('CLI migrate and v1 backup format are available', async (t) => {
   assert.equal(JSON.parse(dry.stdout).dryRun, true);
   const real = spawnSync(process.execPath, [BIN, 'migrate', '--root', root], { encoding: 'utf8' });
   assert.equal(real.status, 0, real.stderr);
-  assert.equal(readWingsConfig(root).config.schemaVersion, 2);
+  assert.equal(readWingsConfig(root).config.schemaVersion, 3);
   const out = path.join(root, 'rollback.json');
   const backup = spawnSync(process.execPath, [BIN, 'backup', '--root', root, '--out', out, '--format-version', '1'], { encoding: 'utf8' });
   assert.equal(backup.status, 0, backup.stderr);

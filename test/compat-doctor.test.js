@@ -167,7 +167,7 @@ test('transport-hits 正例：有 matched → ok 并给出条数', async () => {
   assert.match(check.detail, /not-matched 1/);
 });
 
-test('transport-hits 反例：全是 not-matched → warn 且提示改 live.json', async () => {
+test('transport-hits 反例：全是 not-matched → warn 且提示改 wings.config.json', async () => {
   const pluginRoot = await fakePlugin();
   const root = await tmp('compat-doctor-root-');
   await fakeAudit(root, [
@@ -178,7 +178,7 @@ test('transport-hits 反例：全是 not-matched → warn 且提示改 live.json
   const check = byId(report, 'transport-hits');
   assert.equal(check.level, 'warn');
   assert.match(check.detail, /not-matched/);
-  assert.match(check.detail, /live\.json/);
+  assert.match(check.detail, /wings\.config\.json/);
   assert.ok(report.next.some((line) => /端点没命中/.test(line)));
 });
 

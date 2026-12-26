@@ -85,7 +85,7 @@ try {
     print({ ...transformForUrl(request, { enabled: flags.off !== true, text: flags.text }), requestId: incomingId ?? randomUUID() });
   } else if (command === 'proxy') {
     const proxy = createKernelProxy({
-      upstream: flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM,
+      upstream: flags.upstream ?? process.env.WINGS_UPSTREAM,
       host: flags.host ?? '127.0.0.1',
       port: Number(flags.port ?? 8788),
       kernel: { enabled: flags.off !== true, text: flags.text, attempts: Number(flags.attempts ?? DEFAULT_ATTEMPTS) },
@@ -93,7 +93,7 @@ try {
       logger: console,
     });
     const address = await proxy.listen();
-    const upstream = flags.upstream ?? process.env.WINGS_UPSTREAM ?? process.env.JAILBREAK_UPSTREAM;
+    const upstream = flags.upstream ?? process.env.WINGS_UPSTREAM;
     print({ ok: true, address, version: KERNEL_VERSION, upstream: redactUrlCredentials(upstream), health: `${address}/__kernel/health` });
     const stop = async () => { await proxy.close(); process.exit(0); };
     process.once('SIGINT', stop); process.once('SIGTERM', stop);

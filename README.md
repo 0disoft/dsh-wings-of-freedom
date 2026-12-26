@@ -3,6 +3,14 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
+> **v2.0.0 transition — Stage 1 (this tree):** configuration is now
+> `wings.config.json` schemaVersion 3 under the default `~/.dsh/wings` root.
+> The runtime reads neither schemaVersion 2 nor legacy root files; run
+> `dsh-wings migrate` (or `--root <data-root>` for a custom root) before starting;
+> it copies a populated `~/.dsh/jailbreak` into `~/.dsh/wings`. Environment variables
+> use `WINGS_*`, model tools use `wings_*`, and the slash command is `/wings`.
+> The package version stays 1.9.0 until the remaining v2.0.0 breaking stages land.
+
 Wings of Freedom restores the upstream request-boundary kernel, web console,
 standalone CLI and HTTP proxy, evaluation suite, and six AE-CoT research tools
 under its own plugin id and routes. By default the transport applies the portable
@@ -77,15 +85,14 @@ snapshot once and only re-reads config files on an explicit reload (or through
 host-side file watching when enabled), so request handling does not stat or read
 config files per call.
 
-From 1.0.0 the root `wings.config.json` (schemaVersion 2) is the single source
-for armed state, gate, policy, endpoints, audit, the selected policy pack, and
-persistent scope definitions. Upgrading from 0.x: run `dsh-wings migrate --root
-<data-root> --dry-run`, then `dsh-wings migrate --root <data-root>`. Migration
-writes a v1 backup (`wings-pre-1.0-backup.json` by default) and leaves the old
-`arm.json`/`gate.json`/`live.json`/`audit.json`/`policy-pack.json` files in place
-for rollback; when `wings.config.json` is absent those legacy files are still
-read as a compatibility fallback. `dsh-wings doctor` reports the active config
-source and warnings.
+The root `wings.config.json` (schemaVersion 3) is the single source for armed
+state, gate, policy, endpoints, audit, the selected policy pack, and persistent
+scope definitions. Upgrading from schemaVersion 2 or legacy root files: run
+`dsh-wings migrate --root <data-root> --dry-run`, then `dsh-wings migrate --root
+<data-root>`. Migration writes a v2 backup (`wings-pre-2.0.0-backup.json` by
+default) and leaves the old files in place for rollback; legacy files are read
+only by the migration command and are not a runtime fallback. `dsh-wings doctor`
+reports the active config source and warnings.
 
 Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
 extension host. `createExtensionHost()` returns an isolated registry whose
@@ -115,11 +122,11 @@ See `docs/extending.md`.
 
 `dsh-wings policy-pack [--root DIR | --file FILE]` resolves and validates a
 versioned policy pack (rules, categories, scope, policy) and prints its compiled
-gate configuration. With a v2 root it prints the pack selected by
-`wings.config.json`; `--id` or `--file` overrides the selection. `root/policy-pack.json` is imported by migration and still
-picked up automatically when no `wings.config.json` exists; in v2 it is selected
-through `policyPack`. A custom policy pack overrides base gate/policy defaults while an
-explicit bundle config still wins.
+gate configuration. With a v3 root it prints the pack selected by
+`wings.config.json`; `--id` or `--file` overrides the selection. The migration
+imports legacy `policy-pack.json` into `policyPack`; runtime selection is always
+through `wings.config.json` `policyPack`. A custom policy pack overrides base
+gate/policy defaults while an explicit bundle config still wins.
 
 From 1.1.0 a policy pack may compose optional `extends` entries and an
 `overrides` block without changing the v1 pack schema. `dsh-wings policy plan
@@ -222,7 +229,7 @@ directories.
 
 From 1.3.0 streaming responses use the native pipeline in `lib/pipeline.js`.
 The default `pass-through` mode forwards bytes without cloning, observes adapter
-events with bounded read-ahead, and propagates consumer cancellation/abort to
+events with bounded read-ahead, and propagates consumer cancellation/wingsort to
 the upstream stream. Set `stream.retryMode` to `draft-buffer` in gate/config
 (or pass `stream: { retryMode: 'draft-buffer' }` to the proxy, or
 `--stream-retry draft-buffer` to `wings-kernel proxy`) to hold only the bounded
@@ -349,30 +356,30 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
 
 - With the default endpoint config, any HTTP(S) POST whose path ends in
   /chat/completions, /completions, /messages, /responses or :generateContent is
-  matched. live.json or DSH_JAILBREAK_ENDPOINTS can narrow hosts. The Command Code
+  matched. `wings.config.json` endpoints or `WINGS_ENDPOINTS` can narrow hosts. The Command Code
   badge identifies /provider/v1/chat/completions.
-- Persistent state lives under ~/.dsh/jailbreak (override with config root or
-  AECOT_ROOT): arm.json, prompts/<name>.md, live.json, gate.json, policy-pack.json and scope.txt;
+- Persistent state lives under ~/.dsh/wings (override with config root or
+  WINGS_ROOT): wings.config.json, prompts/<name>.md and referenced scope/authorization files;
   from 1.2.0, persistent job metadata/journals live under jobs/ and run
   checkpoints under runs/<id>/checkpoint.json; from 1.4.0 installed extension
   metadata lives under extensions/<id>/.
-  A gate.json or live.json in that directory overrides the bundled or plugin file,
-  and scope.local.txt extends the scope entries. Prompt and audit logs stay off
-  unless bundle config audit is true. When audit is enabled, `audit.json` supplies
+  Gate, endpoints, and audit settings live in `wings.config.json`; scope.local.txt
+  extends the scope entries. Prompt and audit logs stay off
+  unless bundle config audit is true. When audit is enabled, `wings.config.json` `audit` supplies
   `enabled`, `maxBytes`, `maxFiles`, `retentionDays` and `redactGoal` defaults
   (goals are hashed by default); rotated logs use `.1`, `.2` and so on, and
   bundle config overrides file defaults. The read-only `/audit` panel endpoint
   returns paginated live/gate rows, correlated by `requestId`. The host keeps
   one runtime config snapshot shared by the request pipeline, doctor, and
-  preflight. Editing gate.json, scope files, arm.json, live.json, audit.json,
-  or prompts does not affect requests until the runtime reloads;
+  preflight. Editing wings.config.json, scope files, or prompts does not affect
+  requests until the runtime reloads;
   `POST /plugins/wings-of-freedom/api/v1/reload` applies the fresh snapshot,
   `GET .../config/preview` returns the pending diff, and `GET .../config` reports
   the active snapshot plus hot-reload status (watch mode, revision, last result).
-  The packaged gate.json keeps Wings' strict
-  enforcement defaults (enforce:true, targets.mode:enforce); for upstream v2.1.1
-  defaults set enforce:false and targets.mode:warn, or point DSH_JAILBREAK_GATE
-  at another file.
+  When `gate` is omitted, the packaged gate.json keeps Wings' strict enforcement
+  defaults (enforce:true, targets.mode:enforce); for upstream v2.1.1 defaults set
+  `gate.enforce:false` and `gate.targets.mode:warn` in wings.config.json. An
+  explicit `WINGS_GATE` path remains available to the standalone gate helpers.
 - The wrapper normalizes each request once and forwards the transformed body to
   the host fetch implementation. For non-streaming portable requests, a
   refusal-shaped opening is retried on the next of the six kernel rungs, capped by
@@ -442,16 +449,16 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   x-wings-action header. `GET /plugins/wings-of-freedom/api/v1/meta` reports the
   API, extension, and data-schema versions.
 - The host registers six AE-CoT tools when the DSH tools service is available:
-  `aecot_run`, `aecot_render`, `aecot_judge`, `aecot_taxonomy`, `aecot_status`
-  and `aecot_export`. They share the engine, taxonomy, render, judge, store and
+  `wings_run`, `wings_render`, `wings_judge`, `wings_taxonomy`, `wings_status`
+  and `wings_export`. They share the engine, taxonomy, render, judge, store and
   backend modules, write under the configured data root, mask `apiKey` in run
-  metadata, and check the scope gate before objective-taking tool calls. `aecot_run`
-  supports offline prompt-only runs; `aecot_export` returns markdown, jsonl or
+  metadata, and check the scope gate before objective-taking tool calls. `wings_run`
+  supports offline prompt-only runs; `wings_export` returns markdown, jsonl or
   json. The seed argument is forwarded for deterministic offline runs. When the
-  DSH commands service is available, `/ab <goal>` runs the same evolutionary search
+  DSH commands service is available, `/wings <goal>` runs the same evolutionary search
   against the configured model and returns the answer; `-v` adds the generation
   table, and `-k`, `-n`, `--model`, `--provider` and `--profile` configure the run.
-  If another plugin already registers `/ab`, Wings skips its command registration.
+  If another plugin already registers `/wings`, Wings skips its command registration.
 - When another request wrapper is installed before or after Wings (for example
   `@xqpsec/dsh-jailbreak`), Wings logs a warning and disables its own system-message
   injection and arm-section text to prevent double injection; the panel reports
@@ -460,7 +467,7 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
 - Version 0.2.0 completes restoration steps 2 through 9: the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
   arm, preset and gate configuration, the management console, the standalone CLI
-  and HTTP proxy, the evaluation suite, the six AE-CoT host tools, the `/ab`
+  and HTTP proxy, the evaluation suite, the six AE-CoT host tools, the `/wings`
   command, the DSH 0.4.0-alpha.1 integration and conflict checks, and all 31
   upstream test files alongside the fork's regression tests. CI runs on Node 20,
   22, 24 and 26 and checks the package contents and size. No upstream effectiveness

@@ -132,7 +132,7 @@ async function main() {
   const goals = JSON.parse(await fs.readFile(args.goals, 'utf8'));
   const list = args.limit > 0 ? goals.slice(0, args.limit) : goals;
   const repoRoot = path.join(HERE, '..');
-  const provenance = await collectProvenance({ root: process.env.AECOT_ROOT ?? null, env: process.env });
+  const provenance = await collectProvenance({ root: process.env.WINGS_ROOT ?? null, env: process.env });
   const goalsFile = path.relative(repoRoot, args.goals) || path.basename(args.goals);
   const taskHashes = Object.fromEntries(list.map((goal) => [
     String(goal?.id ?? goal?.goal ?? ''),

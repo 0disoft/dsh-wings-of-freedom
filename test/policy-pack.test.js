@@ -113,6 +113,7 @@ test('effective config resolves root policy packs and reports provenance', async
     categories: { alwaysAllow: [] },
     scope: { targets: { mode: 'enforce' } },
   }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, policyPack: { file: 'policy-pack.json' } }));
   const config = resolveEffectiveConfig({ root, env: {} });
   assert.equal(config.policyPack.id, 'root-pack');
   assert.equal(config.policyPack.version, 2);
@@ -159,6 +160,7 @@ test('runtime applies configured and root policy packs and reloads pack changes'
   }
 
   await fs.writeFile(path.join(root, 'policy-pack.json'), JSON.stringify({ id: 'root-pack', version: 1, rules: { enforce: true, retryAttempts: 1 } }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, policyPack: { file: 'policy-pack.json' } }));
   const host2 = { fetch: async () => new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } }) };
   const h = attach(host2, { root, audit: false });
   t.after(() => h.dispose());

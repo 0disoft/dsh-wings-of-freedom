@@ -13,7 +13,7 @@ const BIN = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 test('config resolution is synchronous and the async wrapper matches it', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-config-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative' } }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false, policy: { preset: 'creative' } }));
   const sync = resolveEffectiveConfig({ root, env: {} });
   const asyncResult = await collectEffectiveConfig({ root, env: {} });
   assert.deepEqual(asyncResult, sync);
@@ -34,7 +34,7 @@ test('diffConfigSnapshots reports nested before/after leaves', () => {
 test('dsh-wings config previews effective config and diffs against a baseline', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-config-cli-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative' } }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false, policy: { preset: 'creative' } }));
   const preview = spawnSync(process.execPath, [BIN, 'config', '--root', root], { encoding: 'utf8' });
   assert.equal(preview.status, 0, preview.stderr);
   const snapshot = JSON.parse(preview.stdout);

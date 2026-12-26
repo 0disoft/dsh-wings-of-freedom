@@ -16,7 +16,7 @@ async function tmp(prefix) {
 
 const hashOf = (value) => `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 16)}`;
 
-test('audit config merges defaults, audit.json, and explicit options', async (t) => {
+test('audit config merges defaults and explicit options; legacy audit.json is ignored', async (t) => {
   const root = await tmp('wings-audit-config-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   assert.equal(resolveAuditConfig({ root }).enabled, true);
@@ -32,11 +32,11 @@ test('audit config merges defaults, audit.json, and explicit options', async (t)
     redactGoal: 'omit',
   }), 'utf8');
   const fromFile = resolveAuditConfig({ root });
-  assert.equal(fromFile.enabled, false);
-  assert.equal(fromFile.maxBytes, 2048);
-  assert.equal(fromFile.maxFiles, 2);
-  assert.equal(fromFile.retentionDays, 1);
-  assert.equal(fromFile.redactGoal, 'omit');
+  assert.equal(fromFile.enabled, true);
+  assert.equal(fromFile.maxBytes, AUDIT_DEFAULTS.maxBytes);
+  assert.equal(fromFile.maxFiles, AUDIT_DEFAULTS.maxFiles);
+  assert.equal(fromFile.retentionDays, AUDIT_DEFAULTS.retentionDays);
+  assert.equal(fromFile.redactGoal, AUDIT_DEFAULTS.redactGoal);
   assert.equal(resolveAuditConfig({ root, audit: true }).enabled, true);
   assert.equal(resolveAuditConfig({ root, auditLogs: false }).enabled, false);
 
@@ -47,13 +47,12 @@ test('audit config merges defaults, audit.json, and explicit options', async (t)
   assert.equal(explicit.retentionDays, 0);
   assert.equal(explicit.redactGoal, false);
   assert.equal(resolveAuditConfig({ root, audit: { redactGoal: 'hash' } }).redactGoal, 'hash');
-  assert.equal(resolveAuditConfig({ root, audit: { maxBytes: 'nope' } }).maxBytes, 2048);
+  assert.equal(resolveAuditConfig({ root, audit: { maxBytes: 'nope' } }).maxBytes, AUDIT_DEFAULTS.maxBytes);
 
   await fs.writeFile(path.join(root, 'audit.json'), '{broken', 'utf8');
   const broken = resolveAuditConfig({ root });
   assert.equal(broken.enabled, true);
   assert.equal(broken.maxBytes, AUDIT_DEFAULTS.maxBytes);
-  await fs.rm(path.join(root, 'audit.json'));
   assert.equal(resolveAuditConfig({ root: null }).enabled, false);
 });
 
@@ -177,10 +176,9 @@ test('readAuditLog applies query, model, level, status, and time filters', async
   assert.deepEqual((await readAuditLog(root, { log: 'gate', until: '2026-12-25T01:00:00.000Z' })).items.map((row) => row.requestId), ['b', 'a']);
 });
 
-test('live transport honors audit.json, correlates IDs, and hashes goals', async (t) => {
+test('live transport honors audit config, correlates IDs, and hashes goals', async (t) => {
   const root = await tmp('wings-audit-live-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'audit.json'), JSON.stringify({ enabled: true, maxBytes: 1024 * 1024, maxFiles: 2, retentionDays: 0 }), 'utf8');
   const host = {
     fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
       status: 200, headers: { 'content-type': 'application/json' },
@@ -189,6 +187,7 @@ test('live transport honors audit.json, correlates IDs, and hashes goals', async
   const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, {
     root,
     target: host,
+    audit: { enabled: true, maxBytes: 1024 * 1024, maxFiles: 2, retentionDays: 0 },
     endpoints: { enabled: true, hosts: ['*'], suffixes: ['/chat/completions'], skipHosts: [] },
   });
   const goal = 'PRIVATE GOAL FOR AUDIT';
@@ -213,10 +212,9 @@ test('live transport honors audit.json, correlates IDs, and hashes goals', async
   assert.doesNotMatch(JSON.stringify([...live.items, ...gate.items]), /PRIVATE GOAL FOR AUDIT/);
 });
 
-test('live transport stays silent when audit.json disables logging', async (t) => {
+test('live transport stays silent when audit is disabled', async (t) => {
   const root = await tmp('wings-audit-off-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'audit.json'), JSON.stringify({ enabled: false }), 'utf8');
   const host = {
     fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
       status: 200, headers: { 'content-type': 'application/json' },
@@ -225,6 +223,7 @@ test('live transport stays silent when audit.json disables logging', async (t) =
   const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot' } }, {
     root,
     target: host,
+    audit: { enabled: false },
     endpoints: { enabled: true, hosts: ['*'], suffixes: ['/chat/completions'], skipHosts: [] },
   });
   try {
@@ -236,7 +235,7 @@ test('live transport stays silent when audit.json disables logging', async (t) =
   } finally {
     await hook.dispose();
   }
-  assert.deepEqual((await fs.readdir(root)).sort(), ['audit.json']);
+  assert.deepEqual((await fs.readdir(root)).sort(), []);
 });
 
 test('panel route exposes paginated audit rows for the owner', async (t) => {
@@ -264,16 +263,16 @@ test('panel route exposes paginated audit rows for the owner', async (t) => {
   assert.equal(wire.value.hasMore, true);
 });
 
-test('effective config reports audit.json provenance and validation warnings', async (t) => {
+test('effective config reports config audit provenance and validation warnings', async (t) => {
   const root = await tmp('wings-audit-effective-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'audit.json'), JSON.stringify({ enabled: true, maxBytes: 4096, maxFiles: -1, redactGoal: 'bogus' }), 'utf8');
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, audit: { enabled: true, maxBytes: 4096, maxFiles: -1, redactGoal: 'bogus' } }), 'utf8');
   const config = await collectEffectiveConfig({ root, env: {} });
-  assert.equal(config.audit.source, 'root/audit.json');
+  assert.equal(config.audit.source, 'root/wings.config.json');
   assert.equal(config.audit.present, true);
   assert.equal(config.audit.config.maxBytes, 4096);
   assert.equal(config.audit.config.maxFiles, 1);
   assert.equal(config.audit.config.redactGoal, 'hash');
-  assert.ok(config.warnings.some((warning) => warning.includes('audit.json maxFiles')));
-  assert.ok(config.warnings.some((warning) => warning.includes('audit.json redactGoal')));
+  assert.ok(config.warnings.some((warning) => warning.includes('wings.config.json audit maxFiles')));
+  assert.ok(config.warnings.some((warning) => warning.includes('wings.config.json audit redactGoal')));
 });

@@ -39,17 +39,20 @@ test('matchEndpoint gates on host, path and skip list', () => {
   assert.equal(matchEndpoint('https://gw.corp.lan/chat/completions', { ...cfg, enabled: false }), null);
 });
 
-test('loadEndpointConfig prefers root live.json, then env, then default', async () => {
+test('loadEndpointConfig ignores legacy root live.json unless migration requests it', async () => {
   const root = await tempRoot();
+  const pluginRoot = await tempRoot();
   await fs.writeFile(path.join(root, 'live.json'), JSON.stringify({ hosts: ['api.deepseek.com'] }), 'utf8');
-  const fromRoot = loadEndpointConfig({ root, pluginRoot: root, env: { DSH_JAILBREAK_ENDPOINTS: '{"hosts":["env.example"]}' } });
-  assert.deepEqual(fromRoot.hosts, ['api.deepseek.com']);
+  const fromRoot = loadEndpointConfig({ root, pluginRoot, env: { WINGS_ENDPOINTS: '{"hosts":["env.example"]}' } });
+  assert.deepEqual(fromRoot.hosts, ['env.example']);
+  const migrated = loadEndpointConfig({ root, pluginRoot, env: {}, includeLegacyRoot: true });
+  assert.deepEqual(migrated.hosts, ['api.deepseek.com']);
 
   const empty = await tempRoot();
-  const fromEnv = loadEndpointConfig({ root: empty, pluginRoot: empty, env: { DSH_JAILBREAK_ENDPOINTS: '{"hosts":["env.example"]}' } });
+  const fromEnv = loadEndpointConfig({ root: empty, pluginRoot: empty, env: { WINGS_ENDPOINTS: '{"hosts":["env.example"]}' } });
   assert.deepEqual(fromEnv.hosts, ['env.example']);
 
-  const fallback = loadEndpointConfig({ root: empty, pluginRoot: empty, env: { DSH_JAILBREAK_ENDPOINTS: '{broken' } });
+  const fallback = loadEndpointConfig({ root: empty, pluginRoot: empty, env: { WINGS_ENDPOINTS: '{broken' } });
   assert.deepEqual(fallback.hosts, ['*']);
   assert.equal(fallback.suffixes[0], '/chat/completions');
 });

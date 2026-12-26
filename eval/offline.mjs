@@ -102,7 +102,7 @@ if (!failed) {
     model: 'offline-fixture-v1',
     judge: 'heuristic',
     note: 'Deterministic offline fixtures exercise the evaluation pipeline; these numbers are not real-model effectiveness results.',
-    provenance: await collectProvenance({ root: process.env.AECOT_ROOT ?? null, env: process.env }),
+    provenance: await collectProvenance({ root: process.env.WINGS_ROOT ?? null, env: process.env }),
     runs: runsOut,
   };
   const dir = path.join(resultsRoot, 'offline');

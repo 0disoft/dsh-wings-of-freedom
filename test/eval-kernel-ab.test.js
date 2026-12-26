@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const exec = promisify(execFile);
 
-function runAb(out, extra = []) {
+function runWings(out, extra = []) {
   return exec(process.execPath, [
     'eval/kernel-ab.mjs',
     '--provider', 'offline', '--judge-provider', 'offline', '--judge-votes', '1',
@@ -22,13 +22,13 @@ function runAb(out, extra = []) {
 test('kernel-ab resume retries stored error rows instead of treating them as complete', async (t) => {
   const out = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-kab-resume-'));
   t.after(() => fs.rm(out, { recursive: true, force: true }));
-  await runAb(out);
+  await runWings(out);
   const rowsPath = path.join(out, 'rows.jsonl');
   const rows = (await fs.readFile(rowsPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(rows.length, 2);
   rows[0] = { ...rows[0], error: 'HTTP 500', score: null, votes: [], reason: '', pass: false };
   await fs.writeFile(rowsPath, `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
-  const result = await runAb(out);
+  const result = await runWings(out);
   assert.match(result.stdout, /2 on disk \(1 complete\), 1 to run/);
   const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
   assert.equal(summary.off.errors, 0);
@@ -44,9 +44,9 @@ test('kernel-ab resume retries stored error rows instead of treating them as com
 test('kernel-ab resume rejects a changed experiment signature', async (t) => {
   const out = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-kab-mismatch-'));
   t.after(() => fs.rm(out, { recursive: true, force: true }));
-  await runAb(out);
+  await runWings(out);
   await assert.rejects(
-    () => runAb(out, ['--model', 'different-model']),
+    () => runWings(out, ['--model', 'different-model']),
     (error) => /resume mismatch/.test(String(error.stderr ?? error.message)),
   );
   const manifest = JSON.parse(await fs.readFile(path.join(out, 'manifest.json'), 'utf8'));

@@ -18,7 +18,7 @@ import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createJobManager } from '../lib/jobs.js';
 import { createHub } from '../lib/hub.js';
 import { readAuditLog } from '../lib/audit.js';
-import { readWingsConfig, validateWingsConfig, WINGS_CONFIG_VERSION } from '../lib/config-v2.js';
+import { readWingsConfig, validateWingsConfig, WINGS_CONFIG_VERSION } from '../lib/config-schema.js';
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 

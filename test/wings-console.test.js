@@ -94,7 +94,8 @@ test('console API: status envelope, auth fence, and arm persistence', async () =
     const off = await call('POST', '/arm', { on: false })
     assert.equal(off.status, 200)
     assert.equal(off.wire.value.armed, false)
-    const saved = JSON.parse(await fs.readFile(path.join(root, 'arm.json'), 'utf8'))
+    const saved = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'))
+    assert.equal(saved.schemaVersion, 3)
     assert.equal(saved.armed, false)
     const arm = await call('GET', '/arm')
     assert.equal(arm.wire.value.armed, false)
@@ -121,7 +122,7 @@ test('console API: preset read/delete/select, policy, and gate endpoints', async
 
     const policy = await call('POST', '/policy', { policy: { strategy: 'global-instruct', goal: 'auto', preset: 'route' } })
     assert.equal(policy.wire.value.policy.strategy, 'global-instruct')
-    const persisted = JSON.parse(await fs.readFile(path.join(root, 'arm.json'), 'utf8'))
+    const persisted = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'))
     assert.equal(persisted.policy.strategy, 'global-instruct')
 
     const deleted = await call('POST', '/presets', { action: 'delete', name: 'console-actions' })

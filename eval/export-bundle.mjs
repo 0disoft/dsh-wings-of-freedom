@@ -47,7 +47,7 @@ async function main() {
   }
   const result = await exportBundle({
     out: opt('--out', 'eval/results/eval-bundle.json'),
-    root: opt('--root', process.env.AECOT_ROOT ?? null),
+    root: opt('--root', process.env.WINGS_ROOT ?? null),
     config: opt('--config', 'eval/matrix.offline.json'),
     tasks: opt('--tasks', null),
   });

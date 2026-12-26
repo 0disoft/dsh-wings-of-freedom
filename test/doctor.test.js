@@ -63,7 +63,7 @@ test('doctor reads the effective root gate override', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-gate-'));
   const cfg = JSON.parse(await fs.readFile(path.join(PLUGIN_ROOT, 'gate.json'), 'utf8'));
-  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ ...cfg, enforce: false }), 'utf8');
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, gate: { ...cfg, enforce: false } }), 'utf8');
   const report = await collectDoctor({ root, pluginRoot, env: {} });
   const gate = report.checks.find((check) => check.id === 'gate');
   assert.equal(gate.level, 'ok');
@@ -73,17 +73,18 @@ test('doctor reads the effective root gate override', async () => {
 test('doctor reports effective config provenance and invalid file warnings', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-config-'));
-  await fs.writeFile(path.join(root, 'live.json'), '{broken', 'utf8');
-  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
+    schemaVersion: 3,
+    endpoints: { hosts: 'not-an-array' },
     armed: 'yes',
     policy: { strategy: 'not-a-strategy', preset: 'creative' },
   }), 'utf8');
   const report = await collectDoctor({ root, pluginRoot, env: {} });
   const config = report.checks.find((check) => check.id === 'config');
   assert.equal(config.level, 'warn');
-  assert.match(config.detail, /live\.json/);
+  assert.match(config.detail, /endpoints/);
   assert.match(config.detail, /policy\.strategy/);
-  assert.equal(report.config.endpoints.source, 'default');
+  assert.equal(report.config.endpoints.source, 'root/wings.config.json');
   assert.equal(report.config.arm.armed, true);
   assert.equal(report.config.arm.policy.preset, 'creative');
   assert.match(renderDoctor(report), /配置来源/);
@@ -92,7 +93,7 @@ test('doctor reports effective config provenance and invalid file warnings', asy
 test('doctor fails when the arm switch was turned off', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-arm-'));
-  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false }), 'utf8');
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false }), 'utf8');
   const report = await collectDoctor({ root, pluginRoot, env: {} });
   assert.equal(report.ok, false);
   assert.equal(report.failed, 1);

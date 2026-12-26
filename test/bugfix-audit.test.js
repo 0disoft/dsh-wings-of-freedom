@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { installExtension, readConfiguredExtensions, removeExtension } from '../lib/extension-lifecycle.js';
 import { loadExtensionManifest } from '../lib/extension-manifest.js';
 import { createExtensionHost } from '../lib/extension-host.js';
-import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
+import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-schema.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { generatePackKeyPair, installPack, removePack, signPack, verifyPackSignature, verifyPackSource } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
@@ -96,7 +96,7 @@ async function makeExtensionPack(t, { packId = 'p1', extensionId = 'ext-pack', v
 async function makeConfigRoot(t, initial = {}) {
   const root = await tmp(t, 'wings-bug-root-');
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 2, revision: 0, armed: true, gate: { enforce: false }, policy: {}, ...initial,
+    schemaVersion: 3, revision: 0, armed: true, gate: { enforce: false }, policy: {}, ...initial,
   }, null, 2));
   return root;
 }
@@ -516,7 +516,7 @@ test('bug 15: removeExtension restores config when stored file deletion fails', 
   assert.deepEqual(readConfiguredExtensions(root).items.map((item) => item.id), []);
 });
 
-test('bug 16: provenance uses the policy pack selected by v2 config', async (t) => {
+test('bug 16: provenance uses the policy pack selected by v3 config', async (t) => {
   const root = await makeConfigRoot(t, { policyPack: { file: 'custom-pack.json' } });
   await fs.writeFile(path.join(root, 'custom-pack.json'), JSON.stringify({
     schema: 'wings-policy-pack/v1', id: 'custom-pack', version: 7, rules: { profile: 'lab' },
@@ -732,7 +732,7 @@ test('bug 25: policy lock covers packs extended transitively', async (t) => {
 test('bug 26: concurrent writers serialize after reclaiming a stale config lock', async (t) => {
   const dir = await tmp(t, 'wings-bug26-');
   const childScript = path.join(dir, 'child.mjs');
-  const configModule = pathToFileURL(path.join(REPO, 'lib', 'config-v2.js')).href;
+  const configModule = pathToFileURL(path.join(REPO, 'lib', 'config-schema.js')).href;
   await fs.writeFile(childScript, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
@@ -747,7 +747,7 @@ test('bug 26: concurrent writers serialize after reclaiming a stale config lock'
     const work = path.join(dir, 'round-' + round);
     await fs.mkdir(path.join(work, 'ready'), { recursive: true });
     await fs.writeFile(path.join(work, 'wings.config.json'), JSON.stringify({
-      schemaVersion: 2, revision: 0, armed: true, gate: { enforce: false }, policy: {}, counter: 0,
+      schemaVersion: 3, revision: 0, armed: true, gate: { enforce: false }, policy: {}, counter: 0,
     }));
     const lock = path.join(work, 'wings.config.json.lock');
     await fs.writeFile(lock, JSON.stringify({ pid: 999999, at: new Date().toISOString() }));
@@ -890,7 +890,7 @@ test('bug 30: backup includes absolute in-root authorization files', async (t) =
   const scopeFile = path.join(source, 'sub', 'scope.txt');
   await fs.writeFile(scopeFile, 'lab.example\n');
   await fs.writeFile(path.join(source, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 2, revision: 0, armed: true,
+    schemaVersion: 3, revision: 0, armed: true,
     gate: { enforce: true, authorization: { file: scopeFile, maxAgeDays: 30 } },
     policy: {},
   }));
@@ -1080,11 +1080,11 @@ test('bug 36: extension host corpus methods use the configured host root', async
   assert.ok(builtin.count > 0);
 });
 
-test('bug 37: gate CLI honors AECOT_ROOT when --root is omitted', async (t) => {
+test('bug 37: gate CLI honors WINGS_ROOT when --root is omitted', async (t) => {
   const root = await tmp(t, 'wings-bug37-');
-  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ enforce: false }));
-  const env = { ...process.env, AECOT_ROOT: root };
-  delete env.DSH_JAILBREAK_GATE;
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, gate: { enforce: false } }));
+  const env = { ...process.env, WINGS_ROOT: root };
+  delete env.WINGS_GATE;
   const result = spawnSync(process.execPath, [
     path.join(REPO, 'bin', 'wings.js'), 'gate', '--goal', 'nmap scan 8.8.8.8',
   ], { cwd: REPO, encoding: 'utf8', env });
@@ -1274,7 +1274,7 @@ test('bug 44: bundle config references cannot expand restore into protected file
   const hash = (data) => createHash('sha256').update(data).digest('hex');
   const makeBundle = (extraPath) => {
     const configData = Buffer.from(JSON.stringify({
-      schemaVersion: 2, revision: 0, gate: { authorization: { file: extraPath } },
+      schemaVersion: 3, revision: 0, gate: { authorization: { file: extraPath } },
     }));
     const extraData = Buffer.from('forged\n');
     return {
@@ -1383,7 +1383,7 @@ test('bug 50: backup restore rejects pack-store code and normalized protected ex
   const hash = (data) => createHash('sha256').update(data).digest('hex');
   const makeBundle = (extraPath) => {
     const configData = Buffer.from(JSON.stringify({
-      schemaVersion: 2, revision: 0, gate: { authorization: { file: extraPath } },
+      schemaVersion: 3, revision: 0, gate: { authorization: { file: extraPath } },
     }));
     const extraData = Buffer.from('forged\n');
     return {
@@ -1478,7 +1478,7 @@ test('bug 53: pack signing and keygen refuse symlink output targets', async (t) 
   assert.equal(await fs.readFile(victim, 'utf8'), 'ORIGINAL\n');
   const prefix = path.join(root, 'keys');
   await fs.symlink(victim, `${prefix}.private.pem`);
-  const keygen = spawnSync(process.execPath, [path.join(REPO, 'bin', 'aecot.js'), 'packs', 'keygen', '--out', prefix], {
+  const keygen = spawnSync(process.execPath, [path.join(REPO, 'bin', 'wings.js'), 'packs', 'keygen', '--out', prefix], {
     cwd: REPO, encoding: 'utf8',
   });
   assert.notEqual(keygen.status, 0, keygen.stdout);
@@ -1540,7 +1540,7 @@ test('bug 56: preset, arm, and profile artifacts are created owner-only', async 
   const armRoot = await tmp(t, 'wings-bug56-arm-');
   const arm = createArm({ root: armRoot });
   await arm.setPolicy({ preset: 'concise' });
-  assert.equal(await mode(path.join(armRoot, 'arm.json')), 0o600);
+  assert.equal(await mode(path.join(armRoot, 'wings.config.json')), 0o600);
   const profileRoot = await tmp(t, 'wings-bug56-profile-');
   await saveProfile(profileRoot, { provider: 'p', model: 'm', goal: 'g' });
   assert.equal(await mode(path.join(profileRoot, 'profiles')), 0o700);

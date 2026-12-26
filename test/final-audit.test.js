@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { collectDoctor } from '../lib/doctor.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { createBackup } from '../lib/backup.js';
-import { updateWingsConfig, validateWingsConfig } from '../lib/config-v2.js';
+import { updateWingsConfig, validateWingsConfig } from '../lib/config-schema.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyPack } from '../lib/policy-pack.js';
@@ -36,7 +36,7 @@ async function tmp(t, prefix) {
 }
 
 async function writeV2(root, extra = {}) {
-  const config = { schemaVersion: 2, revision: 0, armed: true, gate: { enforce: false }, policy: {}, ...extra };
+  const config = { schemaVersion: 3, revision: 0, armed: true, gate: { enforce: false }, policy: {}, ...extra };
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify(config, null, 2));
   return config;
 }
@@ -67,7 +67,7 @@ async function waitFor(fn, { timeout = 2000, label = 'condition' } = {}) {
   }
 }
 
-test('doctor and preflight trust v2 armed state and warn about legacy files and session.key', async (t) => {
+test('doctor and preflight trust v3 armed state and warn about legacy files and session.key', async (t) => {
   const root = await tmp(t, 'wings-audit-doctor-');
   await writeV2(root, { armed: false });
   await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: true }));
@@ -96,7 +96,7 @@ test('backup v2 follows policy pack extends and inline authorization scope refer
   const root = await tmp(t, 'wings-audit-backup-');
   await fs.mkdir(path.join(root, 'packs'), { recursive: true });
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     policyPack: { file: 'packs/child.json' },
     scopes: { levels: { agent: { a: { policy: { preset: 'creative' } } } } },
   }));
@@ -132,6 +132,10 @@ test('policy pack default ids, legacy policy application, overrides validation, 
 
   const legacy = await tmp(t, 'wings-audit-pack-legacy-');
   await fs.writeFile(path.join(legacy, 'policy-pack.json'), JSON.stringify({ rules: { dryRun: true }, policy: { seed: 9 } }));
+  const legacyBefore = resolveEffectiveConfig({ root: legacy, env: {} });
+  assert.equal(legacyBefore.requiresMigration, true);
+  const migrated = await migrateRoot({ root: legacy, env: {} });
+  assert.equal(migrated.ok, true, migrated.error);
   const effectiveLegacy = resolveEffectiveConfig({ root: legacy, env: {} });
   assert.equal(effectiveLegacy.policy.seed, 9);
   assert.equal(effectiveLegacy.gate.summary.dryRun, true);
@@ -219,7 +223,7 @@ test('config writes are locked and support CAS while preserving unknown fields',
   assert.deepEqual(valid, []);
 });
 
-test('CLI arm updates v2 config, policy-pack honors v2 selection, and gate honors --root', async (t) => {
+test('CLI arm updates v3 config, policy-pack honors v2 selection, and gate honors --root', async (t) => {
   const root = await tmp(t, 'wings-audit-cli-');
   await writeV2(root, { armed: false, gate: { enforce: false }, policyPack: { file: 'chosen.json' } });
   await fs.writeFile(path.join(root, 'chosen.json'), JSON.stringify({ id: 'chosen-pack', version: 1, rules: { enforce: false, dryRun: true } }));
@@ -256,7 +260,7 @@ test('kernel --extension activates manifest-style modules on the default host', 
   assert.equal(out.body.system, 'echo-fixture');
 });
 
-test('createInstance persists scopes to v2 config and attachRoutes names the instance arm section', async (t) => {
+test('createInstance persists scopes to v3 config and attachRoutes names the instance arm section', async (t) => {
   const root = await tmp(t, 'wings-audit-instance-');
   await writeV2(root);
   const instance = createInstance({ id: 'work', root });

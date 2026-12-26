@@ -27,7 +27,7 @@ import { createExtensionHost, defaultExtensions } from '../lib/extension-host.js
 import { attach } from '../lib/runtime.js';
 import { createInstance, createInstanceRegistry } from '../lib/instances.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
-import { readWingsConfig, validateWingsConfig, WINGS_CONFIG_VERSION } from '../lib/config-v2.js';
+import { readWingsConfig, validateWingsConfig, WINGS_CONFIG_VERSION } from '../lib/config-schema.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { collectDoctor } from '../lib/doctor.js';
 
@@ -557,7 +557,7 @@ test('CLI extensions list/verify/install/remove, doctor, and kernel manifest loa
   assert.match(badKernel.stderr, /EXTENSION_CONFIG_INVALID|expected string/);
 });
 
-test('config v2 validates extensions items and doctor reports instance extension state', async (t) => {
+test('config v3 validates extensions items and doctor reports instance extension state', async (t) => {
   const warnings = [];
   validateWingsConfig({
     schemaVersion: WINGS_CONFIG_VERSION,

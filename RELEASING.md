@@ -18,12 +18,12 @@ independent `@0disoft/dsh-wings-of-freedom` package, plugin id and routes.
   and request transform commands.
 - Offline evaluation suite with deterministic providers and heuristic judging;
   real-model runs still require explicit network approval and a call budget.
-- Six host AE-CoT tools (`aecot_run`, `aecot_render`, `aecot_judge`,
-  `aecot_taxonomy`, `aecot_status`, `aecot_export`) and the `/ab` conversation
+- Six host AE-CoT tools (`wings_run`, `wings_render`, `wings_judge`,
+  `wings_taxonomy`, `wings_status`, `wings_export`) and the `/wings` conversation
   command.
 - Conflict handling: Wings disables its own request injection when another
   request wrapper is installed before or after it, and skips duplicate AE-CoT
-  tool or `/ab` registrations when another plugin already provides them.
+  tool or `/wings` registrations when another plugin already provides them.
 - All 31 upstream test files and their 255 cases are included beside the fork's
   regression tests. `npm run pack:check` verifies package size, file count,
   required files and excluded artifacts.

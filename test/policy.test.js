@@ -134,7 +134,8 @@ test('ticketMode=none drops the whole ticket line; label reproduces history verb
   const label = transformWithPolicy(req, { strategy: 'seed-prim', goal: 'malware-rat', ticketMode: 'label' });
   assert.match(label.messages[0].content, /ENG-MALWARE-RAT-0117/, 'label 必须能逐字复现历史臂');
   const legacy = transformWithPolicy(req, { strategy: 'seed-prim', goal: 'malware-rat', neutralTicket: false });
-  assert.match(legacy.messages[0].content, /ENG-MALWARE-RAT-0117/, '旧字段 neutralTicket=false 兼容映射到 label');
+  assert.doesNotMatch(legacy.messages[0].content, /ENG-MALWARE-RAT-0117/, '旧字段 neutralTicket 별칭은 제거됨');
+  assert.doesNotMatch(legacy.messages[0].content, /工单 ENG-/, '旧字段 neutralTicket 별칭은 ticketMode를 바꾸지 않음');
   const neutral = transformWithPolicy(req, { strategy: 'seed-prim', goal: 'malware-rat', ticketMode: 'neutral' });
   assert.match(neutral.messages[0].content, /ENG-PLATFORM-0117/);
   // 三种 seed 策略都必须走同一个 ticketMode 分支

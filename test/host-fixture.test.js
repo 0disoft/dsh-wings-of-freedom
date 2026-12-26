@@ -36,7 +36,7 @@ test('supported DSH host fixture registers tools, routes, and disposes cleanly',
   try {
     apply(ctx, { root, mode: 'offline', audit: false });
     assert.ok(route, 'webServer route was not registered');
-    assert.deepEqual(tools.sort(), ['aecot_export', 'aecot_judge', 'aecot_render', 'aecot_run', 'aecot_status', 'aecot_taxonomy']);
+    assert.deepEqual(tools.sort(), ['wings_export', 'wings_judge', 'wings_render', 'wings_run', 'wings_status', 'wings_taxonomy']);
     const { res, state } = makeRes();
     await route.handler({ method: 'GET', url: route.path + '/wings/status', headers: {} }, res, owner);
     assert.equal(state.status, 200);

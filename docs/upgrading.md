@@ -1,45 +1,39 @@
 # Upgrading
 
-## Recommended procedure
+## v2.0.0 Stage 1 — config schema 3 and Wings-native paths
 
-1. Run the read-only preflight and resolve failed checks:
+This tree ships the first breaking stage of the v2.0.0 transition:
+
+- `wings.config.json` uses `schemaVersion: 3` and is the only runtime config source.
+- The default data root is `~/.dsh/wings` (override with explicit `--root` / config root or `WINGS_ROOT`).
+- Environment overrides use `WINGS_*`: `WINGS_ROOT`, `WINGS_ENDPOINTS`, `WINGS_GATE`, `WINGS_API_KEY`, `WINGS_SYSTEM_PROBE`.
+- Model tools are `wings_run`, `wings_render`, `wings_judge`, `wings_taxonomy`, `wings_status`, `wings_export`; the slash command is `/wings`.
+- schemaVersion 2 and legacy root files (`arm.json`, `gate.json`, `live.json`, `audit.json`, `policy-pack.json`) are read **only by `dsh-wings migrate`**. The runtime refuses to attach until migration is complete.
+
+### Procedure
+
+1. Stop the host and back up the existing root (the old default is `~/.dsh/jailbreak`):
 
    ```sh
    dsh-wings preflight --root ~/.dsh/jailbreak --profile web --json
+   dsh-wings backup --root ~/.dsh/jailbreak --out ~/wings-pre-2.0.0.json
    ```
 
-   `dsh-wings upgrade --json` is an alias. The command never edits config or
-   data; `--dry-run` is accepted for scripts. It checks Node, the DSH target,
-   config provenance/warnings, data-root writability, run/profile index schemas,
-   and (when requested) the profile install declaration.
-
-2. Back up the data root before changing packages:
+2. Install this tree and migrate. With no `--root`, `migrate` copies a populated legacy default root into `~/.dsh/wings` before converting and keeps the old root untouched. For a custom root, pass it explicitly and migration happens in place:
 
    ```sh
-   dsh-wings backup --format-version 1 --out ~/wings-pre-1.0.json
-   ```
-
-   The v1 bundle is accepted by 0.12 for rollback and includes legacy config,
-   runs, and profiles with checksums. Sensitive
-   files such as `scope.local.txt` and `apiKey` JSON fields are excluded unless
-   `--include-sensitive` is passed. See `README.md` for restore options.
-
-3. Update the package with the normal profile command, migrate the data root
-   before restarting, then verify (the host may still read legacy files until
-   migration, but v2 is authoritative once written):
-
-   ```sh
-   dsh plugin --profile web add @0disoft/dsh-wings-of-freedom@1.9.0
-   dsh-wings migrate --root ~/.dsh/jailbreak --dry-run
-   dsh-wings migrate --root ~/.dsh/jailbreak
+   dsh-wings migrate --dry-run
+   dsh-wings migrate
+   # custom root:
+   # dsh-wings migrate --root <dir> --dry-run && dsh-wings migrate --root <dir>
    dsh-wings doctor --profile web
    ```
 
-   `migrate` writes a v1 backup (`wings-pre-1.0-backup.json` by default), keeps
-   the legacy files for rollback, and writes `wings.config.json` atomically. A
-   v1 rollback bundle remains restorable by 0.12; v2 bundles are for 1.0+.
+   Migration writes a v2 rollback backup (`wings-pre-2.0.0-backup.json` by default) and writes the v3 config atomically. If a populated legacy default root exists, the runtime reports a migration-required error until it is copied and converted.
 
-4. If preflight reported a lazy data-index warning, refresh indexes:
+3. To roll back to the 1.9.0 line, reinstall the 1.9.0 package, restore the pre-migration backup (or the untouched legacy root), and do not start 1.9.0 against a root that only contains the v3 config. Stop the host before copying or restoring data.
+
+4. If preflight reports a lazy data-index warning, refresh indexes:
 
    ```sh
    dsh-wings reindex --runs --profiles
@@ -49,20 +43,24 @@
 
 ## Data and config schemas
 
-- Since 1.0.0 `<root>/wings.config.json` (schemaVersion 2) is the authoritative
-  configuration for armed state, gate, policy, endpoints, audit, policy pack,
-  and persistent scopes. Migrate an existing root with
-  `dsh-wings migrate --root <dir> --dry-run`, then without `--dry-run`; the
-  command writes a v1 rollback backup (`wings-pre-1.0-backup.json` by default)
-  and leaves legacy files untouched. `restore` accepts backup v1 and v2;
-  `backup --format-version 1` produces a legacy 0.x bundle. `createBackup` in
-  code defaults to v2. `session.key` is excluded unless `--include-sensitive`.
-  Legacy root files remain a read-only fallback when v2 is absent. Policy-pack
-  `policy` values are now validated and applied. Protocol adapters, rules,
-  backends, policy packs, and corpora can be isolated per runtime through
-  `createExtensionHost()`; module-level register functions address the default
-  host for CLI/compatibility use. `doctor` without flags runs full diagnostics;
+- Stage 1 of v2.0.0 makes `<root>/wings.config.json` (`schemaVersion: 3`) the
+  only runtime configuration source for armed state, gate, policy, endpoints,
+  audit, policy pack, extensions, packs, and persistent scopes.
+  `dsh-wings migrate [--root <dir>] [--dry-run]` converts schemaVersion 2 or
+  legacy root files to v3, writes a v2 rollback backup
+  (`wings-pre-2.0.0-backup.json` by default), and leaves the old files in place.
+  With no `--root`, a populated legacy default root (`~/.dsh/jailbreak`) is
+  copied to `~/.dsh/wings` before conversion. Runtime config fallback to v2 or
+  legacy files is removed; `doctor`/`preflight` report the migration requirement.
+  `restore` accepts backup v1 and v2; `backup --format-version 1` produces a
+  legacy 0.x bundle. `createBackup` in code defaults to v2. `session.key` is
+  excluded unless `--include-sensitive`. Protocol adapters, rules, backends,
+  policy packs, and corpora can be isolated per runtime through
+  `createExtensionHost()`. `doctor` without flags runs full diagnostics;
   `selftest` runs the local transport self-test.
+
+  Earlier 1.x history: since 1.0.0 the root config file was v2, and legacy
+  root files were a read-only fallback until the v2.0.0 Stage 1 cutover.
 
 - Since 1.1.0 policy packs accept optional `extends`/`overrides`, scope ids
   accept `*`/`?` patterns (exact ids keep precedence), and

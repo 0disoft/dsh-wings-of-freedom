@@ -34,7 +34,7 @@ import { collectEvalBundle, verifyEvalBundle, writeEvalBundle, readEvalBundle } 
 import { collectDoctor } from '../lib/doctor.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
-import { validateWingsConfig } from '../lib/config-v2.js';
+import { validateWingsConfig } from '../lib/config-schema.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { listCorpora, loadCorpus } from '../lib/corpus.js';
 import { resolvePolicyPack } from '../lib/policy-pack.js';
@@ -129,7 +129,7 @@ async function makePackSource(t, options = {}) {
   return { src, keys, manifest, files };
 }
 
-function configRoot(t, content = { schemaVersion: 2, revision: 3, armed: false, gate: { enforce: false } }) {
+function configRoot(t, content = { schemaVersion: 3, revision: 3, armed: false, gate: { enforce: false } }) {
   return tmp(t, 'wings-pack-root-').then(async (root) => {
     await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify(content, null, 2));
     return root;
@@ -390,7 +390,7 @@ test('local git specs install offline and remote git specs are rejected without 
 });
 
 test('failed pack activation rolls back the store, config, extensions, and lock', async (t) => {
-  const root = await configRoot(t, { schemaVersion: 2, revision: 7, armed: false, gate: { enforce: false }, marker: 'keep' });
+  const root = await configRoot(t, { schemaVersion: 3, revision: 7, armed: false, gate: { enforce: false }, marker: 'keep' });
   const before = await fs.readFile(path.join(root, 'wings.config.json'), 'utf8');
   const pack = await makePackSource(t, { id: 'broken-pack', brokenActivation: true, policy: false, corpus: false, evalFixture: false });
   await assert.rejects(() => installPack({ root, source: pack.src, env: process.env }), /pack activation failed/);
@@ -456,20 +456,20 @@ test('eval bundle captures config, tasks, corpora, extensions, and packs with ve
   assert.equal(provenance.packs.items[0].pinned, true);
 });
 
-test('config v2 validates the packs section and CLI exposes pack and eval-bundle commands', async (t) => {
+test('config v3 validates the packs section and CLI exposes pack and eval-bundle commands', async (t) => {
   const warnings = [];
   assert.equal(validateWingsConfig({
-    schemaVersion: 2, revision: 0,
+    schemaVersion: 3, revision: 0,
     packs: { schema: 'wings-pack-config/v1', items: [{ id: 'a', version: '1.0.0', hash: 'f'.repeat(64), enabled: true, pinned: true }] },
   }, warnings), true);
   assert.deepEqual(warnings, []);
   const badWarnings = [];
-  validateWingsConfig({ schemaVersion: 2, packs: { items: [{ id: '', version: '1', enabled: 'yes' }, 'bad'] } }, badWarnings);
+  validateWingsConfig({ schemaVersion: 3, packs: { items: [{ id: '', version: '1', enabled: 'yes' }, 'bad'] } }, badWarnings);
   assert.ok(badWarnings.some((warning) => warning.includes('packs.items[0].id')));
   assert.ok(badWarnings.some((warning) => warning.includes('packs.items[0].enabled')));
   assert.ok(badWarnings.some((warning) => warning.includes('packs.items[1] must be an object')));
   const arrayWarnings = [];
-  assert.equal(validateWingsConfig({ schemaVersion: 2, revision: 0, packs: [{ id: 'a', version: '1.0.0' }] }, arrayWarnings), true);
+  assert.equal(validateWingsConfig({ schemaVersion: 3, revision: 0, packs: [{ id: 'a', version: '1.0.0' }] }, arrayWarnings), true);
   assert.deepEqual(arrayWarnings, []);
 
   const root = await configRoot(t);

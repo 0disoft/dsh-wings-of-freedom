@@ -235,7 +235,7 @@ const disposeRule = extensions.registerProtocolRule('/example', 'example')
 
 The endpoint matcher must also allow the suffix. Set `suffixes` in the runtime
 endpoints config (`wings.config.json` in v2, `live.json` in legacy roots, or
-`DSH_JAILBREAK_ENDPOINTS`) to include `/example` when it is not one of the five
+`WINGS_ENDPOINTS`) to include `/example` when it is not one of the five
 built-in suffixes. `transform` receives the parsed request body and the
 live-transport options; it must return an object with a `body` field. Goal
 extraction is optional for transform-only adapters, but required if callers

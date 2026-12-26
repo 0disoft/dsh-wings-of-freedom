@@ -265,8 +265,8 @@ test('host streaming is pass-through by default and retries refusals with stream
   await waitFor(() => passHandle.status().events[0]?.refused === true);
   passHandle.dispose();
 
-  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({
-    enforce: false, stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 },
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
+    schemaVersion: 3, gate: { enforce: false, stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 } },
   }));
   const retryHost = makeHost((count) => sseResponse([count === 1 ? refusalSse : normalSse]));
   const retryHandle = attach(retryHost.host, { root, audit: false, watch: false });
@@ -284,8 +284,8 @@ test('host streaming is pass-through by default and retries refusals with stream
 test('host draft-buffer returns a confirming normal stream before upstream closes', async (t) => {
   const root = await tmp('wings-stream-early-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({
-    enforce: false, stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 },
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
+    schemaVersion: 3, gate: { enforce: false, stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 } },
   }));
   let upstreamCtrl;
   const upstream = new ReadableStream({ start(controller) { upstreamCtrl = controller; } });

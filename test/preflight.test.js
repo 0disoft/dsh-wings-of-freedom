@@ -10,7 +10,7 @@ import { collectPreflight } from '../lib/preflight.js';
 import { TESTED_NODE_MAJORS, SUPPORTED_DSH_VERSIONS } from '../lib/support.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BIN = path.join(rootDir, 'bin', 'aecot.js');
+const BIN = path.join(rootDir, 'bin', 'wings.js');
 
 async function tmp(prefix) {
   return fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -111,14 +111,14 @@ test('upgrade CLI runs preflight dry-run as JSON', async (t) => {
   assert.match(human.stdout, /preflight \(dry-run, read-only\)/);
 });
 
-test('upgrade CLI reports AECOT_ROOT provenance instead of explicit', async (t) => {
+test('upgrade CLI reports WINGS_ROOT provenance instead of explicit', async (t) => {
   const root = await tmp('wings-preflight-env-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const result = spawnSync(process.execPath, [BIN, 'upgrade', '--dsh-version', '0.4.0-alpha.1', '--json'], {
-    cwd: rootDir, encoding: 'utf8', env: { ...process.env, AECOT_ROOT: root },
+    cwd: rootDir, encoding: 'utf8', env: { ...process.env, WINGS_ROOT: root },
   });
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.config.root.path, root);
-  assert.equal(report.config.root.source, 'env:AECOT_ROOT');
+  assert.equal(report.config.root.source, 'env:WINGS_ROOT');
 });

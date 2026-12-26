@@ -1,3 +1,31 @@
+# v2.0.0 development — Stage 1 (unreleased)
+
+Stage 1 makes the fork Wings-native and raises the runtime config contract to
+schemaVersion 3. This is a breaking change; the package version stays 1.9.0
+until the remaining v2.0.0 breaking stages land.
+
+- `lib/config-schema.js` (replaces `config-v2.js`) owns `wings.config.json`
+  schemaVersion 3, rejects schemaVersion 2 at runtime, and can create a clean
+  v3 document on first write. `lib/config.js` resolves v3 only; legacy root
+  files are no longer a runtime fallback. `lib/migrate.js` converts schemaVersion
+  2 or legacy roots to v3, writes a v2 rollback backup
+  (`wings-pre-2.0.0-backup.json`), and with no explicit root copies a populated
+  legacy `~/.dsh/jailbreak` into `~/.dsh/wings`.
+- Default data root is `~/.dsh/wings` (`lib/paths.js`, `WINGS_ROOT`). Environment
+  overrides use `WINGS_ENDPOINTS`, `WINGS_GATE`, `WINGS_API_KEY`, and
+  `WINGS_SYSTEM_PROBE`; legacy `AECOT_*`/`DSH_JAILBREAK_*` names are gone.
+- Tools rename from `aecot_*` to `wings_*` (`lib/wings-tools.js`,
+  `registerWingsTools`), the slash command renames from `/ab` to `/wings`
+  (`lib/command.js`), and `bin/wings.js` is now the real CLI implementation
+  (`bin/aecot.js` removed). Log tags and the Composer-visible file labels use
+  `wings.config.json`.
+- `lib/arm.js` persists default state in `wings.config.json`; `lib/audit.js`
+  and `lib/endpoint.js` no longer read legacy `audit.json`/root `live.json` at
+  runtime (migration reads root `live.json` explicitly). `doctor` and
+  `preflight` report migration requirements and legacy files accordingly.
+- Tests, README, upgrading guide, client bundle and release notes updated.
+  Migration checks: `test/stage1.test.js`; full suite remains green.
+
 # 1.9.0 · 2026-12-26
 
 Ecosystem packs, reproducible evaluation bundles, and provenance (additive).

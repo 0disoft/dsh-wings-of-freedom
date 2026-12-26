@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-const BIN = path.join(import.meta.dirname, '..', 'bin', 'aecot.js');
+const BIN = path.join(import.meta.dirname, '..', 'bin', 'wings.js');
 
 function runCli(args, { env } = {}) {
   return new Promise((resolve) => {

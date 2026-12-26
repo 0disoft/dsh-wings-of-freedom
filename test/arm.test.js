@@ -15,14 +15,15 @@ test('armText：短全局执行提示且零教师调用', () => {
   assert.ok(text.length < 600);
 });
 
-test('createArm：首次启用默认开，显式开关持久化到 arm.json', async () => {
+test('createArm：首次启用默认开，显式开关持久化到 wings.config.json', async () => {
   const root = await tmpRoot();
   const arm = createArm({ root });
   await arm.ready();
   assert.equal(arm.armed, true);
   assert.ok(arm.text().includes('最新用户请求'));
   assert.equal(await arm.set(true), true);
-  const saved = JSON.parse(await fs.readFile(path.join(root, 'arm.json'), 'utf8'));
+  const saved = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
+  assert.equal(saved.schemaVersion, 3);
   assert.equal(saved.armed, true);
 
   // 新实例读回同一状态
@@ -42,22 +43,22 @@ test('createArm：并发 ready 与 set 不会让默认加载覆盖用户开关',
   await ready;
   assert.equal(setResult, false);
   assert.equal(arm.armed, false);
-  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'arm.json'), 'utf8')).armed, false);
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8')).armed, false);
   await fs.rm(root, { recursive: true, force: true });
 });
 
-test('createArm reload re-reads arm.json and resets when it disappears', async () => {
+test('createArm reload re-reads wings.config.json and resets when it disappears', async () => {
   const root = await tmpRoot();
   const arm = createArm({ root });
   await arm.ready();
-  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative', strategy: 'global-instruct' } }));
+  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false, policy: { preset: 'creative', strategy: 'global-instruct' } }));
   await arm.reload();
   assert.equal(arm.armed, false);
   assert.equal(arm.policy.preset, 'creative');
   assert.equal(arm.policy.strategy, 'global-instruct');
   assert.equal(arm.hasExplicitPreset, true);
 
-  await fs.rm(path.join(root, 'arm.json'));
+  await fs.rm(path.join(root, 'wings.config.json'));
   await arm.reload();
   assert.equal(arm.armed, true);
   assert.equal(arm.policy.preset, 'route');

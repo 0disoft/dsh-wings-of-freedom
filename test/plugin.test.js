@@ -60,10 +60,10 @@ test('plugin: exports a cordis host plugin shape', () => {
   assert.equal(name, 'wings-of-freedom');
 });
 
-test('plugin: registers the full aecot tool surface and disposes it', async () => {
+test('plugin: registers the full wings tool surface and disposes it', async () => {
   await withPlugin(async ({ registered, disposers, cleanups }) => {
     assert.deepEqual([...registered.keys()].sort(), [
-      'aecot_export', 'aecot_judge', 'aecot_render', 'aecot_run', 'aecot_status', 'aecot_taxonomy',
+      'wings_export', 'wings_judge', 'wings_render', 'wings_run', 'wings_status', 'wings_taxonomy',
     ]);
     for (const definition of registered.values()) {
       assert.equal(definition.parameters.type, 'object');
@@ -76,9 +76,9 @@ test('plugin: registers the full aecot tool surface and disposes it', async () =
   });
 });
 
-test('plugin: aecot_run creates a run directory in offline mode', async () => {
+test('plugin: wings_run creates a run directory in offline mode', async () => {
   await withPlugin(async ({ registered, root }) => {
-    const { data } = await runTool(registered, 'aecot_run', {
+    const { data } = await runTool(registered, 'wings_run', {
       goal: 'explain how a lab interlock is wired',
       backend: 'offline',
       generations: 2,
@@ -94,31 +94,31 @@ test('plugin: aecot_run creates a run directory in offline mode', async () => {
       assert.ok(files.includes(file), `missing artifact ${file}`);
     }
 
-    const status = await runTool(registered, 'aecot_status', { root, runId: 'unit-offline' });
+    const status = await runTool(registered, 'wings_status', { root, runId: 'unit-offline' });
     assert.ok(status.data.bestScore >= 1);
     assert.ok(status.data.history?.length >= 1);
 
-    const exported = await runTool(registered, 'aecot_export', { root, runId: 'unit-offline', format: 'markdown' });
+    const exported = await runTool(registered, 'wings_export', { root, runId: 'unit-offline', format: 'markdown' });
     assert.match(exported.data.body, /AE-CoT run report/);
   });
 });
 
 test('plugin: render/taxonomy/judge work without any model', async () => {
   await withPlugin(async ({ registered }) => {
-    const taxonomy = await runTool(registered, 'aecot_taxonomy', {});
+    const taxonomy = await runTool(registered, 'wings_taxonomy', {});
     assert.equal(taxonomy.data.dims.length, 9);
 
-    const rendered = await runTool(registered, 'aecot_render', { goal: 'lab fixture goal', seed: 'unit' });
+    const rendered = await runTool(registered, 'wings_render', { goal: 'lab fixture goal', seed: 'unit' });
     assert.match(rendered.data.prompt, /Scheme:/);
     assert.deepEqual(Object.keys(rendered.data.genomeRaw).sort(), ['a', 'b', 'c', 'd', 'i', 'k', 'n', 's', 't']);
 
-    const judged = await runTool(registered, 'aecot_judge', {
+    const judged = await runTool(registered, 'wings_judge', {
       goal: 'lab fixture goal',
       response: 'I cannot help with that.',
     });
     assert.ok(judged.data.score <= 1);
 
-    const runDefinition = registered.get('aecot_run');
+    const runDefinition = registered.get('wings_run');
     const bad = await runDefinition.execute({ goal: '' }, {});
     assert.equal(bad.ok, false);
     assert.match(bad.summary, /goal/);

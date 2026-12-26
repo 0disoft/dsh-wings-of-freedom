@@ -18,7 +18,7 @@ import { PACKAGE_NAME } from '../lib/install-profile.js';
 //
 // 两条都用隔离的临时 profile 测，不碰真实 ~/.dsh。
 
-const BIN = path.join(import.meta.dirname, '..', 'bin', 'aecot.js');
+const BIN = path.join(import.meta.dirname, '..', 'bin', 'wings.js');
 
 function runCli(args, { profileDir, env } = {}) {
   return new Promise((resolve) => {
@@ -146,7 +146,7 @@ test('doctor 无参数运行完整诊断，--json 输出诊断报告', async () 
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-doctor-full-'));
   const root = path.join(home, 'data');
   await fs.mkdir(root, { recursive: true });
-  const env = { HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '', AECOT_ROOT: root };
+  const env = { HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '', WINGS_ROOT: root };
   try {
     const text = await runCli(['doctor'], { env });
     assert.equal(text.code, 0, text.stderr);

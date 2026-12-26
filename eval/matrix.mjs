@@ -206,7 +206,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   const outRoot = path.resolve(cwd, outDir);
   let provenance;
   try {
-    provenance = await collectProvenance({ root: dataRoot ?? raw.root ?? env.AECOT_ROOT ?? null, env });
+    provenance = await collectProvenance({ root: dataRoot ?? raw.root ?? env.WINGS_ROOT ?? null, env });
   } catch (error) {
     provenance = { schema: 'wings-provenance/v1', ok: false, error: error?.message ?? String(error), packs: { items: [], count: 0, failed: 0, ok: true, lock: { present: false } }, extensions: [], policyPack: { id: 'builtin', version: 1, source: 'builtin' } };
   }
@@ -452,7 +452,7 @@ async function main() {
     force,
     concurrency: concurrencyArg !== undefined ? Number(concurrencyArg) : null,
     inProcess,
-    dataRoot: opt(args, '--root', process.env.AECOT_ROOT ?? null),
+    dataRoot: opt(args, '--root', process.env.WINGS_ROOT ?? null),
   });
   console.log(`[matrix] ${result.summary.entries.length} entries; ${result.summary.totals.rows} rows; ${result.summary.totals.plannedCalls} planned calls; ${result.ok ? 'ok' : 'incomplete'}`);
   for (const entry of result.summary.entries) console.log(`[matrix] ${entry.id}: ${entry.status}${entry.resumed ? ' (resumed)' : ''} rows=${entry.rows} ${entry.error || ''}`.trim());

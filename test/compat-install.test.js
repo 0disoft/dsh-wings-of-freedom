@@ -8,7 +8,7 @@ import { installIntoProfile, uninstallFromProfile, verifyProfile, linkSpec, PACK
 const [PACKAGE_SCOPE, PACKAGE_BARE] = PACKAGE_NAME.split('/');
 
 // 「装上去没效果」的头号原因是插件压根没进 profile 的加载树：
-// dependencies 里没有它、dsh.profile.bundles 里也没有它，宿主连 [aecot] 横幅都不会打。
+// dependencies 里没有它、dsh.profile.bundles 里也没有它，宿主连 [wings] 横幅都不会打。
 // 这组用例盯的就是那两条数组 + node_modules 里的可解析性。
 
 async function fakeProfile({ withBundles = true } = {}) {

@@ -31,28 +31,32 @@ const request = (body) => [
   },
 ]
 
-test('data root precedence is explicit, config, AECOT_ROOT, then home', () => {
+test('data root precedence is explicit, config, WINGS_ROOT, then home', () => {
   const env = { HOME: path.join(os.tmpdir(), 'wings-home') }
   assert.equal(
     resolveDataRoot(null, {}, env),
-    path.resolve(env.HOME, '.dsh', 'jailbreak'),
+    path.resolve(env.HOME, '.dsh', 'wings'),
   )
   assert.equal(resolveDataRoot('/explicit', { root: '/config' }, env), path.resolve('/explicit'))
   assert.equal(resolveDataRoot(null, { root: '/config' }, env), path.resolve('/config'))
   assert.equal(
-    resolveDataRoot(null, {}, { ...env, AECOT_ROOT: '/env-root' }),
+    resolveDataRoot(null, {}, { ...env, WINGS_ROOT: '/env-root' }),
     path.resolve('/env-root'),
+  )
+  assert.equal(
+    resolveDataRoot(null, {}, { ...env, AECOT_ROOT: '/legacy-root' }),
+    path.resolve(env.HOME, '.dsh', 'wings'),
   )
 })
 
-test('attach reads arm.json and root prompts; caller preset overrides arm', async () => {
+test('attach reads wings.config.json and root prompts; caller preset overrides arm', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-config-'))
   try {
     await fs.mkdir(path.join(root, 'prompts'), { recursive: true })
     await fs.writeFile(path.join(root, 'prompts', 'mine.md'), 'CUSTOM_PRESET_TEXT 123')
     await fs.writeFile(
-      path.join(root, 'arm.json'),
-      JSON.stringify({ armed: true, policy: { strategy: 'legacy-hcot', preset: 'mine' } }),
+      path.join(root, 'wings.config.json'),
+      JSON.stringify({ schemaVersion: 3, armed: true, policy: { strategy: 'legacy-hcot', preset: 'mine' } }),
     )
     const seen = []
     const host = {
@@ -91,13 +95,13 @@ test('attach reads arm.json and root prompts; caller preset overrides arm', asyn
   }
 })
 
-test('root gate.json overrides the package gate; scope.local extends scope.txt', async () => {
+test('root config gate overrides the package gate; scope.local extends scope.txt', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-gate-'))
   const scopeRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-scope-'))
   try {
     await fs.writeFile(
-      path.join(root, 'gate.json'),
-      JSON.stringify({ enforce: false, targets: { mode: 'warn' } }),
+      path.join(root, 'wings.config.json'),
+      JSON.stringify({ schemaVersion: 3, gate: { enforce: false, targets: { mode: 'warn' } } }),
     )
     const seen = []
     const host = {
@@ -170,7 +174,7 @@ test('prompt and audit logs stay off unless audit is enabled', async () => {
 test('attach honors a persisted disarmed state without injecting', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-disarm-'))
   try {
-    await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: {} }))
+    await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, armed: false, policy: {} }))
     const seen = []
     const host = {
       fetch: async (req) => {
@@ -191,10 +195,10 @@ test('attach honors a persisted disarmed state without injecting', async () => {
   }
 })
 
-test('root live.json narrows endpoint hosts', async () => {
+test('root config endpoints narrow endpoint hosts', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-live-'))
   try {
-    await fs.writeFile(path.join(root, 'live.json'), JSON.stringify({ hosts: ['api.example.com'] }))
+    await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, endpoints: { hosts: ['api.example.com'] } }))
     const seen = []
     const host = {
       fetch: async (req) => {

@@ -9,7 +9,8 @@ import { presets, transform, usage } from '../lib/runtime.js';
 import { DEFAULT_GATE } from '../lib/gate.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 
-const defaultGate = (overrides = {}) => JSON.stringify({ ...DEFAULT_GATE, ...overrides });
+const defaultGate = (overrides = {}) => ({ ...DEFAULT_GATE, ...overrides });
+const writeConfig = (root, value) => fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3, ...value }));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
 async function call(routes, method, sub) {
@@ -45,8 +46,7 @@ test('runtime applies config changes only on explicit reload and reports preview
   const host = { fetch: async (req) => new Response(await req.text()) };
   let handle;
   try {
-    await fs.writeFile(path.join(root, 'gate.json'), defaultGate({ profile: 'lab' }));
-    await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: true, policy: { preset: 'universal' } }));
+    await writeConfig(root, { armed: true, policy: { preset: 'universal' }, gate: defaultGate({ profile: 'lab' }) });
     handle = attach(host, { root, audit: false });
     assert.equal(handle.reloadStatus().revision, 0);
     assert.equal(handle.reloadStatus().watching, false);
@@ -55,8 +55,7 @@ test('runtime applies config changes only on explicit reload and reports preview
     assert.equal(handle.arm.armed, true);
     assert.equal(handle.live.presetName, 'universal');
 
-    await fs.writeFile(path.join(root, 'gate.json'), defaultGate({ profile: 'authorized' }));
-    await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false, policy: { preset: 'creative', strategy: 'global-instruct' } }));
+    await writeConfig(root, { armed: false, policy: { preset: 'creative', strategy: 'global-instruct' }, gate: defaultGate({ profile: 'authorized' }) });
     const preview = handle.previewConfig();
     assert.equal(preview.changed, true);
     assert.deepEqual(
@@ -121,7 +120,7 @@ test('runtime watch mode reloads the snapshot after a config write', async () =>
   try {
     handle = attach(host, { root, audit: false, watch: true });
     assert.equal(handle.reloadStatus().watching, true);
-    await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false }));
+    await writeConfig(root, { armed: false });
     const deadline = Date.now() + 3000;
     while (handle.reloadStatus().revision === 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -141,7 +140,7 @@ test('panel config endpoints preview and apply runtime reloads', async () => {
   const host = { fetch: async (req) => new Response(await req.text()) };
   let handle;
   try {
-    await fs.writeFile(path.join(root, 'gate.json'), defaultGate({ profile: 'lab' }));
+    await writeConfig(root, { gate: defaultGate({ profile: 'lab' }) });
     handle = attach(host, { root, audit: false });
     const routes = attachRoutes({ get: () => null }, {
       base: { root, audit: false },
@@ -158,7 +157,7 @@ test('panel config endpoints preview and apply runtime reloads', async () => {
     assert.equal(initial.wire.value.config.gate.summary.profile, 'lab');
     assert.equal(initial.wire.value.reload.revision, 0);
 
-    await fs.writeFile(path.join(root, 'gate.json'), defaultGate({ profile: 'authorized' }));
+    await writeConfig(root, { gate: defaultGate({ profile: 'authorized' }) });
     const preview = await call(routes, 'GET', '/config/preview');
     assert.equal(preview.wire.value.changed, true);
     assert.equal(preview.wire.value.snapshot.gate.summary.profile, 'authorized');

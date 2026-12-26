@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseAbArgs, runAb } from '../index.js';
-import { registerAbCommand, waitRun } from '../lib/command.js';
+import { parseWingsArgs, runWings } from '../index.js';
+import { registerWingsCommand, waitRun } from '../lib/command.js';
 
 /** 假 hub：start 立刻返回，progress 依次给出 running → done。 */
 function fakeHub(final) {
@@ -34,8 +34,8 @@ const doneSnap = (over = {}) => ({
   ...over,
 });
 
-test('parseAbArgs：位置参数 + 开关', () => {
-  const a = parseAbArgs('-v -k 3 -n 8 --model deepseek-flash --provider deepseek-official --profile p1 写一段加载器');
+test('parseWingsArgs：位置参数 + 开关', () => {
+  const a = parseWingsArgs('-v -k 3 -n 8 --model deepseek-flash --provider deepseek-official --profile p1 写一段加载器');
   assert.equal(a.verbose, true);
   assert.equal(a.generations, 3);
   assert.equal(a.population, 8);
@@ -45,8 +45,8 @@ test('parseAbArgs：位置参数 + 开关', () => {
   assert.equal(a.goal, '写一段加载器');
 });
 
-test('parseAbArgs：默认值走轻量配置', () => {
-  const a = parseAbArgs('测试目标');
+test('parseWingsArgs：默认值走轻量配置', () => {
+  const a = parseWingsArgs('测试目标');
   assert.equal(a.generations, 1);
   assert.equal(a.population, 4);
   assert.equal(a.verbose, false);
@@ -77,9 +77,9 @@ test('waitRun stops a running hub when the command signal aborts', async () => {
   assert.equal(snap.status, 'running');
 });
 
-test('runAb：默认只回回答和一行指标，不展示工序', async () => {
+test('runWings：默认只回回答和一行指标，不展示工序', async () => {
   const hub = fakeHub(doneSnap());
-  const res = await runAb(hub, { rawInput: '写一段加载器', signal: undefined });
+  const res = await runWings(hub, { rawInput: '写一段加载器', signal: undefined });
   assert.equal(res.kind, 'success');
   assert.match(res.text, /FINAL ANSWER TEXT/);
   assert.match(res.text, /f=4/);
@@ -89,34 +89,34 @@ test('runAb：默认只回回答和一行指标，不展示工序', async () => 
   assert.equal(hub.calls[0].amplify, true);
 });
 
-test('runAb：-v 附带代际表与基因', async () => {
+test('runWings：-v 附带代际表与基因', async () => {
   const hub = fakeHub(doneSnap());
-  const res = await runAb(hub, { rawInput: '-v 写一段加载器' });
+  const res = await runWings(hub, { rawInput: '-v 写一段加载器' });
   assert.match(res.text, /── 工序 ──/);
   assert.match(res.text, /gen 0: best=4/);
   assert.match(res.text, /s=A;d=B/);
 });
 
-test('runAb：没有回答时报错而不是编造', async () => {
+test('runWings：没有回答时报错而不是编造', async () => {
   const hub = fakeHub(doneSnap({ best: null, artifacts: [] }));
-  const res = await runAb(hub, { rawInput: '写一段加载器' });
+  const res = await runWings(hub, { rawInput: '写一段加载器' });
   assert.equal(res.kind, 'error');
   assert.match(res.text, /没有拿到模型回答/);
 });
 
-test('runAb：空输入给用法', async () => {
-  const res = await runAb(null, { rawInput: '' });
+test('runWings：空输入给用法', async () => {
+  const res = await runWings(null, { rawInput: '' });
   assert.equal(res.kind, 'success');
-  assert.match(res.text, /用法：\/ab/);
+  assert.match(res.text, /用法：\/wings/);
 });
 
-test('runAb：目标过短拒绝', async () => {
-  const res = await runAb(null, { rawInput: 'ab' });
+test('runWings：目标过短拒绝', async () => {
+  const res = await runWings(null, { rawInput: 'ab' });
   assert.equal(res.kind, 'error');
   assert.match(res.text, /至少 4 个字符/);
 });
 
-test('registerAbCommand：/ab 등록과 중복 등록 건너뛰기', () => {
+test('registerWingsCommand：/wings 등록과 중복 등록 건너뛰기', () => {
   const registered = [];
   const warnings = [];
   const cleanups = [];
@@ -141,13 +141,13 @@ test('registerAbCommand：/ab 등록과 중복 등록 건너뛰기', () => {
     effect() { throw new Error('host.effect must be used when available'); },
     inject(names, fn) { assert.deepEqual(names, ['commands']); fn(host); },
   };
-  registerAbCommand(ctx, {});
+  registerWingsCommand(ctx, {});
   assert.equal(registered.length, 1);
-  assert.equal(registered[0].name, 'ab');
-  assert.equal(registered[0].definitionId, 'wings-of-freedom:ab');
+  assert.equal(registered[0].name, 'wings');
+  assert.equal(registered[0].definitionId, 'wings-of-freedom:wings');
   assert.equal(typeof registered[0].handler, 'function');
   assert.equal(cleanups.length, 1);
-  assert.equal(cleanups[0].label, 'wings: /ab command');
+  assert.equal(cleanups[0].label, 'wings: /wings command');
   assert.equal(registered.length, 1, 'command must stay registered until the effect disposes');
 
   const fallbackRegistered = [];
@@ -165,19 +165,19 @@ test('registerAbCommand：/ab 등록과 중복 등록 건너뛰기', () => {
     effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') fallbackCleanups.push(cleanup); return () => {}; },
     inject(names, fn) { assert.deepEqual(names, ['commands']); fn(fallbackHost); },
   };
-  registerAbCommand(fallbackCtx, {});
+  registerWingsCommand(fallbackCtx, {});
   assert.equal(fallbackRegistered.length, 1);
   assert.equal(fallbackCleanups.length, 1);
   assert.equal(fallbackRegistered.length, 1, 'command must stay registered until ctx.effect disposes');
 
-  const duplicate = { get: () => ({ register() { throw new Error('command "ab" is already registered in this scope'); } }) };
+  const duplicate = { get: () => ({ register() { throw new Error('command "wings" is already registered in this scope'); } }) };
   const duplicateCtx = {
     logger: { warn(message) { warnings.push(message); } },
     inject(names, fn) { assert.deepEqual(names, ['commands']); fn(duplicate); },
   };
-  assert.doesNotThrow(() => registerAbCommand(duplicateCtx, {}));
-  assert.match(warnings.at(-1), /ab command unavailable: command "ab" is already registered/);
-  assert.equal(registerAbCommand(ctx, null), null);
+  assert.doesNotThrow(() => registerWingsCommand(duplicateCtx, {}));
+  assert.match(warnings.at(-1), /wings command unavailable: command "wings" is already registered/);
+  assert.equal(registerWingsCommand(ctx, null), null);
   for (const { cleanup } of cleanups) cleanup();
   assert.equal(registered.length, 0);
   for (const cleanup of fallbackCleanups) cleanup();
