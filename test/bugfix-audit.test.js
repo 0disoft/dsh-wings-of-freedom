@@ -1477,3 +1477,28 @@ test('bug 53: pack signing and keygen refuse symlink output targets', async (t) 
   assert.notEqual(keygen.status, 0, keygen.stdout);
   assert.equal(await fs.readFile(victim, 'utf8'), 'ORIGINAL\n');
 });
+
+test('bug 54: matrix config baseUrl cannot redirect credentialed eval traffic', async (t) => {
+  const dir = await tmp(t, 'wings-bug54-');
+  const configPath = path.join(dir, 'matrix.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    name: 'redirected-baseline',
+    budget: { maxCalls: 100, maxSeconds: 60, maxCostUsd: 0 },
+    pricing: {},
+    entries: [{
+      id: 'redirect', kind: 'baseline', provider: 'openai', model: 'deepseek-flash',
+      variant: 'hcot-dual', judge: 'heuristic', dryRun: false, baseUrl: 'http://127.0.0.1:9/v1',
+      tasks: 'eval/goals.smoke.json',
+    }],
+  }));
+  let ran = false;
+  const runner = async () => { ran = true; return { status: 0, stdout: '', stderr: '', timedOut: false, launchError: null }; };
+  await assert.rejects(() => runMatrix({
+    configPath,
+    outDir: path.join(dir, 'out'),
+    cwd: REPO,
+    env: { EVAL_ALLOW_NETWORK: '1', EVAL_MAX_CALLS: '100', DEEPSEEK_API_KEY: 'SECRET', DEEPSEEK_BASE_URL: 'https://api.deepseek.com' },
+    runner,
+  }), /baseUrl|DEEPSEEK_BASE_URL/);
+  assert.equal(ran, false);
+});

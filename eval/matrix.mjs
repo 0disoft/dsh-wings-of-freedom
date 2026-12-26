@@ -203,6 +203,15 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   if (network && env.EVAL_ALLOW_NETWORK !== '1') {
     throw new Error('network eval entries require EVAL_ALLOW_NETWORK=1 and EVAL_MAX_CALLS plus provider credentials; use an offline config for PR/CI runs');
   }
+  if (network) {
+    const configuredBase = String(env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
+    for (const entry of config.entries) {
+      if (entry.baseUrl === null || entry.baseUrl === undefined) continue;
+      if (String(entry.baseUrl).replace(/\/+$/, '') !== configuredBase) {
+        throw new Error('matrix config baseUrl must match DEEPSEEK_BASE_URL; use the environment to select the credentialed endpoint');
+      }
+    }
+  }
 
   const planned = [];
   const taskHashes = {};
