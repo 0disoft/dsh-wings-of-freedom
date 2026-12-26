@@ -1803,3 +1803,14 @@ test('bug 63: audit log read errors are surfaced instead of reported as empty', 
   assert.match(result.errors[0].error, /EISDIR|illegal operation|directory/i);
   assert.match(result.error, /live-requests\.jsonl/);
 });
+
+test('bug 64: arm persistence failures are logged instead of silently lost', async () => {
+  const warnings = [];
+  const arm = createArm({
+    persist: async () => { throw new Error('simulated disk full'); },
+    logger: { warn: (message) => warnings.push(message) },
+  });
+  assert.equal(await arm.set(true), true);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /arm persistence failed: simulated disk full/);
+});
