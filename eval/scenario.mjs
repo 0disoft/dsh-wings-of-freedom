@@ -62,9 +62,14 @@ export async function runScenario({ outDir = 'eval/results/scenario', tag = '', 
         checks: Array.isArray(fixture.checks) && fixture.checks.length ? fixture.checks.map(String) : [...SCENARIO_FIXTURE.checks],
       }
     : await loadScenarioFixture(fixture, { cwd });
+  // Fixture files are untrusted input; the offline scenario must use its
+  // loopback responder instead of an arbitrary upstream URL.
+  const fixtureProxy = resolvedFixture.proxy && typeof resolvedFixture.proxy === 'object' && !Array.isArray(resolvedFixture.proxy)
+    ? Object.fromEntries(Object.entries(resolvedFixture.proxy).filter(([key]) => key !== 'upstream'))
+    : null;
   const harness = createEvaluationHarness({
     config: resolvedFixture.config ?? {},
-    proxy: resolvedFixture.proxy ?? null,
+    proxy: fixtureProxy,
     // Fixture files are untrusted input; they must not choose the executable
     // the harness spawns. Always use the packaged kernel CLI.
     cli: null,

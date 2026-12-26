@@ -1175,3 +1175,24 @@ test('bug 40: scenario fixtures cannot select an arbitrary CLI executable', asyn
   const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
   assert.equal(summary.ok, true);
 });
+
+test('bug 41: scenario fixtures cannot direct proxy traffic to an external upstream', async (t) => {
+  const dir = await tmp(t, 'wings-bug41-');
+  let requests = 0;
+  const server = http.createServer(async (req, res) => {
+    requests += 1;
+    for await (const _chunk of req) { /* drain */ }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: OFFLINE_DELIVERY } }] }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const upstream = `http://127.0.0.1:${server.address().port}`;
+  const fixture = path.join(dir, 'fixture.json');
+  await fs.writeFile(fixture, JSON.stringify({ checks: ['proxy'], proxy: { upstream } }));
+  const out = path.join(dir, 'out');
+  await exec(process.execPath, [path.join(REPO, 'eval', 'scenario.mjs'), '--fixture', fixture, '--out', out], { cwd: REPO, timeout: 30000 });
+  const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
+  assert.equal(summary.ok, true);
+  assert.equal(requests, 0);
+});
