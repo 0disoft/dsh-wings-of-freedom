@@ -116,10 +116,30 @@ test('doctor install hint targets the auto-detected profile, not web', async () 
 });
 
 test('--profile 认名字也认路径（名字按 ~/.dsh/profiles/<名> 展开）', async () => {
-  const prof = await makeProfile({ withPlugin: true });
-  const r = await runCli(['doctor', '--profile', prof.dir]);
-  assert.ok(!/profiles[\\/]web/.test(r.stdout.split('\n').find((l) => l.includes('profile 依赖')) ?? ''),
-    'doctor 仍然在报 web profile');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-profile-name-'));
+  try {
+    for (const name of ['web', 'custom']) {
+      const dir = path.join(home, '.dsh', 'profiles', name);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({
+        name: `profile-${name}`,
+        dependencies: { [PACKAGE_NAME]: 'link:' + path.join(import.meta.dirname, '..') },
+        dsh: { profile: { bundles: [PACKAGE_NAME] } },
+      }, null, 2) + '\n', 'utf8');
+    }
+    const env = { HOME: home, USERPROFILE: home, DSH_PROFILE_DIR: '' };
+    const r = await runCli(['doctor', '--profile', 'custom', '--json'], { env });
+    assert.equal(r.code, 0, r.stderr);
+    const report = JSON.parse(r.stdout);
+    const check = report.checks.find((item) => item.id === 'profile-install');
+    const customDir = path.join(home, '.dsh', 'profiles', 'custom');
+    const webDir = path.join(home, '.dsh', 'profiles', 'web');
+    assert.equal(check.level, 'ok', check.detail);
+    assert.ok(check.detail.includes(customDir), `doctor did not inspect the named profile: ${check.detail}`);
+    assert.ok(!check.detail.includes(webDir), `doctor fell back to the web profile: ${check.detail}`);
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
 });
 
 test('doctor 无参数运行完整诊断，--json 输出诊断报告', async () => {
