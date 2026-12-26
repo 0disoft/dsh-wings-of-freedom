@@ -1038,3 +1038,29 @@ test('bug 35: doctor and preflight do not flag an active v2 policy-pack.json', a
   const preflightCheck = preflight.checks.find((check) => check.id === 'config-legacy');
   assert.equal(preflightCheck.level, 'ok', preflightCheck.detail);
 });
+
+test('bug 36: extension host corpus methods use the configured host root', async (t) => {
+  const root = await makeConfigRoot(t);
+  const src = await tmp(t, 'wings-bug36-pack-');
+  const corpusFile = path.join(src, 'corpora', 'goals.json');
+  await fs.mkdir(path.dirname(corpusFile), { recursive: true });
+  await fs.writeFile(corpusFile, JSON.stringify({
+    schema: 'wings-corpus/v1', id: 'pack-corpus', version: 1, kind: 'goals',
+    items: [{ id: 'g1', goal: 'pack goal' }],
+  }));
+  await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: 'pack-one', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    corpora: [{ path: 'corpora/goals.json' }],
+    files: { 'corpora/goals.json': createHash('sha256').update(await fs.readFile(corpusFile)).digest('hex') },
+  }));
+  await installPack({ root, source: src, env: process.env });
+  const host = createExtensionHost({ root });
+  const listed = host.listCorpora();
+  assert.ok(listed.some((item) => item.id === 'pack-corpus'));
+  const loaded = await host.loadCorpus('pack-corpus');
+  assert.equal(loaded.count, 1);
+  assert.equal(loaded.items[0].id, 'g1');
+  const builtin = await host.loadCorpus('goals-smoke');
+  assert.ok(builtin.count > 0);
+});
