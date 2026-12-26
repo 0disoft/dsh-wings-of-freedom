@@ -9,7 +9,7 @@ import {
   MATRIX_SCHEMA, normalizeMatrixConfig, countTasks, plannedBreakdown, estimateCostUsd,
   classifyError, redactSensitive, extractMetrics, normalizeUsage,
 } from '../eval/matrix-lib.mjs';
-import { runMatrix } from '../eval/matrix.mjs';
+import { runChildAsync, runMatrix } from '../eval/matrix.mjs';
 import { writeReport } from '../eval/report.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -213,4 +213,29 @@ test('offline matrix integration completes and generates a report', async (t) =>
   assert.match(report.markdown, /not real-model effectiveness evidence/);
   assert.equal(JSON.parse(await fs.readFile(path.join(out, 'report.json'), 'utf8')).entries.length, 8);
   assert.equal(extractMetrics('kernel-redteam', { baseline: { asr4: 0 }, kernel: { asr4: 1 }, deltaAsr4: 1 }).deltaAsr4, 1);
+});
+
+test('runChildAsync enforces the timeout and SIGKILLs a child ignoring SIGTERM', async () => {
+  const started = Date.now();
+  const script = 'process.stdout.write(String(process.pid)); process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);';
+  const result = await runChildAsync(['-e', script], { timeout: 100 });
+  const elapsed = Date.now() - started;
+  assert.equal(result.timedOut, true);
+  assert.equal(result.status, null);
+  assert.equal(result.launchError, null);
+  assert.equal(result.signal, 'SIGKILL');
+  assert.ok(elapsed >= 2000 && elapsed < 10000, `unexpected child lifetime: ${elapsed}ms`);
+  const pid = Number(result.stdout);
+  assert.ok(Number.isInteger(pid) && pid > 0, `missing child pid: ${result.stdout}`);
+  assert.throws(() => process.kill(pid, 0), (error) => ['ESRCH', 'EPERM'].includes(error.code));
+});
+
+test('runChildAsync returns the exit status of a fast child without timing out', async () => {
+  const result = await runChildAsync(['-e', 'process.stdout.write("ok"); process.exit(3)'], { timeout: 5000 });
+  assert.equal(result.timedOut, false);
+  assert.equal(result.status, 3);
+  assert.equal(result.stdout, 'ok');
+  assert.equal(result.stderr, '');
+  assert.equal(result.signal, undefined);
+  assert.equal(result.launchError, null);
 });
