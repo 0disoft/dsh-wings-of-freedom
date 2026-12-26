@@ -21,6 +21,7 @@ import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
+import { resolvePolicyPack } from '../lib/policy-pack.js';
 import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { createBackup, restoreBackup } from '../lib/backup.js';
@@ -1394,5 +1395,20 @@ test('bug 50: backup restore rejects pack-store code and normalized protected ex
   for (const extraPath of ['packs/demo/1.0.0/extension/index.mjs', 'Extensions/evil/index.mjs', 'runs-index.json.']) {
     await assert.rejects(() => restoreBackup({ root, bundle: makeBundle(extraPath) }), /not allowed/, extraPath);
     await assert.rejects(() => fs.access(path.join(root, ...extraPath.split('/'))), { code: 'ENOENT' });
+  }
+});
+
+test('bug 51: string policy pack ids do not resolve against process cwd', async (t) => {
+  const root = await makeConfigRoot(t, { policyPack: 'hijack-pack' });
+  const cwd = await tmp(t, 'wings-bug51-cwd-');
+  await fs.writeFile(path.join(cwd, 'hijack-pack'), JSON.stringify({
+    schema: 'wings-policy-pack/v1', id: 'hijack-pack', version: 1, rules: { dryRun: true },
+  }));
+  const previous = process.cwd();
+  process.chdir(cwd);
+  try {
+    assert.throws(() => resolvePolicyPack({ pack: 'hijack-pack', root }), /unknown policy pack/);
+  } finally {
+    process.chdir(previous);
   }
 });
