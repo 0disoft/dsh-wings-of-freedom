@@ -1712,3 +1712,43 @@ test('bug 60: failed pack reinstall preserves the previous version backup', asyn
   assert.ok(failure.backupDir);
   assert.equal(await fs.readFile(path.join(failure.backupDir, 'README.txt'), 'utf8'), content);
 });
+
+test('bug 61: hub.stop reports pending when cancellation exceeds its wait timeout', async (t) => {
+  const root = await tmp(t, 'wings-bug61-');
+  let markStreamStarted;
+  const streamStarted = new Promise((resolve) => { markStreamStarted = resolve; });
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ signal }) => (async function* generate() {
+      markStreamStarted?.();
+      await new Promise((resolve) => {
+        if (signal?.aborted) resolve();
+        else signal?.addEventListener('abort', resolve, { once: true });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      throw signal?.reason ?? new Error('aborted');
+    })(),
+  };
+  const hub = createHub({
+    ctx: { get: (name) => name === 'llm' ? llm : undefined },
+    base: { mode: 'harness', judge: 'heuristic' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  const started = await hub.start({
+    goal: 'slow cancellation fixture', backend: 'harness', runId: 'slow-cancel', root,
+    generations: 1, population: 1, maxTargetCalls: 1,
+  });
+  assert.equal(started.status, 'running');
+  await streamStarted;
+  const stopped = await hub.stop();
+  assert.equal(stopped.stopped, false);
+  assert.equal(stopped.pending, true);
+  assert.equal((await hub.progress('slow-cancel'))?.status, 'running');
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline && (await hub.progress('slow-cancel'))?.status === 'running') {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.notEqual((await hub.progress('slow-cancel'))?.status, 'running');
+});
