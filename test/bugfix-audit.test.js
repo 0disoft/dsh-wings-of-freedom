@@ -14,7 +14,7 @@ import { loadExtensionManifest } from '../lib/extension-manifest.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
-import { installPack, removePack, verifyPackSource } from '../lib/packs.js';
+import { generatePackKeyPair, installPack, removePack, signPack, verifyPackSource } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { collectProvenance } from '../lib/provenance.js';
 import { attach } from '../lib/transport.js';
@@ -1453,4 +1453,27 @@ test('bug 52: pack policy authorization files stay inside the listed pack files'
     allowedFiles: new Set(Object.keys(inside.manifest.files)),
   });
   assert.equal(loaded.scope.authorization.file, await fs.realpath(path.join(inside.dir, 'pack-scope.txt')));
+});
+
+test('bug 53: pack signing and keygen refuse symlink output targets', async (t) => {
+  const root = await tmp(t, 'wings-bug53-');
+  const victim = path.join(root, 'victim.txt');
+  await fs.writeFile(victim, 'ORIGINAL\n');
+  const pack = path.join(root, 'pack');
+  await fs.mkdir(pack, { recursive: true });
+  await fs.writeFile(path.join(pack, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: 'symlink-pack', name: 'Symlink pack', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
+  }, null, 2));
+  await fs.symlink(victim, path.join(pack, 'wings-pack.sig.json'));
+  const keys = generatePackKeyPair();
+  await assert.rejects(() => signPack({ packDir: pack, privateKey: keys.privateKey }), /symlink/i);
+  assert.equal(await fs.readFile(victim, 'utf8'), 'ORIGINAL\n');
+  const prefix = path.join(root, 'keys');
+  await fs.symlink(victim, `${prefix}.private.pem`);
+  const keygen = spawnSync(process.execPath, [path.join(REPO, 'bin', 'aecot.js'), 'packs', 'keygen', '--out', prefix], {
+    cwd: REPO, encoding: 'utf8',
+  });
+  assert.notEqual(keygen.status, 0, keygen.stdout);
+  assert.equal(await fs.readFile(victim, 'utf8'), 'ORIGINAL\n');
 });

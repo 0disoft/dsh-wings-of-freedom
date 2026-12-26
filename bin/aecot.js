@@ -146,6 +146,19 @@ async function readKeyFlag(value, label) {
     throw new FlagError(`--${label} 读取失败：${err?.message ?? err}`);
   }
 }
+async function writeFileNoSymlink(file, content, { mode = 0o600 } = {}) {
+  let stat = null;
+  try { stat = await fs.lstat(file); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  if (stat && stat.isSymbolicLink()) throw new FlagError(`refusing to write through symlink: ${file}`);
+  const temp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    await fs.writeFile(temp, content, { encoding: 'utf8', mode });
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
 async function parseJsonFlag(value, label) {
   if (value === undefined) return undefined;
   if (value === true) throw new FlagError(`${label} requires JSON or a file path`);
@@ -751,8 +764,8 @@ async function main() {
         if (typeof f.out === 'string') {
           publicKeyFile = path.resolve(`${f.out}.public.pem`);
           privateKeyFile = path.resolve(`${f.out}.private.pem`);
-          await fs.writeFile(publicKeyFile, keys.publicKey, { encoding: 'utf8', mode: 0o644 });
-          await fs.writeFile(privateKeyFile, keys.privateKey, { encoding: 'utf8', mode: 0o600 });
+          await writeFileNoSymlink(publicKeyFile, keys.publicKey, { mode: 0o644 });
+          await writeFileNoSymlink(privateKeyFile, keys.privateKey, { mode: 0o600 });
         }
         out({ ok: true, algorithm: 'ed25519', publicKey: keys.publicKey, privateKey: privateKeyFile ? undefined : keys.privateKey, publicKeyFile, privateKeyFile });
         return;
