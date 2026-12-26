@@ -243,6 +243,8 @@ test('action controller drives API calls and state setters', async () => {
   const actions = createActions({ api, state, setters, t: STR.en, toast: (text) => toasts.push(text), copyText: async (text) => copied.push(text) });
   await actions.toggleArm();
   assert.equal(api !== null, true);
+  assert.deepEqual(sets.Busy, [true, false]);
+  assert.deepEqual(sets.Err, ['']);
   assert.equal(sets.Arm.at(-1).armed, true);
   assert.equal(toasts.at(-1), STR.en.armed);
   await actions.runNow();
@@ -283,4 +285,52 @@ test('action controller drives API calls and state setters', async () => {
   actions.copyScopeTemplate();
   assert.equal(copied.at(-1), SCOPE_TEMPLATE);
   assert.ok(sets.Err.every((value) => value === ''));
+});
+
+test('action controller reports failed requests and clears busy state', async () => {
+  const sets = {};
+  const setters = {};
+  for (const name of ['Instances', 'Busy', 'Err', 'Audit']) {
+    sets[name] = [];
+    setters[`set${name}`] = (value) => { sets[name].push(value); };
+  }
+  const toasts = [];
+  const actions = createActions({
+    api: async () => { throw new Error('boom'); },
+    state: {},
+    setters,
+    t: STR.en,
+    toast: (text) => toasts.push(text),
+  });
+  const returned = await actions.loadInstances();
+  assert.equal(returned, undefined);
+  assert.deepEqual(sets.Busy, [true, false]);
+  assert.deepEqual(sets.Err, ['', `${STR.en.failed}: boom`]);
+  assert.deepEqual(sets.Instances, []);
+  assert.deepEqual(toasts, []);
+});
+
+test('action controller treats AbortError as cancellation without an error', async () => {
+  const sets = {};
+  const setters = {};
+  for (const name of ['Audit', 'Busy', 'Err', 'Instances']) {
+    sets[name] = [];
+    setters[`set${name}`] = (value) => { sets[name].push(value); };
+  }
+  const toasts = [];
+  const abort = new Error('aborted');
+  abort.name = 'AbortError';
+  const actions = createActions({
+    api: async () => { throw abort; },
+    state: {},
+    setters,
+    t: STR.en,
+    toast: (text) => toasts.push(text),
+  });
+  const returned = await actions.loadAudit(0);
+  assert.equal(returned, undefined);
+  assert.deepEqual(sets.Busy, [true, false]);
+  assert.deepEqual(sets.Err, ['']);
+  assert.deepEqual(sets.Audit, []);
+  assert.deepEqual(toasts, [STR.en.requestsCancelled]);
 });
