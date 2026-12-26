@@ -1257,3 +1257,34 @@ test('bug 43: package.json wingsExtension cannot point outside the package', asy
   await fs.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', version: '1.0.0', wingsExtension: '../outside/manifest.json' }));
   assert.throws(() => loadExtensionManifest(pkg), /inside|escape/i);
 });
+
+test('bug 44: bundle config references cannot expand restore into protected files', async (t) => {
+  const root = await tmp(t, 'wings-bug44-');
+  const hash = (data) => createHash('sha256').update(data).digest('hex');
+  const makeBundle = (extraPath) => {
+    const configData = Buffer.from(JSON.stringify({
+      schemaVersion: 2, revision: 0, gate: { authorization: { file: extraPath } },
+    }));
+    const extraData = Buffer.from('forged\n');
+    return {
+      format: 'wings-backup', version: 2, createdAt: new Date().toISOString(),
+      includes: { config: true, runs: false, profiles: false, sensitive: false },
+      manifest: [
+        { path: 'wings.config.json', bytes: configData.length, sha256: hash(configData) },
+        { path: extraPath, bytes: extraData.length, sha256: hash(extraData) },
+      ],
+      files: {
+        'wings.config.json': configData.toString('base64'),
+        [extraPath]: extraData.toString('base64'),
+      },
+    };
+  };
+  for (const extraPath of ['extensions/evil/scope.txt', 'config-audit.jsonl']) {
+    await assert.rejects(
+      () => restoreBackup({ root, bundle: makeBundle(extraPath) }),
+      /not allowed/,
+      extraPath,
+    );
+    await assert.rejects(() => fs.access(path.join(root, ...extraPath.split('/'))), { code: 'ENOENT' });
+  }
+});
