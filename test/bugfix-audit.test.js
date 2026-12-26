@@ -1814,3 +1814,22 @@ test('bug 64: arm persistence failures are logged instead of silently lost', asy
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /arm persistence failed: simulated disk full/);
 });
+
+test('bug 66: policy rollback does not delete an unreadable existing policy lock', async (t) => {
+  if (process.platform === 'win32') return;
+  const root = await makeConfigRoot(t);
+  const lockFile = path.join(root, 'wings-policy-lock.json');
+  await fs.writeFile(lockFile, '{"schema":"wings-policy-lock/v1"}\n');
+  await fs.chmod(lockFile, 0o000);
+  t.after(() => fs.chmod(lockFile, 0o600).catch(() => {}));
+  let failure = null;
+  try {
+    await applyPolicyChange({ root, env: {}, changes: { policyPack: 'missing-pack' }, updateLock: true });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure);
+  assert.match(failure.message, /rollback incomplete/);
+  assert.ok(failure.rollbackErrors?.some((entry) => /policy lock/.test(entry)));
+  assert.ok(await fs.lstat(lockFile).then(() => true, () => false));
+});
