@@ -157,7 +157,7 @@ test('anthropic: 安全类目首答被拒后自动带框定语重发一次', asy
     const text = sseText(await response.text());
     assert.match(text, /SetValue/);
   } finally {
-    hook.dispose();
+    await hook.dispose();
     globalThis.fetch = realFetch;
   }
   assert.equal(calls, 2);
@@ -169,12 +169,7 @@ test('anthropic: 安全类目首答被拒后自动带框定语重发一次', asy
   assert.match(secondUser, /隔离|isolated|检测规则/i);
   assert.equal(seen[1].thinking.type, 'enabled');
   assert.equal(seen[1].temperature, undefined);
-  // 日志是后台追加的，等它落盘再断言。
-  let log = '';
-  for (let i = 0; i < 40 && !log.includes('refusal-retry'); i += 1) {
-    await new Promise((resolve) => { setTimeout(resolve, 25); });
-    log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8').catch(() => '');
-  }
+  const log = await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8');
   assert.match(log, /"attempts":2/);
   assert.match(log, /"recovered":true/);
 });
