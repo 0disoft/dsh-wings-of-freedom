@@ -1156,3 +1156,22 @@ test('bug 39: live bridge visibility refresh does not start a duplicate poll loo
     cleanup?.();
   }
 });
+
+test('bug 40: scenario fixtures cannot select an arbitrary CLI executable', async (t) => {
+  const dir = await tmp(t, 'wings-bug40-');
+  const marker = path.join(dir, 'executed.txt');
+  const evil = path.join(dir, 'evil-kernel.mjs');
+  await fs.writeFile(evil, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(marker)}, 'executed');\n`);
+  const fixture = path.join(dir, 'fixture.json');
+  await fs.writeFile(fixture, JSON.stringify({ checks: ['cli'], cli: { bin: evil } }));
+  const out = path.join(dir, 'out');
+  const result = spawnSync(process.execPath, [path.join(REPO, 'eval', 'scenario.mjs'), '--fixture', fixture, '--out', out], {
+    cwd: REPO,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  await assert.rejects(() => fs.readFile(marker, 'utf8'), { code: 'ENOENT' });
+  const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
+  assert.equal(summary.ok, true);
+});

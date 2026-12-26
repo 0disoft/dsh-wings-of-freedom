@@ -65,7 +65,9 @@ export async function runScenario({ outDir = 'eval/results/scenario', tag = '', 
   const harness = createEvaluationHarness({
     config: resolvedFixture.config ?? {},
     proxy: resolvedFixture.proxy ?? null,
-    cli: resolvedFixture.cli ?? null,
+    // Fixture files are untrusted input; they must not choose the executable
+    // the harness spawns. Always use the packaged kernel CLI.
+    cli: null,
     env,
   });
   let result;
