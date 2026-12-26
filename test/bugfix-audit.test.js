@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 
 import { installExtension, readConfiguredExtensions, removeExtension } from '../lib/extension-lifecycle.js';
 import { createExtensionHost } from '../lib/extension-host.js';
-import { configHashOf, readWingsConfig } from '../lib/config-v2.js';
+import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { installPack, removePack } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
@@ -882,4 +882,46 @@ test('bug 30: backup includes absolute in-root authorization files', async (t) =
   assert.equal(await fs.readFile(path.join(target, 'sub', 'scope.txt'), 'utf8'), 'lab.example\n');
   const restored = JSON.parse(await fs.readFile(path.join(target, 'wings.config.json'), 'utf8'));
   assert.equal(restored.gate.authorization.file, 'sub/scope.txt');
+});
+
+test('bug 31: failed pack install preserves concurrent config changes', async (t) => {
+  const root = await makeConfigRoot(t);
+  const src = await tmp(t, 'wings-bug31-pack-');
+  const files = {};
+  const addExtension = async (id, source) => {
+    const dir = path.join(src, 'extensions', id);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'index.mjs'), source);
+    await fs.writeFile(path.join(dir, 'wings-extension.json'), JSON.stringify({
+      schema: 'wings-extension/v1', id, name: id, version: '1.0.0',
+      engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+      configSchema: { type: 'object', properties: {} },
+    }));
+    for (const rel of [`extensions/${id}/index.mjs`, `extensions/${id}/wings-extension.json`]) {
+      files[rel] = createHash('sha256').update(await fs.readFile(path.join(src, rel))).digest('hex');
+    }
+  };
+  await addExtension('ext-a', 'export async function activate() { await new Promise((resolve) => setTimeout(resolve, 100)); }\n');
+  await addExtension('ext-b', "export async function activate() { await new Promise((resolve) => setTimeout(resolve, 200)); throw new Error('boom'); }\n");
+  await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
+    schema: 'wings-pack/v1', id: 'concurrent-pack', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    extensions: [{ path: 'extensions/ext-a' }, { path: 'extensions/ext-b' }],
+    files,
+  }));
+
+  const installing = installPack({ root, source: src, env: process.env });
+  let sawFirst = false;
+  for (let i = 0; i < 300; i += 1) {
+    if (readConfiguredExtensions(root).items.some((item) => item.id === 'ext-a')) { sawFirst = true; break; }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(sawFirst, true);
+  updateWingsConfig(root, (draft) => { draft.armed = false; }, { auditKind: 'test' });
+  await assert.rejects(installing, /ext-b activation failed|boom/);
+
+  const config = readWingsConfig(root).config;
+  assert.equal(config.armed, false);
+  assert.equal(readConfiguredExtensions(root).items.some((item) => item.id === 'ext-a' || item.id === 'ext-b'), false);
+  assert.equal((config.packs?.items ?? []).some((item) => item.id === 'concurrent-pack'), false);
 });
