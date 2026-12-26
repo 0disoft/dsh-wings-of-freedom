@@ -10,6 +10,7 @@ import http from 'node:http';
 import { promisify } from 'node:util';
 
 import { installExtension, readConfiguredExtensions, removeExtension } from '../lib/extension-lifecycle.js';
+import { loadExtensionManifest } from '../lib/extension-manifest.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
@@ -1239,4 +1240,20 @@ test('bug 42: pack policy extends stays inside the signed pack file list', async
   const inside = await makePack('inside', './base.json', { 'policy/base.json': base });
   const insideResult = await verifyPackSource(inside, { env: process.env });
   assert.equal(insideResult.ok, true, insideResult.problems.join('; '));
+});
+
+test('bug 43: package.json wingsExtension cannot point outside the package', async (t) => {
+  const root = await tmp(t, 'wings-bug43-');
+  const pkg = path.join(root, 'pkg');
+  const outside = path.join(root, 'outside');
+  await fs.mkdir(pkg, { recursive: true });
+  await fs.mkdir(outside, { recursive: true });
+  await fs.writeFile(path.join(outside, 'index.mjs'), 'export function activate() {}\n');
+  await fs.writeFile(path.join(outside, 'manifest.json'), JSON.stringify({
+    schema: 'wings-extension/v1', id: 'escaped-ext', name: 'Escaped', version: '1.0.0',
+    engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+    configSchema: { type: 'object', properties: {} },
+  }));
+  await fs.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', version: '1.0.0', wingsExtension: '../outside/manifest.json' }));
+  assert.throws(() => loadExtensionManifest(pkg), /inside|escape/i);
 });
