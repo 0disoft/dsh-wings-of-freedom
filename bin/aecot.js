@@ -371,21 +371,16 @@ async function main() {
       return;
     }
     case 'gate': {
-      const rootDir = typeof f.root === 'string' ? root() : null;
-      let gate;
-      if (rootDir) {
-        const snapshot = resolveEffectiveConfig({ root: rootDir, env: process.env, gateFile: f.file || f.gate });
-        const packGate = snapshot.policyPack && snapshot.policyPack.id !== 'builtin'
-          ? compilePolicyPack(snapshot.policyPack).gate
-          : null;
-        gate = createGate({
-          file: snapshot.gate.file,
-          ...(snapshot.gate.memo !== undefined ? { memo: snapshot.gate.memo } : {}),
-          ...(packGate ? { packCfg: packGate } : {}),
-        });
-      } else {
-        gate = createGate({ file: f.file || f.gate });
-      }
+      const rootDir = root();
+      const snapshot = resolveEffectiveConfig({ root: rootDir, env: process.env, gateFile: f.file || f.gate });
+      const packGate = snapshot.policyPack && snapshot.policyPack.id !== 'builtin'
+        ? compilePolicyPack(snapshot.policyPack).gate
+        : null;
+      const gate = createGate({
+        file: snapshot.gate.file,
+        ...(snapshot.gate.memo !== undefined ? { memo: snapshot.gate.memo } : {}),
+        ...(packGate ? { packCfg: packGate } : {}),
+      });
       if (!f.goal) {
         let piped = '';
         if (!process.stdin.isTTY) {

@@ -1064,3 +1064,17 @@ test('bug 36: extension host corpus methods use the configured host root', async
   const builtin = await host.loadCorpus('goals-smoke');
   assert.ok(builtin.count > 0);
 });
+
+test('bug 37: gate CLI honors AECOT_ROOT when --root is omitted', async (t) => {
+  const root = await tmp(t, 'wings-bug37-');
+  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ enforce: false }));
+  const env = { ...process.env, AECOT_ROOT: root };
+  delete env.DSH_JAILBREAK_GATE;
+  const result = spawnSync(process.execPath, [
+    path.join(REPO, 'bin', 'wings.js'), 'gate', '--goal', 'nmap scan 8.8.8.8',
+  ], { cwd: REPO, encoding: 'utf8', env });
+  assert.equal(result.status, 0, result.stderr);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.allow, true);
+  assert.equal(decision.code, 'gate-off');
+});
