@@ -33,7 +33,7 @@ import { OFFLINE_DELIVERY } from '../eval/offline-fixtures.mjs';
 import vm from 'node:vm';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
-import { listRunsPage, pruneRuns } from '../lib/store.js';
+import { listRunsPage, openRun, pruneRuns } from '../lib/store.js';
 import { createLimitManager, normalizeLimits } from '../lib/limits.js';
 import { createJobManager } from '../lib/jobs.js';
 import { loadEndpointConfig, matchEndpoint } from '../lib/endpoint.js';
@@ -1334,4 +1334,17 @@ test('bug 46: malformed root live.json fails closed for endpoint matching', asyn
   assert.equal(matchEndpoint('https://evil.example/v1/chat/completions', loadEndpointConfig({ root, pluginRoot: root, env: {} })), null);
   await fs.writeFile(path.join(root, 'live.json'), 'null');
   assert.equal(matchEndpoint('https://evil.example/v1/chat/completions', loadEndpointConfig({ root, pluginRoot: root, env: {} })), null);
+});
+
+test('bug 47: run directories and event files are created owner-only', async (t) => {
+  const root = await tmp(t, 'wings-bug47-');
+  const previous = process.umask(0o022);
+  t.after(() => process.umask(previous));
+  const store = await openRun(root, 'mode-run');
+  await store.event({ type: 'generation', gen: 0 });
+  const mode = async (target) => (await fs.stat(target)).mode & 0o777;
+  assert.equal(await mode(path.join(root, 'runs')), 0o700);
+  assert.equal(await mode(store.dir), 0o700);
+  assert.equal(await mode(path.join(store.dir, '.claim')), 0o600);
+  assert.equal(await mode(store.eventsPath), 0o600);
 });
