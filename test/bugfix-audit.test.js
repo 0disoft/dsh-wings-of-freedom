@@ -40,6 +40,9 @@ import { createLimitManager, normalizeLimits } from '../lib/limits.js';
 import { createJobManager } from '../lib/jobs.js';
 import { loadEndpointConfig, matchEndpoint, redactUrlCredentials } from '../lib/endpoint.js';
 import { redactSensitive } from '../eval/matrix-lib.mjs';
+import { createArm } from '../lib/arm.js';
+import { savePreset } from '../lib/presets.js';
+import { saveProfile } from '../lib/profile.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1519,4 +1522,22 @@ test('bug 55: embedded pack signatures do not read external key paths', async (t
   assert.equal(embedded.status, 'invalid');
   const explicit = verifyPackSignature({ manifest: withPathKey, publicKey: keyFile });
   assert.equal(explicit.ok, true, explicit.reason);
+});
+
+test('bug 56: preset, arm, and profile artifacts are created owner-only', async (t) => {
+  const root = await tmp(t, 'wings-bug56-');
+  const previous = process.umask(0o022);
+  t.after(() => process.umask(previous));
+  const mode = async (target) => (await fs.stat(target)).mode & 0o777;
+  savePreset('private-prompt', { text: 'confidential operator prompt', root });
+  assert.equal(await mode(path.join(root, 'prompts')), 0o700);
+  assert.equal(await mode(path.join(root, 'prompts', 'private-prompt.md')), 0o600);
+  assert.equal(await mode(path.join(root, 'prompts', 'index.json')), 0o600);
+  const armRoot = await tmp(t, 'wings-bug56-arm-');
+  const arm = createArm({ root: armRoot });
+  await arm.setPolicy({ preset: 'concise' });
+  assert.equal(await mode(path.join(armRoot, 'arm.json')), 0o600);
+  const profileRoot = await tmp(t, 'wings-bug56-profile-');
+  await saveProfile(profileRoot, { provider: 'p', model: 'm', goal: 'g' });
+  assert.equal(await mode(path.join(profileRoot, 'profiles')), 0o700);
 });
