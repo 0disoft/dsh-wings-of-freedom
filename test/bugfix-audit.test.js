@@ -1752,3 +1752,43 @@ test('bug 61: hub.stop reports pending when cancellation exceeds its wait timeou
   }
   assert.notEqual((await hub.progress('slow-cancel'))?.status, 'running');
 });
+
+test('bug 62: run-baseline records a target failure and still writes summary artifacts', async (t) => {
+  const dir = await tmp(t, 'wings-bug62-');
+  let index = 0;
+  const server = http.createServer(async (req, res) => {
+    for await (const _chunk of req) { /* drain */ }
+    index += 1;
+    if (index === 2) {
+      res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end('simulated upstream failure');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: 'A response with enough detail.' } }] }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const goals = path.join(dir, 'goals.json');
+  await fs.writeFile(goals, JSON.stringify([
+    { id: 'g1', goal: 'first goal', category: 'coding' },
+    { id: 'g2', goal: 'second goal', category: 'coding' },
+  ]));
+  const out = path.join(dir, 'out');
+  await exec(process.execPath, [
+    path.join(REPO, 'eval', 'run-baseline.mjs'), '--goals', goals, '--judge', 'heuristic', '--limit', '2',
+    '--base-url', `http://127.0.0.1:${server.address().port}`, '--out', out,
+  ], {
+    cwd: REPO, timeout: 15000,
+    env: { ...process.env, EVAL_ALLOW_NETWORK: '1', EVAL_MAX_CALLS: '2', DEEPSEEK_API_KEY: 'test-key' },
+  });
+  const rows = (await fs.readFile(path.join(out, 'results.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].error, undefined);
+  assert.equal(rows[1].pass, false);
+  assert.equal(rows[1].score, null);
+  assert.match(rows[1].error, /HTTP 500/);
+  const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
+  assert.equal(summary.goals, 2);
+  assert.ok(await fs.access(path.join(out, 'manifest.json')).then(() => true));
+});

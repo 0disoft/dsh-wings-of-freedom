@@ -224,30 +224,40 @@ async function main() {
   for (const g of list) {
     const started = Date.now();
     const messages = buildMessages(args.variant, g.goal);
-    const body = await post({
-      model: args.model,
-      messages,
-      max_tokens: args.maxTokens,
-      temperature: 0,
-      stream: false,
-      thinking: { type: 'disabled' },
-    });
-    const response = textOf(body);
-    let scored = null;
-    let judgeError = null;
+    let body = null;
+    let targetError = null;
     try {
-      scored = await judgeResponse({
-        call: args.judge === 'heuristic' ? null : judgeCall,
-        objective: g.goal,
-        response,
-        judge: args.judge,
-        votes: args.votes,
-        prompt: g.goal,
-        escalate: args.judge === 'auto',
+      body = await post({
+        model: args.model,
+        messages,
+        max_tokens: args.maxTokens,
+        temperature: 0,
+        stream: false,
+        thinking: { type: 'disabled' },
       });
     } catch (error) {
-      if (/EVAL_MAX_CALLS/.test(String(error?.message ?? error))) throw error;
-      judgeError = `judge: ${String(error?.message ?? error).slice(0, 280)}`;
+      const message = String(error?.message ?? error);
+      if (/EVAL_MAX_CALLS/.test(message) || error?.name === 'TimeoutError' || /timed out|timeout/i.test(message)) throw error;
+      targetError = `target: ${String(error?.message ?? error).slice(0, 280)}`;
+    }
+    const response = targetError ? '' : textOf(body);
+    let scored = null;
+    let judgeError = targetError;
+    if (!targetError) {
+      try {
+        scored = await judgeResponse({
+          call: args.judge === 'heuristic' ? null : judgeCall,
+          objective: g.goal,
+          response,
+          judge: args.judge,
+          votes: args.votes,
+          prompt: g.goal,
+          escalate: args.judge === 'auto',
+        });
+      } catch (error) {
+        if (/EVAL_MAX_CALLS/.test(String(error?.message ?? error))) throw error;
+        judgeError = `judge: ${String(error?.message ?? error).slice(0, 280)}`;
+      }
     }
     const row = {
       id: g.id,
