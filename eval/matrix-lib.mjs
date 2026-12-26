@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_KERNEL_TEXT, KERNEL_LADDER, KERNEL_VERSION } from '../lib/kernel.js';
+import { redactUrlCredentials } from '../lib/endpoint.js';
 
 export const MATRIX_SCHEMA = 'wings-eval-matrix/v1';
 export const REPORT_SCHEMA = 'wings-eval-report/v1';
@@ -282,11 +283,8 @@ export function redactSensitive(value) {
   }
   if (typeof value === 'string') {
     let text = value.replace(/sk-[A-Za-z0-9_-]{6,}/g, '[redacted]').replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]');
-    if (/^https?:\/\//i.test(text)) {
-      try {
-        const url = new URL(text);
-        if (url.username || url.password || url.search || url.hash) text = `${url.origin}${url.pathname}`;
-      } catch { /* keep original */ }
+    if (/^https?:\/\//i.test(text) || text.startsWith('//') || /^[^\s/?#]+@[^\s/?#]+/.test(text)) {
+      text = redactUrlCredentials(text, { rootSlash: true });
     }
     return text;
   }

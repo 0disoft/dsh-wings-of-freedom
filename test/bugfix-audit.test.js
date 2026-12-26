@@ -36,7 +36,8 @@ import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, openRun, pruneRuns } from '../lib/store.js';
 import { createLimitManager, normalizeLimits } from '../lib/limits.js';
 import { createJobManager } from '../lib/jobs.js';
-import { loadEndpointConfig, matchEndpoint } from '../lib/endpoint.js';
+import { loadEndpointConfig, matchEndpoint, redactUrlCredentials } from '../lib/endpoint.js';
+import { redactSensitive } from '../eval/matrix-lib.mjs';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1347,4 +1348,13 @@ test('bug 47: run directories and event files are created owner-only', async (t)
   assert.equal(await mode(store.dir), 0o700);
   assert.equal(await mode(path.join(store.dir, '.claim')), 0o600);
   assert.equal(await mode(store.eventsPath), 0o600);
+});
+
+test('bug 48: URL redaction strips credentials from scheme-relative and scheme-less values', () => {
+  assert.equal(redactUrlCredentials('//user:pass@host.example/v1/chat?key=secret'), '//host.example/v1/chat');
+  assert.equal(redactUrlCredentials('user:pass@host.example/v1?key=secret'), 'host.example/v1');
+  assert.equal(redactUrlCredentials('https://user:pass@host.example/v1?key=secret'), 'https://host.example/v1');
+  const clean = redactSensitive({ relative: '//user:pass@host.example/v1?key=secret', bare: 'user:pass@host.example/v1' });
+  assert.equal(clean.relative, '//host.example/v1');
+  assert.equal(clean.bare, 'host.example/v1');
 });
