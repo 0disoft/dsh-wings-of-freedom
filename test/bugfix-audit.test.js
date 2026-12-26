@@ -13,7 +13,7 @@ import { installExtension, readConfiguredExtensions, removeExtension } from '../
 import { createExtensionHost } from '../lib/extension-host.js';
 import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
-import { installPack, removePack } from '../lib/packs.js';
+import { installPack, removePack, verifyPackSource } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { collectProvenance } from '../lib/provenance.js';
 import { attach } from '../lib/transport.js';
@@ -1195,4 +1195,48 @@ test('bug 41: scenario fixtures cannot direct proxy traffic to an external upstr
   const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
   assert.equal(summary.ok, true);
   assert.equal(requests, 0);
+});
+
+test('bug 42: pack policy extends stays inside the signed pack file list', async (t) => {
+  const root = await tmp(t, 'wings-bug42-');
+  const external = path.join(root, 'external.json');
+  await fs.writeFile(external, JSON.stringify({
+    schema: 'wings-policy-pack/v1', id: 'external-pack', version: 1, rules: { profile: 'lab' },
+  }));
+  const makePack = async (name, extendsRef, extraFiles = {}) => {
+    const dir = path.join(root, name);
+    await fs.mkdir(path.join(dir, 'policy'), { recursive: true });
+    const files = {};
+    if (extraFiles) {
+      for (const [rel, content] of Object.entries(extraFiles)) {
+        await fs.writeFile(path.join(dir, rel), content);
+        files[rel] = createHash('sha256').update(content).digest('hex');
+      }
+    }
+    const content = JSON.stringify({
+      schema: 'wings-policy-pack/v1', id: name + '-policy', version: 1, extends: [extendsRef],
+    });
+    await fs.writeFile(path.join(dir, 'policy', 'pack.json'), content);
+    files['policy/pack.json'] = createHash('sha256').update(content).digest('hex');
+    await fs.writeFile(path.join(dir, 'wings-pack.json'), JSON.stringify({
+      schema: 'wings-pack/v1', id: name, version: '1.0.0',
+      engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+      policyPacks: [{ path: 'policy/pack.json' }],
+      files,
+    }, null, 2));
+    return dir;
+  };
+  const escaped = await makePack('escaped', '../../external.json');
+  const verified = await verifyPackSource(escaped, { env: process.env });
+  assert.equal(verified.ok, false);
+  assert.ok(verified.problems.some((problem) => /escapes pack root/.test(problem)), verified.problems.join('; '));
+  const installRoot = await tmp(t, 'wings-bug42-root-');
+  await assert.rejects(() => installPack({ root: installRoot, source: escaped, env: process.env }), /pack verification failed/);
+
+  const base = JSON.stringify({
+    schema: 'wings-policy-pack/v1', id: 'internal-base', version: 1, rules: { profile: 'lab' },
+  });
+  const inside = await makePack('inside', './base.json', { 'policy/base.json': base });
+  const insideResult = await verifyPackSource(inside, { env: process.env });
+  assert.equal(insideResult.ok, true, insideResult.problems.join('; '));
 });
