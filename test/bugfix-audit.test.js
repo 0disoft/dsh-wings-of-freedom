@@ -24,6 +24,7 @@ import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { createBackup, restoreBackup } from '../lib/backup.js';
 import { createKernelProxy } from '../lib/proxy.js';
+import { createHub } from '../lib/hub.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -981,4 +982,39 @@ test('bug 33: proxy forwards oversized JSON responses for stream requests', asyn
   assert.equal(response.status, 200);
   const text = await response.text();
   assert.equal(JSON.parse(text).choices[0].message.content.length, content.length);
+});
+
+test('bug 34: hub.stop waits for the run to stop before allowing restart', async (t) => {
+  const root = await tmp(t, 'wings-bug34-');
+  const llm = {
+    listProviders: () => [{ id: 'provider-a' }],
+    listModels: async () => [{ id: 'model-a' }],
+    stream: ({ signal }) => (async function* generate() {
+      await new Promise((resolve) => {
+        if (signal?.aborted) resolve();
+        else signal?.addEventListener('abort', resolve, { once: true });
+      });
+      throw signal?.reason ?? new Error('aborted');
+    })(),
+  };
+  const hub = createHub({
+    ctx: { get: (name) => name === 'llm' ? llm : undefined },
+    base: { mode: 'harness', judge: 'heuristic' },
+    resolveRoot: (input) => input || root,
+    logger: quietLogger,
+  });
+  const started = await hub.start({
+    goal: 'stop waits for abort fixture', backend: 'harness',
+    runId: 'stop-race', root, generations: 1, population: 1, maxTargetCalls: 1,
+  });
+  assert.equal(started.status, 'running');
+  const stopped = await hub.stop();
+  assert.equal(stopped.stopped, true);
+  assert.notEqual((await hub.progress('stop-race'))?.status, 'running');
+  const second = await hub.start({
+    goal: 'second run after stop', backend: 'offline',
+    runId: 'after-stop', root, generations: 1, population: 1, maxTargetCalls: 1,
+  });
+  assert.equal(second.status, 'running');
+  await hub.stop();
 });
