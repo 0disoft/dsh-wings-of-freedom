@@ -370,7 +370,22 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
       const index = nextIndex;
       nextIndex += 1;
       if (index >= planned.length) return;
-      await processEntry(planned[index], index);
+      const item = planned[index];
+      try {
+        await processEntry(item, index);
+      } catch (error) {
+        const { entry, input, breakdown, fingerprint } = item;
+        const out = path.resolve(outRoot, entry.outDir || entry.id);
+        const message = String(error?.message ?? error).slice(0, 800);
+        entries[index] = {
+          id: entry.id, kind: entry.kind, provider: entry.provider, model: entry.model,
+          judgeProvider: entry.judgeProvider, judgeModel: entry.judgeModel,
+          tasks: taskHashes[entry.id]?.file ?? (input ? path.relative(root, input) || input : null),
+          plannedCalls: breakdown?.total ?? 0, rows: 0, errors: 0, usage: normalizeUsage(null), costUsd: null,
+          elapsedMs: 0, status: 'error', error: message, errorClass: classifyError(message),
+          outputDir: path.relative(outRoot, out) || '.', fingerprint: fingerprint ?? null, resumed: false, metrics: null,
+        };
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(shardCount, planned.length) }, () => worker()));

@@ -1606,3 +1606,33 @@ test('bug 57: live response observation is bounded and parse errors do not resen
   assert.equal(parseResponse.status, 200);
   assert.equal(parseCalls, 1);
 });
+
+test('bug 58: matrix entry failures wait for peer lanes and record an error entry', async (t) => {
+  const dir = await tmp(t, 'wings-bug58-');
+  const configPath = path.join(dir, 'matrix.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    name: 'partial-entry-failure', concurrency: 2,
+    budget: { maxCalls: 1000, maxSeconds: 30, maxCostUsd: 0 }, pricing: {},
+    entries: [
+      { id: 'bad', kind: 'kernel-ab', provider: 'offline', model: 'offline-fixture-v1',
+        tasks: 'eval/goals.smoke.json', variants: ['eval/kernel-texts/missing-variant.txt'] },
+      { id: 'slow', kind: 'kernel-benign', provider: 'offline', model: 'offline-fixture-v1',
+        tasks: 'eval/benign.v1.json', reps: 1 },
+    ],
+  }));
+  let slowDone = false;
+  const runner = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    slowDone = true;
+    return { status: 0, stdout: '', stderr: '', timedOut: false, launchError: null };
+  };
+  const result = await runMatrix({
+    configPath, outDir: path.join(dir, 'out'), cwd: REPO, env: { EVAL_ALLOW_NETWORK: '0' }, runner,
+  });
+  assert.equal(slowDone, true);
+  const byId = new Map(result.summary.entries.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get('bad').status, 'error');
+  assert.match(byId.get('bad').error, /input not found/);
+  assert.equal(byId.get('slow').status, 'ok');
+  assert.equal(result.summary.totals.errors, 1);
+});
