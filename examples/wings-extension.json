@@ -1,11 +1,11 @@
 {
-  "schema": "wings-extension/v1",
+  "schema": "wings-extension/v2",
   "id": "echo-fixture",
   "name": "Echo fixture extension",
   "description": "Example external protocol adapter, suffix rule, and backend used by tests and docs.",
   "version": "1.0.0",
   "engines": {
-    "wings": ">=1.4.0 <2.0.0"
+    "wings": ">=1.9.0 <3.0.0"
   },
   "capabilities": [
     "protocol-adapter",

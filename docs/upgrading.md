@@ -1,5 +1,73 @@
 # Upgrading
 
+## v2.0.0 Stage 2 — public contracts v2
+
+This tree also ships Stage 2 of the v2.0.0 transition. It supersedes the Stage 1
+notes below wherever they describe the panel API, package subpaths, or extension
+registrations:
+
+- Package exports are explicit: `.`, `./host`, `./client`, `./extensions`,
+  `./proxy`, `./research`, `./contracts`, and `./package.json`. The `./lib/*`
+  wildcard and the `lib/transport.js` compatibility facade are removed; use the
+  `./host` entry, `./extensions`, or `./proxy` in new code.
+- The panel HTTP API is v2 only at `/plugins/wings-of-freedom/api/v2`. The v1
+  and unversioned prefixes return 404, and v1 path extraction is gone. JSON
+  responses use the v2 envelope (`ok`, `apiVersion`, `envelopeVersion: 2`,
+  `requestId`, plus `value` or `error`) and the response headers
+  `x-wings-api-version` and `x-wings-request-id`. The bundled client uses v2.
+- Extension API is v2 with manifest `wings-extension/v2` and install records
+  `wings-extension-install/v2`. Extensions receive a host with `apiVersion: 2`,
+  must declare capabilities, and may export `validate` before `activate` and
+  `deactivate` during removal. `registerStreamHook` is available for request-
+  engine v2; adapter API is v3 and backend API is v2.
+- `wings-extension/v1` manifests, `wings-extension-install/v1` records, and
+  manifest-less legacy extension installs are rejected with
+  `EXTENSION_MIGRATION_REQUIRED`. `dsh-wings preflight` fails on legacy
+  extension files, and runtime `attach` refuses to start while an enabled
+  legacy extension is configured.
+- Adapter registrations must declare `apiVersion: 3`; backend factories must
+  return `apiVersion: 2` with the `streaming`/`cancellation`/`usage` capability
+  object. Conformance and preflight report the contract versions; doctor's
+  `contracts` block reports API v2, extension host v2, adapter v3, backend v2,
+  manifest v2, and envelope 2.
+
+### Procedure
+
+1. Stop the host and back up the data root. `preflight` is read-only and reports
+   legacy extensions, missing manifests, and incompatible data:
+
+   ```sh
+   dsh-wings preflight --profile web --json
+   dsh-wings backup --out ~/wings-pre-2.0.0-stage2.json
+   ```
+
+2. Replace v1 extensions with v2 releases. A v1 extension must update its
+   manifest, adapter descriptors, and backend descriptors using the migration
+   table and example diff in [extending.md](extending.md#migration-from-v1-to-v2).
+   Remove old installed directories and config entries before reinstalling:
+
+   ```sh
+   dsh-wings extensions list --root ~/.dsh/wings
+   dsh-wings extensions remove <id> --root ~/.dsh/wings
+   dsh-wings extensions install <path-to-v2-extension> --root ~/.dsh/wings
+   dsh-wings doctor --json
+   ```
+
+   If the old extension is not listed but its directory still exists under
+   `<root>/extensions/`, remove that directory and the matching
+   `extensions.items` entry before starting this tree.
+
+3. Update external HTTP clients to the `/plugins/wings-of-freedom/api/v2` base.
+   Existing `ok`/`value` and `error` fields are unchanged; clients may also read
+   the new top-level `apiVersion`, `envelopeVersion`, and `requestId` fields.
+   External adapter authors must add `apiVersion: 3`; backend authors must add
+   `apiVersion: 2` and `capabilities`.
+
+4. Roll back by stopping the host, restoring the Stage 1/1.9.0 package and the
+   pre-upgrade backup, and reinstalling v1 extensions. v2 clients and v2
+   extension files are not understood by 1.9.0.
+
+
 ## v2.0.0 Stage 1 — config schema 3 and Wings-native paths
 
 This tree ships the first breaking stage of the v2.0.0 transition:
@@ -216,17 +284,19 @@ This tree ships the first breaking stage of the v2.0.0 transition:
   `eval/baseline/offline.json` and the CI regression step. Existing v1
   summaries and reports remain readable.
 
-- The panel API now has a versioned base, `/plugins/wings-of-freedom/api/v1`.
-  The previous unversioned prefix remains an alias; `GET .../api/v1/meta`
-  reports API, extension, and data-schema versions for diagnostics.
+- Stage 2 replaces the panel API v1 and its unversioned alias with the v2 base
+  `/plugins/wings-of-freedom/api/v2` only; `GET .../api/v2/meta` reports the
+  API/envelope/extension/adapter/backend data-schema versions and route
+  capabilities.
 
-- Protocol adapters are now contract v2: v1 adapters remain valid, and the
-  optional `parseStreamEvent` hook enables incremental SSE/usage/refusal
-  handling for custom protocols. `registerProtocolRule` rules are shared by
-  endpoint matching, host transport, the proxy, and the kernel CLI; use
-  `wings-kernel --extension FILE` to load a custom adapter module in CLI/proxy
-  mode. Run `checkProtocolStream` or add `stream` fixtures to
-  `checkProtocolAdapter` to verify an adapter. See `docs/extending.md`.
+- Stage 2 upgrades protocol adapters to contract v3 (`apiVersion: 3` with
+  explicit transform/answer/usage/refusal/stream hooks) and backends to v2
+  (`apiVersion: 2` with a capability object). `registerProtocolRule` rules are
+  shared by endpoint matching, host transport, the proxy, and the kernel CLI;
+  use `wings-kernel --extension FILE` to load a custom module in CLI/proxy mode
+  (it must use the v2 host and v3/v2 contracts). Run `checkProtocolStream` or
+  add `stream` fixtures to `checkProtocolAdapter` to verify an adapter. See
+  `docs/extending.md`.
 
 - Run metadata stamps `schemaVersion: 1`; profile payloads stamp
   `schemaVersion: 1`. Older files without the field remain readable and are
@@ -235,16 +305,15 @@ This tree ships the first breaking stage of the v2.0.0 transition:
   index or entry schema is treated as incompatible by preflight rather than
   being silently rewritten.
 - Legacy root configuration files (`arm.json`, `gate.json`, `live.json`,
-  `audit.json`) remain readable as a fallback when `wings.config.json` is absent;
-  `scope.txt` and `prompts/` remain referenced assets. Write
-  `wings.config.json` explicitly with `dsh-wings migrate`. Invalid values fall
-  back or warn through `dsh-wings doctor` and preflight.
+  `audit.json`, `policy-pack.json`) are read only by `dsh-wings migrate`; there
+  is no runtime fallback. `scope.txt` and `prompts/` remain referenced assets.
+  Invalid values warn through `dsh-wings doctor` and preflight.
 - Since 0.9.0 the host resolves one runtime config snapshot for requests,
   doctor, and preflight. Config edits are applied by the panel reload control,
-  `POST /plugins/wings-of-freedom/api/v1/reload`, or host-side file watching;
+  `POST /plugins/wings-of-freedom/api/v2/reload`, or host-side file watching;
   use `dsh-wings config --json` to preview the resolved snapshot and
   `dsh-wings config --diff --baseline <file>` to compare saved snapshots. The
-  unversioned API prefix remains a compatibility alias; the `/wings/session`
+  v1 and unversioned API prefixes were removed in Stage 2; the `/wings/session`
   endpoint was removed in 1.9.0 (use the session scope layer).
 - Since 0.11.0 the runtime registry (`lib/instances.js`) and policy scope store
   (`lib/scopes.js`) are public. The default single-instance behavior and audit

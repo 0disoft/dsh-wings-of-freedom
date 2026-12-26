@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { latestGoal, policyForGoal, transformDeepseekBody, deepseekEndpoint, attachLiveTransport } from '../lib/live.js';
+import { latestGoal, policyForGoal, transformDeepseekBody } from '../lib/transforms.js';
+import { deepseekEndpoint, attachLiveTransport } from '../lib/live.js';
 import { hostMatches, matchEndpoint, normalizeEndpoints } from '../lib/endpoint.js';
 
 async function waitForFile(file, predicate = (text) => text.length > 0, { timeoutMs = 3000, intervalMs = 10 } = {}) {

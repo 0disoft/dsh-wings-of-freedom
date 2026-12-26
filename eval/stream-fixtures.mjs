@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { observeResponseStream } from '../lib/pipeline.js';
 import { parseSseText } from '../lib/stream.js';
 import { getProtocolAdapter } from '../lib/adapters.js';

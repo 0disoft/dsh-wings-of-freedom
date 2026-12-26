@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requestInit } from '../lib/request.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 
 test('requestInit preserves transport fields while replacing the JSON body', () => {
   const controller = new AbortController();

@@ -749,7 +749,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Same-origin client API transport and request path/payload builders. */
-    const API = '/plugins/wings-of-freedom/api/v1'
+    const API = '/plugins/wings-of-freedom/api/v2'
 
     /** Same-origin panel API client. GET when body is omitted, POST otherwise. */
     function createApi({ fetchImpl, base = API, query } = {}) {
@@ -1663,7 +1663,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Subscribe to /api/v1/events (SSE) and fall back to the existing status
+     * Subscribe to /api/v2/events (SSE) and fall back to the existing status
      * polling loop when the endpoint is unavailable or the stream closes.
      */
     function useLiveBridge({ api, instanceId = 'default', onEvent, onStatus }) {
@@ -1723,7 +1723,7 @@ window.__ModuleLoader__.load({
           return frame
         }
         async function connectSse() {
-          const base = typeof API === 'string' ? API : '/plugins/wings-of-freedom/api/v1'
+          const base = typeof API === 'string' ? API : '/plugins/wings-of-freedom/api/v2'
           const path = typeof buildEventsPath === 'function'
             ? buildEventsPath({ cursor: lastEventId, instance: instanceId && instanceId !== 'default' ? instanceId : '' })
             : `events?cursor=${encodeURIComponent(lastEventId)}`

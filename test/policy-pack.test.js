@@ -19,7 +19,7 @@ import {
   registerPolicyPack,
   resolvePolicyPack,
 } from '../lib/policy-pack.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BIN = path.join(ROOT, 'bin', 'wings.js');

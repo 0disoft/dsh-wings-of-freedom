@@ -15,7 +15,8 @@ import {
   sseText,
 } from '../lib/anthropic.js';
 import { matchEndpoint, DEFAULT_ENDPOINTS } from '../lib/endpoint.js';
-import { attachLiveTransport, replaceLatestGoal, transformAnthropicRequest } from '../lib/live.js';
+import { attachLiveTransport } from '../lib/live.js';
+import { replaceLatestGoal, transformAnthropicRequest } from '../lib/transforms.js';
 
 const anthropicBody = () => ({
   model: 'deepseek-flash',

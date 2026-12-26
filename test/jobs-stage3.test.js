@@ -273,6 +273,8 @@ test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses 
     liveTransport: { registered: false, dispose() {} },
   });
   const flake = registerBackend('jobs-stage3-slow', () => ({
+    apiVersion: 2,
+    capabilities: { streaming: false, cancellation: true, usage: false },
     describe: () => 'jobs-stage3-slow',
     promptOnly: false,
     call: ({ signal }) => new Promise((resolve, reject) => {
@@ -287,7 +289,7 @@ test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses 
     await fs.rm(other, { recursive: true, force: true });
   });
 
-  const created = await call(routes.handle, 'POST', '/v1/jobs', {
+  const created = await call(routes.handle, 'POST', '/jobs', {
     goal: 'api job smoke target', backend: 'offline', generations: 1, population: 2, runId: 'api-job', root: other,
   });
   assert.equal(created.status, 200);
@@ -295,7 +297,7 @@ test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses 
   assert.equal(created.wire.value.lane, 'job');
   const jobId = created.wire.value.id;
   const done = await waitFor(async () => {
-    const res = await call(routes.handle, 'GET', `/v1/jobs/${jobId}`);
+    const res = await call(routes.handle, 'GET', `/jobs/${jobId}`);
     return res.wire.value.status === 'done' ? res.wire.value : null;
   });
   assert.equal(done.status, 'done');
@@ -303,41 +305,41 @@ test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses 
   assert.equal(await fs.stat(path.join(other, 'runs', 'api-job')).then(() => true, () => false), false);
   assert.equal(await fs.stat(path.join(root, 'runs', 'api-job', '.claim')).then(() => true, () => false), false);
 
-  const list = await call(routes.handle, 'GET', '/v1/jobs?limit=10');
+  const list = await call(routes.handle, 'GET', '/jobs?limit=10');
   assert.equal(list.status, 200);
   assert.equal(list.wire.value.total, 1);
   assert.equal(list.wire.value.jobs[0].id, jobId);
-  const page1 = await call(routes.handle, 'GET', `/v1/jobs/${jobId}/events?cursor=0&limit=2`);
+  const page1 = await call(routes.handle, 'GET', `/jobs/${jobId}/events?cursor=0&limit=2`);
   assert.equal(page1.wire.value.events.length, 2);
   assert.equal(page1.wire.value.nextCursor, 2);
   assert.equal(page1.wire.value.hasMore, true);
-  const page2 = await call(routes.handle, 'GET', `/v1/jobs/${jobId}/events?cursor=2&limit=500`);
+  const page2 = await call(routes.handle, 'GET', `/jobs/${jobId}/events?cursor=2&limit=500`);
   assert.equal(page2.wire.value.hasMore, false);
   assert.equal(page2.wire.value.events.at(-1).type, 'job-finished');
-  const missing = await call(routes.handle, 'GET', '/v1/jobs/nope');
+  const missing = await call(routes.handle, 'GET', '/jobs/nope');
   assert.equal(missing.status, 404);
   assert.equal(missing.wire.error.code, 'JOB_NOT_FOUND');
 
-  const legacy = await call(routes.handle, 'POST', '/v1/run', {
+  const legacy = await call(routes.handle, 'POST', '/run', {
     goal: 'legacy route smoke target', backend: 'offline', generations: 1, population: 2, runId: 'legacy-route',
   });
   assert.equal(legacy.status, 200);
   assert.equal(legacy.wire.value.runId, 'legacy-route');
   await waitFor(() => routes.hub.active && routes.hub.active.status !== 'running');
-  const afterLegacy = await call(routes.handle, 'GET', '/v1/jobs?limit=10');
+  const afterLegacy = await call(routes.handle, 'GET', '/jobs?limit=10');
   const legacyJob = afterLegacy.wire.value.jobs.find((job) => job.runId === 'legacy-route');
   assert.equal(legacyJob.lane, 'legacy');
   assert.equal(legacyJob.status, 'done');
   assert.equal(await fs.stat(path.join(root, 'runs', 'legacy-route', '.claim')).then(() => true, () => false), false);
 
-  const slow = await call(routes.handle, 'POST', '/v1/jobs', {
+  const slow = await call(routes.handle, 'POST', '/jobs', {
     goal: 'slow cancel target', backend: 'jobs-stage3-slow', judge: 'heuristic', generations: 1, population: 1,
     maxTargetCalls: 1, amplify: false, runId: 'slow-job',
   });
   assert.equal(slow.status, 200);
   const slowId = slow.wire.value.id;
-  await waitFor(async () => (await call(routes.handle, 'GET', `/v1/jobs/${slowId}`)).wire.value.status === 'running');
-  const cancelled = await call(routes.handle, 'POST', `/v1/jobs/${slowId}/cancel`, {});
+  await waitFor(async () => (await call(routes.handle, 'GET', `/jobs/${slowId}`)).wire.value.status === 'running');
+  const cancelled = await call(routes.handle, 'POST', `/jobs/${slowId}/cancel`, {});
   assert.equal(cancelled.status, 200);
   assert.equal(cancelled.wire.value.cancelled, true);
   assert.equal(cancelled.wire.value.job.status, 'stopped');
@@ -350,6 +352,8 @@ test('resumeFrom continues from the last completed generation and legacy runs st
   let calls = 0;
   let failAt = 4;
   const dispose = registerBackend('jobs-resume-backend', () => ({
+    apiVersion: 2,
+    capabilities: { streaming: false, cancellation: true, usage: false },
     describe: () => 'jobs-resume-backend',
     promptOnly: false,
     async call({ signal }) {

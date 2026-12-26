@@ -15,7 +15,8 @@
     "./extensions": "./lib/extensions.js",
     "./proxy": "./lib/proxy.js",
     "./research": "./lib/research.js",
-    "./lib/*": "./lib/*"
+    "./contracts": "./lib/contracts.js",
+    "./package.json": "./package.json"
   },
   "bin": {
     "dsh-wings": "bin/wings.js",

@@ -107,7 +107,7 @@ async function startHttpRoutes(t, routes) {
     server.closeAllConnections?.();
     server.close(resolve);
   }));
-  return 'http://127.0.0.1:' + server.address().port + ROUTE_PREFIX + '/v1';
+  return 'http://127.0.0.1:' + server.address().port + ROUTE_PREFIX;
 }
 
 function parseSseBlock(block) {
@@ -166,7 +166,7 @@ async function readSseUntil(response, predicate, { timeoutMs = 4000 } = {}) {
 async function openSseMock(routes, { query = '', writeOk = false } = {}) {
   const req = new EventEmitter();
   req.method = 'GET';
-  req.url = ROUTE_PREFIX + '/v1/events' + query;
+  req.url = ROUTE_PREFIX + '/events' + query;
   req.headers = {};
   const res = new EventEmitter();
   res.statusCode = 0;
@@ -594,12 +594,12 @@ test('metrics and audit routes expose Prometheus, JSON, job counters, and cursor
     JSON.stringify({ at: '2026-12-25T01:00:00.000Z', requestId: 'audit-row-b', model: 'beta' }),
   ].join('\n') + '\n', 'utf8');
 
-  const prometheus = await call(routes, 'GET', '/v1/metrics');
+  const prometheus = await call(routes, 'GET', '/metrics');
   assert.equal(prometheus.status, 200);
   assert.match(prometheus.headers['content-type'], /text\/plain/);
   assert.match(prometheus.body, /wings_requests_total 2/);
   assert.match(prometheus.body, /wings_audit_written_total/);
-  const json = await call(routes, 'GET', '/v1/metrics?format=json');
+  const json = await call(routes, 'GET', '/metrics?format=json');
   assert.equal(json.status, 200);
   assert.equal(json.wire.ok, true);
   assert.equal(json.wire.requests.total, 2);
@@ -607,7 +607,7 @@ test('metrics and audit routes expose Prometheus, JSON, job counters, and cursor
   assert.equal(json.wire.value.requests.total, 2);
   assert.equal(json.wire.value.requests.completed, 2);
   assert.ok(json.wire.value.scopes['instance-default']);
-  const badFormat = await call(routes, 'GET', '/v1/metrics?format=bogus');
+  const badFormat = await call(routes, 'GET', '/metrics?format=bogus');
   assert.equal(badFormat.status, 400);
   assert.equal(badFormat.wire.error.code, 'BAD_REQUEST');
 
@@ -619,22 +619,22 @@ test('metrics and audit routes expose Prometheus, JSON, job counters, and cursor
     },
   });
   await waitFor(async () => (await routes.hub.getJob(job.id)).status === 'done', { label: 'route job done' });
-  const withJob = await call(routes, 'GET', '/v1/metrics?format=json');
+  const withJob = await call(routes, 'GET', '/metrics?format=json');
   assert.equal(withJob.wire.value.jobs.total, 1);
   assert.equal(withJob.wire.value.jobs.done, 1);
   assert.ok(withJob.wire.value.jobs.progress >= 1);
 
-  const page = await call(routes, 'GET', '/v1/audit?log=live&limit=1');
+  const page = await call(routes, 'GET', '/audit?log=live&limit=1');
   assert.equal(page.status, 200);
   assert.equal(page.wire.value.items.length, 1);
   assert.equal(page.wire.value.cursor, 0);
   assert.equal(page.wire.value.nextCursor, 1);
   assert.equal(page.wire.value.hasMore, true);
-  const nextPage = await call(routes, 'GET', '/v1/audit?log=live&limit=1&cursor=' + page.wire.value.nextCursor);
+  const nextPage = await call(routes, 'GET', '/audit?log=live&limit=1&cursor=' + page.wire.value.nextCursor);
   assert.equal(nextPage.wire.value.items.length, 1);
   assert.equal(nextPage.wire.value.hasMore, false);
   assert.notEqual(nextPage.wire.value.items[0].requestId, page.wire.value.items[0].requestId);
-  const offsetPage = await call(routes, 'GET', '/v1/audit?log=live&limit=1&offset=1');
+  const offsetPage = await call(routes, 'GET', '/audit?log=live&limit=1&offset=1');
   assert.equal(offsetPage.wire.value.items[0].requestId, nextPage.wire.value.items[0].requestId);
 });
 

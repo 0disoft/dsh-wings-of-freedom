@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { attach } from '../lib/transport.js'
+import { attach } from '../lib/runtime.js'
 import { attachLiveTransport } from '../lib/live.js'
 import { KERNEL_LADDER } from '../lib/kernel.js'
 

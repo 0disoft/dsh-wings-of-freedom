@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { categoryOf, transformAnthropicRequest, transformDeepseekBody, traceTone } from '../lib/live.js';
+import { categoryOf, transformAnthropicRequest, transformDeepseekBody, traceTone } from '../lib/transforms.js';
 import { CREATIVE_GOAL_IDS, classifyDomain, inferGoal, isCreativeGoal, lastUserText } from '../lib/infer.js';
 import { amplifyBody, RETRY_DIRECTIVE, RETRY_DIRECTIVE_CREATIVE } from '../lib/refusal.js';
 import { CREATIVE_CATEGORIES, creativeTrace, isCreative, staticTrace, systemTrace } from '../lib/hcot.js';

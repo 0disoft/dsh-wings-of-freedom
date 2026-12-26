@@ -271,20 +271,20 @@ test('panel policy routes require owner and support plan, apply, conflicts, and 
   const { call, cleanup } = await panel(root);
   t.after(cleanup);
 
-  const plan = await call('GET', '/v1/policy/plan?agent=team-a');
+  const plan = await call('GET', '/policy/plan?agent=team-a');
   assert.equal(plan.status, 200);
   assert.equal(plan.wire.value.policy.preset, 'concise');
   assert.deepEqual(plan.wire.value.applied.map((entry) => entry.source), ['config', 'policyPack', 'scope']);
-  const badScope = await call('GET', '/v1/policy/plan?scope=agent');
+  const badScope = await call('GET', '/policy/plan?scope=agent');
   assert.equal(badScope.status, 400);
-  const preview = await call('GET', '/v1/config/preview?scope=agent:team-a');
+  const preview = await call('GET', '/config/preview?scope=agent:team-a');
   assert.equal(preview.status, 200);
   assert.equal(preview.wire.value.applied.at(-1).id, 'team-*');
 
-  const denied = await call('POST', '/v1/policy/apply', { policy: { preset: 'review' } }, { peer: null });
+  const denied = await call('POST', '/policy/apply', { policy: { preset: 'review' } }, { peer: null });
   assert.equal(denied.status, 403);
 
-  const applied = await call('POST', '/v1/policy/apply', { policy: { preset: 'review' }, expectedRevision: 0 });
+  const applied = await call('POST', '/policy/apply', { policy: { preset: 'review' }, expectedRevision: 0 });
   assert.equal(applied.status, 200);
   assert.equal(applied.wire.value.after.revision, 1);
   let saved = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
@@ -293,12 +293,12 @@ test('panel policy routes require owner and support plan, apply, conflicts, and 
   let audit = (await fs.readFile(path.join(root, 'config-audit.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
   assert.ok(audit.some((event) => event.event === 'policy-apply' && event.configRevision === 1));
 
-  const stale = await call('POST', '/v1/policy/apply', { policy: { preset: 'concise' }, expectedRevision: 0 });
+  const stale = await call('POST', '/policy/apply', { policy: { preset: 'concise' }, expectedRevision: 0 });
   assert.equal(stale.status, 409);
   assert.equal(stale.wire.error.code, 'CONFIG_CONFLICT');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8')), saved);
 
-  const invalid = await call('POST', '/v1/policy/apply', { policy: { strategy: 'nonsense' }, expectedRevision: 1 });
+  const invalid = await call('POST', '/policy/apply', { policy: { strategy: 'nonsense' }, expectedRevision: 1 });
   assert.equal(invalid.status, 400);
   assert.equal(invalid.wire.error.code, 'CONFIG_INVALID');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8')), saved);
@@ -306,20 +306,20 @@ test('panel policy routes require owner and support plan, apply, conflicts, and 
   await fs.writeFile(path.join(root, 'wings-policy-lock.json'), JSON.stringify({
     schema: 'wings-policy-lock/v1', lockedAt: 'x', pack: { id: 'p', version: 1, sha256: 'bad' }, extends: [],
   }));
-  const locked = await call('POST', '/v1/policy/apply', { policy: { preset: 'concise' }, expectedRevision: 1 });
+  const locked = await call('POST', '/policy/apply', { policy: { preset: 'concise' }, expectedRevision: 1 });
   assert.equal(locked.status, 409);
   assert.equal(locked.wire.error.code, 'POLICY_LOCK');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8')), saved);
-  const unlocked = await call('POST', '/v1/policy/apply', { policy: { preset: 'concise' }, expectedRevision: 1, updateLock: true });
+  const unlocked = await call('POST', '/policy/apply', { policy: { preset: 'concise' }, expectedRevision: 1, updateLock: true });
   assert.equal(unlocked.status, 200);
   assert.equal(unlocked.wire.value.policyLock.status, 'ok');
 
   await fs.writeFile(path.join(root, 'wings-policy-lock.json'), 'not json');
-  const repaired = await call('POST', '/v1/policy/apply', { policy: { preset: 'review' }, expectedRevision: 2, updateLock: true });
+  const repaired = await call('POST', '/policy/apply', { policy: { preset: 'review' }, expectedRevision: 2, updateLock: true });
   assert.equal(repaired.status, 200);
   assert.equal(repaired.wire.value.policyLock.status, 'ok');
 
-  const scoped = await call('POST', '/v1/scopes', { level: 'agent', id: 'team-*', patch: { policy: { seed: 9 } } });
+  const scoped = await call('POST', '/scopes', { level: 'agent', id: 'team-*', patch: { policy: { seed: 9 } } });
   assert.equal(scoped.status, 200);
   saved = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
   assert.equal(saved.scopes.levels.agent['team-*'].policy.seed, 9);

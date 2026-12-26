@@ -7,14 +7,15 @@ Only the exports listed here are covered by the version policy below.
 
 | Module | Public exports | API version |
 | --- | --- | --- |
-| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `configureExtensionHost`, `withExtensions` | `1` |
-| `lib/extension-manifest.js` | `EXTENSION_MANIFEST_SCHEMA`, `EXTENSION_MANIFEST_VERSION`, `EXTENSION_MANIFEST_FILE`, `EXTENSION_CAPABILITIES`, `ExtensionError`, `extensionSatisfiesRange`, `extensionConfigHash`, `validateExtensionManifest`, `validateExtensionConfig`, `resolveExtensionConfig`, `loadExtensionManifest`, `extensionEntryPath` | `1` |
-| `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version |
-| `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `2` |
+| `lib/contracts.js` | `API_VERSION`, `API_ENVELOPE_VERSION`, `API_PREFIX`, `ROUTE_PREFIX`, `CONTRACT_VERSIONS`, `contractManifest` | `v2` |
+| `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `configureExtensionHost`, `withExtensions` | `2` |
+| `lib/extension-manifest.js` | `EXTENSION_MANIFEST_SCHEMA`, `EXTENSION_MANIFEST_VERSION`, `EXTENSION_MANIFEST_FILE`, `EXTENSION_CAPABILITIES`, `ExtensionError`, `extensionSatisfiesRange`, `extensionConfigHash`, `validateExtensionManifest`, `validateExtensionConfig`, `resolveExtensionConfig`, `loadExtensionManifest`, `extensionEntryPath` | `2` |
+| `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `findLegacyExtensionInstalls`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version (install schema v2) |
+| `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `3` |
 | `lib/endpoint.js` | `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
-| `lib/backends.js` | `BACKEND_API_VERSION`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `1` |
+| `lib/backends.js` | `BACKEND_API_VERSION`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `2` |
 | `lib/answer.js` | `answerTextOf` | follows package version |
-| `lib/conformance.js` | `checkProtocolAdapter`, `checkProtocolStream`, `checkBackend` | contract kit v2 |
+| `lib/conformance.js` | `checkProtocolAdapter`, `checkProtocolStream`, `checkBackend` | adapter v3 / backend v2 |
 | `lib/instances.js` | `createInstanceRegistry`, `createInstance`, `registerInstance`, `runtimeRegistry` | follows package version |
 | `lib/scopes.js` | `SCOPE_LEVELS`, `createScopeStore`, `auditScopeId` | follows package version |
 | `lib/arm.js` | `ARM_SECTION_NAME`, `armSectionName`, `armSectionStatus` | follows package version |
@@ -27,7 +28,7 @@ Only the exports listed here are covered by the version policy below.
 | `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | follows package version |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
-| `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend` | example |
+| `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend`, `activate` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
 request pipeline, research engine, storage, and console. Internal helpers may
@@ -35,16 +36,24 @@ change without a separate deprecation window.
 
 ## Runtime extension host
 
-`createExtensionHost()` returns an isolated runtime extension host. Its methods
-register protocol adapters, protocol rules, backends, policy packs, and corpora
-for that runtime only; built-in descriptors, rules, the built-in policy pack,
-and built-in corpora are preinstalled. The host plugin creates one host per
-runtime, and request/config/panel-route execution runs inside its context
-(`withExtensions`). The public `./extensions` and `./research` subpaths expose
-the host and lifecycle APIs, not the module-level `register*` helpers; the
-latter remain internal compatibility helpers for the standalone CLI/default
-host and are not part of the versioned public surface. New extensions should
-use `activate(extensions, config)` or the host methods shown below.
+`createExtensionHost()` returns an isolated runtime extension host (extension
+API v2). The host state exposes non-enumerable `apiVersion: 2`,
+`supportedCapabilities()` (including `stream-hook`), `registerStreamHook(hook)`,
+and `streamHooks()`. Methods register protocol adapters, protocol rules,
+backends, policy packs, corpora, and stream hooks for that runtime only;
+built-in descriptors, rules, the built-in policy pack, and built-in corpora
+are preinstalled. Stream hooks are stored per host for the request-engine v2
+work and are not wired into the v1.x request path. The host plugin creates one
+host per runtime, and request/config/panel-route execution runs inside its
+context (`withExtensions`). The public `./extensions` and `./research` subpaths
+expose the host and lifecycle APIs, not the module-level `register*` helpers;
+the latter remain internal helpers for the standalone CLI/default host and are
+not part of the versioned public surface. New extensions should use
+`activate(extensions, config, meta)` or the host methods shown below. Module-
+level `register*` calls outside an activation context stay allowed, but calls
+made during manifest activation are gated by the manifest's declared
+capabilities; an undeclared capability throws
+`EXTENSION_CAPABILITY_UNDECLARED`.
 
 ```js
 import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
@@ -52,9 +61,14 @@ import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
 const extensions = createExtensionHost()
 const dispose = extensions.registerProtocolAdapter('example', {
   protocol: 'example',
+  apiVersion: 3,
   transform: (body) => ({ body: { ...body, example: true }, changed: true }),
+  usageOf: (payload) => payload?.usage ?? null,
+  isRefusal: (payload) => Boolean(payload?.refusal),
 })
 const disposeRule = extensions.registerProtocolRule('/example', 'example')
+extensions.apiVersion // 2
+extensions.supportedCapabilities() // ['protocol-adapter', ..., 'stream-hook']
 extensions.backendNames() // built-ins + this runtime's custom backends
 ```
 
@@ -72,14 +86,14 @@ target.
 
 An extension directory can carry `wings-extension.json`, or `package.json` can
 expose the same object through its `wingsExtension` field (an object or a
-relative manifest path). The schema is `wings-extension/v1`:
+relative manifest path). The schema is `wings-extension/v2`:
 
 ```json
 {
-  "schema": "wings-extension/v1",
+  "schema": "wings-extension/v2",
   "id": "echo-fixture",
   "version": "1.0.0",
-  "engines": { "wings": ">=1.4.0 <2.0.0" },
+  "engines": { "wings": ">=1.9.0 <3.0.0" },
   "capabilities": ["protocol-adapter", "protocol-rule", "backend"],
   "dependencies": {},
   "entry": "custom-extension.mjs",
@@ -105,14 +119,29 @@ relative manifest path). The schema is `wings-extension/v1`:
   use semver-like ranges (`>`, `>=`, `<`, `<=`, `^`, `~`, `=`, `x`/`*`,
   `||`, space/comma AND). Incompatible hosts fail installation with
   `EXTENSION_INCOMPATIBLE`.
-- `capabilities` must be a subset of the host capability names
-  (`protocol-adapter`, `protocol-rule`, `backend`, `policy-pack`, `corpus`;
-  extend with `installExtension({ capabilities })`). Unknown capabilities fail
-  with `EXTENSION_MANIFEST_INVALID`.
+- `capabilities` is required (an array of supported capability names; use
+  `[]` when the extension registers nothing) and must be a subset of
+  `protocol-adapter`, `protocol-rule`, `backend`, `policy-pack`, `corpus`, and
+  `stream-hook` (extend with `installExtension({ capabilities })`). Missing or
+  unknown capabilities fail with `EXTENSION_MANIFEST_INVALID`. During
+  activation, `registerProtocolAdapter` requires `protocol-adapter`,
+  `registerProtocolRule` requires `protocol-rule`, `registerBackend` requires
+  `backend`, `registerPolicyPack` requires `policy-pack`, `registerCorpus`
+  requires `corpus`, and `registerStreamHook` requires `stream-hook`; an
+  undeclared capability throws `EXTENSION_CAPABILITY_UNDECLARED` and rolls the
+  activation back.
 - `entry` is a relative module path contained inside the extension directory.
-  It must export `activate(extensions, config)`; the function receives the
-  runtime extension host API and the resolved config, and may return a dispose
-  function, an array of disposers, or `{ dispose() }`.
+  It must export `activate(extensions, config, meta)`; `meta` is
+  `{ manifest, instanceId, root }`. The function receives the runtime extension
+  host API, the resolved config, and `meta`, and may return a dispose function,
+  an array of disposers, or `{ dispose() }`. An optional
+  `validate(manifest, config, meta)` runs before `activate()`: throwing,
+  returning `false`, or returning a non-empty string/array fails with
+  `EXTENSION_VALIDATION_FAILED`. An optional `deactivate(context)` is awaited
+  before registered disposers run when an activated extension is removed,
+  replaced, disabled, or rolled back; `context` is
+  `{ extensions, id, manifest, config, meta, reason }` with reason `remove`,
+  `replace`, `disable`, or `rollback`.
 - `configSchema` validates config with a small JSON-Schema subset (`type`,
   `properties`, `required`, `additionalProperties`, `items`, `enum`,
   `minimum`/`maximum`, `minLength`/`maxLength`, `pattern`,
@@ -129,31 +158,34 @@ relative manifest path). The schema is `wings-extension/v1`:
 - `conformance` is optional. Declared adapter fixtures run through
   `checkProtocolAdapter` and `checkProtocolStream`; backend fixtures run
   through `checkBackend`. Any failing check aborts installation with
-  `EXTENSION_CONFORMANCE_FAILED` after rolling back all registrations made by
-  the module import and `activate()`.
+  `EXTENSION_CONFORMANCE_FAILED` after awaiting `deactivate()` and rolling back
+  all registrations made by the module import and `activate()`.
 
 `installExtension({ extensions, source, config, root, env, instanceId,
 hostVersion, capabilities, enabled, dryRun, persist, createHost })` activates
 into the given host, optionally persists `manifest.json` and `install.json`
 under `<root>/extensions/<id>/`, and updates `wings.config.json`
 `extensions.items` with `{ id, version, configHash, enabled }`. Persistence
-requires an existing v2 config document (run `dsh-wings migrate` first);
+requires an existing v3 config document (run `dsh-wings migrate` first);
 `persist: false` or a host without a root installs in memory only. The
 preflight activation runs on a fresh host when `createHost` is supplied, and
 any activation, conformance, or persistence failure restores the previous
 registration and stored files. `verifyExtension` runs the same checks without
 persisting and returns `{ ok, checks, manifest, configHash, conformance,
-error }`. `removeExtension` disposes registrations, removes the config item,
-and deletes `<root>/extensions/<id>/` (unless `deleteFiles: false`).
+error }`. `removeExtension` awaits `deactivate()`, disposes registrations,
+removes the config item, and deletes `<root>/extensions/<id>/` (unless
+`deleteFiles: false`).
 `listExtensions` merges the persisted store with live host records and
 reports `active`, `installed`, `disabled`, `failed`, or `orphan` status.
 
-Legacy 1.0 single-file modules remain supported: `--extension FILE` and
-`installExtension` without a manifest synthesize `{ id, version, engines: { wings: "*" }, entry }`,
-import the module (cache-busted so side-effect registration
-runs per activation), and capture whatever the module registered. A module
-with neither `activate()` nor any registration fails with
-`EXTENSION_ACTIVATE_MISSING`.
+Legacy 1.x manifest-less single-file installation is removed:
+`loadExtensionManifest`/`installExtension` reject a module without a sibling
+`wings-extension/v2` manifest (or `package.json` `wingsExtension`) with
+`EXTENSION_MIGRATION_REQUIRED`, and `wings-extension/v1` manifests or
+`wings-extension-install/v1` install records are also rejected with
+`EXTENSION_MIGRATION_REQUIRED`. Add a v2 manifest and reinstall; see
+[Removing 1.x extension installs](#migration-from-v1-to-v2). A v2 module without
+`activate()` fails with `EXTENSION_ACTIVATE_MISSING`.
 
 ### CLI, API, and startup sync
 
@@ -168,7 +200,7 @@ with neither `activate()` nor any registration fails with
 - `dsh-wings extensions remove ID [--force] [--keep-files] [--root DIR]`
   deactivates and removes an install (use `--force` to bypass dependency
   protection).
-- `GET /api/v1/extensions?instance=<id>` returns `{ instance, root, count,
+- `GET /api/v2/extensions?instance=<id>` returns `{ instance, root, count,
   active, failed, items }` for the selected runtime/root after waiting for
   startup sync.
 - Runtime hosts read enabled `extensions.items` from `wings.config.json` at
@@ -179,13 +211,24 @@ with neither `activate()` nor any registration fails with
   on orphan directories); `GET .../doctor` reports the same data, and
   `registry.list()` instance summaries carry an `extensions` array.
 - `wings-kernel transform|proxy --extension-manifest PATH [--extension-config
-  JSON|FILE]` installs and activates a manifest extension in the process
-  before serving; `--extension FILE` keeps its 1.0 side-effect import behavior.
-  Kernel flags accept both `--stream-retry` and `--key=value` forms.
+  JSON|FILE]` installs and activates a `wings-extension/v2` manifest extension
+  in the process before serving; `--extension FILE` loads a module directly on
+  the default host (side-effect registrations outside activation remain
+  allowed). Kernel flags accept both `--stream-retry` and `--key=value` forms.
+- Preflight adds the `extension-contract` check: it scans
+  `<root>/extensions/<id>/{manifest,install}.json` and fails when any manifest
+  or install record is v1/old/mismatched, listing the ids and v2 reinstall
+  guidance; a root with no extensions or only v2 records passes.
+  `findLegacyExtensionInstalls(root, { configuredOnly })` is the synchronous
+  helper; runtime `attach` fails with `EXTENSION_MIGRATION_REQUIRED` when an
+  enabled configured extension has legacy stored files, while a configured id
+  whose directory is missing (a ghost entry) does not fail attach and is
+  recorded as a sync failure instead.
 
 ## Package subpaths
 
-Use the explicit subpaths for new integrations:
+In 2.x, use the explicit subpaths; the `@0disoft/dsh-wings-of-freedom/lib/*`
+wildcard is no longer exported:
 
 | Subpath | Surface |
 | --- | --- |
@@ -194,12 +237,12 @@ Use the explicit subpaths for new integrations:
 | `@0disoft/dsh-wings-of-freedom/extensions` | Protocol adapters, endpoint rules, runtime instances/scopes, backends, answer extraction, conformance kit |
 | `@0disoft/dsh-wings-of-freedom/proxy` | Standalone kernel proxy (`createKernelProxy`) |
 | `@0disoft/dsh-wings-of-freedom/research` | AE-CoT candidate, engine, taxonomy, render, judge, profile, run, and corpus helpers |
+| `@0disoft/dsh-wings-of-freedom/contracts` | API contract constants and manifest metadata |
 
-The existing `@0disoft/dsh-wings-of-freedom/lib/*` wildcard stays available as
-a deprecated compatibility alias in 1.x; prefer the explicit subpaths above.
-The panel API advertises its versions at `GET /plugins/wings-of-freedom/api/v1/meta`;
-the unversioned `/plugins/wings-of-freedom/api/...` prefix remains a deprecated
-alias for the same handlers.
+The panel API advertises its versions at `GET /plugins/wings-of-freedom/api/v2/meta`;
+only `/plugins/wings-of-freedom/api/v2/...` is routed in 2.x (v1 and
+unversioned API paths return 404). Responses carry the v2 envelope with
+`apiVersion`, `envelopeVersion`, and `requestId`.
 
 ## Protocol adapter contract
 
@@ -212,6 +255,7 @@ const extensions = createExtensionHost()
 
 const disposeAdapter = extensions.registerProtocolAdapter('example', {
   protocol: 'example',
+  apiVersion: 3,
   // body/options -> { body, changed, ... }
   transform(body, options) {
     return { body: { ...body, example: options?.example ?? true }, changed: true }
@@ -220,6 +264,9 @@ const disposeAdapter = extensions.registerProtocolAdapter('example', {
   extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
   // non-streaming response payload -> answer text
   extractAnswer: (payload) => payload?.choices?.[0]?.message?.content ?? '',
+  // explicit usage and refusal hooks
+  usageOf: (payload) => payload?.usage ?? null,
+  isRefusal: (payload) => Boolean(payload?.refusal),
   // one parsed SSE/JSON event -> text, usage, refusal and tool flags
   parseStreamEvent: (payload) => ({
     text: payload?.choices?.[0]?.delta?.content ?? '',
@@ -234,8 +281,8 @@ const disposeRule = extensions.registerProtocolRule('/example', 'example')
 ```
 
 The endpoint matcher must also allow the suffix. Set `suffixes` in the runtime
-endpoints config (`wings.config.json` in v2, `live.json` in legacy roots, or
-`WINGS_ENDPOINTS`) to include `/example` when it is not one of the five
+endpoints config (`wings.config.json` `endpoints`, or `WINGS_ENDPOINTS`) to
+include `/example` when it is not one of the five
 built-in suffixes. `transform` receives the parsed request body and the
 live-transport options; it must return an object with a `body` field. Goal
 extraction is optional for transform-only adapters, but required if callers
@@ -243,7 +290,11 @@ should audit a goal from the body. `extractAnswer` is used for non-streaming
 response text when present; `lib/answer.js` provides the built-in shape
 extractor for adapters that reuse it.
 
-API v2 adds optional descriptor fields while keeping v1 adapters valid:
+API v3 requires every descriptor (custom and built-in) to set `apiVersion: 3`.
+`registerProtocolAdapter` rejects a missing or wrong apiVersion with
+`PROTOCOL_ADAPTER_API_VERSION_UNSUPPORTED`; API v1/v2 adapters are no longer
+accepted. The stream/usage/refusal hooks are explicit contract fields, and the
+built-in descriptors keep their existing behavior through descriptor defaults:
 
 - `parseStreamEvent(payload, frame)` is called for each parsed SSE event (and
   for a non-SSE JSON payload). Return `{ text, usage, refused, toolCalls }` and
@@ -251,17 +302,20 @@ API v2 adds optional descriptor fields while keeping v1 adapters valid:
   `{ data, event, id, retry }`. The shared parser handles multi-line `data:`,
   `event:`, `id:`, `retry:`, comments, CRLF/LF/CR framing, byte/text caps, and
   cancellation, and merges cumulative or delta usage and refusal flags live.
-- `usageOf(payload)` and `isRefusal(payload)` override the default payload
-  checks and are called by the shared collector, host observer, and proxy even
-  when `parseStreamEvent` is present. `isRefusalHeaders(headers)` is an optional
-  early refusal signal for the draft-buffer pipeline.
+- `usageOf(payload)` and `isRefusal(payload)` are required hooks called by the
+  shared collector, host observer, and proxy even when `parseStreamEvent` is
+  present. `isRefusalHeaders(headers)` is an optional early refusal signal for
+  the draft-buffer pipeline. `checkProtocolAdapter` verifies `apiVersion: 3`,
+  `usageOf`, and `isRefusal`; `checkProtocolStream` additionally requires
+  `parseStreamEvent`. `parseStreamEvent` is only required when stream fixtures
+  are present, so transform-only adapters can omit streaming support.
 - Path rules registered on the active extension host or default host are shared
   by endpoint matching, the host live transport, the standalone proxy, and the kernel CLI.
   `transformForUrl({ body, url, protocol }, options)` applies the descriptor
   using those rules; `wings-kernel transform` and `wings-kernel proxy` accept
   `--extension file.mjs` to load a module that registers a custom adapter and
   rule before serving, or `--extension-manifest PATH [--extension-config JSON|FILE]`
-  to validate and activate a `wings-extension/v1` manifest (see below).
+  to validate and activate a `wings-extension/v2` manifest (see below).
 
 `lib/live.js` keeps refusal retries and request rebuilding shared. Streaming
 responses are observed incrementally through `lib/pipeline.js`; only retry
@@ -335,7 +389,7 @@ pattern with the most literal characters wins (ties prefer the longer and then
 lexicographically earlier key). `resolve()` records each applied layer as
 `{ level, id, pattern, patch }`, and `list()` exposes `pattern` on each entry.
 
-In v2 configuration, scopes live in `wings.config.json` under `scopes.levels`
+In v3 configuration, scopes live in `wings.config.json` under `scopes.levels`
 and `POST /scopes` updates that document atomically, so they survive restarts.
 The panel exposes `GET/POST .../scopes` and scoped audit filtering. The
 legacy `/wings/session` endpoint and client session-preset column were removed
@@ -364,9 +418,10 @@ const compiled = compilePolicyPack(extensions.getPolicyPack('review-pack')) // {
 ```
 
 Packs may be resolved from a registered id (`extensions.registerPolicyPack`), an object or
-JSON file (`config.policyPack`, `config.policyPackFile`, or `--file`), a v2
-`wings.config.json` `policyPack` object or file reference, or `<root>/policy-pack.json`
-(legacy roots). The pack `policy` values are validated and applied over the base
+JSON file (`config.policyPack`, `config.policyPackFile`, or `--file`), or a v3
+`wings.config.json` `policyPack` object or file reference. Migration imports a
+legacy `<root>/policy-pack.json` into `policyPack`. The pack `policy` values
+are validated and applied over the base
 policy; precedence is built-in defaults < base gate/policy < custom policy pack
 < matching scope < explicit runtime override. Invalid packs warn in
 `dsh-wings doctor`/preflight and fall back to the built-in pack; the runtime
@@ -540,13 +595,13 @@ reserves `maxConcurrentRuns` at creation:
 
 ### Routes and panel
 
-- `GET /api/v1/limits?instance=<id>&scope=<selector>&workspace=&agent=&session=`
+- `GET /api/v2/limits?instance=<id>&scope=<selector>&workspace=&agent=&session=`
   returns `{ instance, memory: true, resolved: { context, limits, scopes },
   configured: [{ level, id, auditId, pattern, limits, usage }], tracked:
   [{ key, activeRequests, runs, requests, window }], recent }`. `configured`
   lists scope entries that define limits (usage is populated for exact ids;
   wildcard entries rely on `tracked` actual keys).
-- `GET /api/v1/requests?scope=<filter>&cursor=<seq>&limit=<n>` returns
+- `GET /api/v2/requests?scope=<filter>&cursor=<seq>&limit=<n>` returns
   `{ instance, scope, cursor, limit, total, items, nextCursor, hasMore,
   oldestSeq }` with records ordered by increasing `seq`. `scope` accepts
   `level:id` (matches that context id across sessions), a bare level
@@ -556,7 +611,7 @@ reserves `maxConcurrentRuns` at creation:
   `bytes`, and `limited`/`limit` for denials, plus `refused`/`toolCalls`/
   `truncated` when observed. The log keeps the most recent 1,000 records per
   runtime instance; `oldestSeq` reveals when a cursor has fallen behind.
-- `POST /api/v1/scopes` accepts `limits` in the patch (or top-level body
+- `POST /api/v2/scopes` accepts `limits` in the patch (or top-level body
   fields) and returns 400 for invalid values; `/scopes` entries expose the
   stored patch. The panel Control view's scope editor adds number inputs for
   the six limit fields, an overflow policy selector, and a "Current usage"
@@ -618,7 +673,7 @@ Published events:
   `retryAfter`, `used`, `violations`, and `denyMode`
   (`queued: true` for queued run slots).
 
-`GET /api/v1/events` opens an SSE stream (`text/event-stream`) with `id`,
+`GET /api/v2/events` opens an SSE stream (`text/event-stream`) with `id`,
 `event`, and JSON `data` frames. Query parameters are `cursor` (last
 received `seq`), `scope` (`level:id`, a bare level, or an audit scope id),
 `instance` (selects the runtime instance like other routes), optional
@@ -636,7 +691,7 @@ Disconnecting or ending the response unsubscribes the bus listener; a
 existing polling routes (`/wings/status`, `/progress`, `/audit`, `/runs`)
 keep their shapes.
 
-`GET /api/v1/metrics` returns Prometheus text
+`GET /api/v2/metrics` returns Prometheus text
 (`text/plain; version=0.0.4`) by default and JSON with `?format=json` (or
 `Accept: application/json`). JSON uses the standard `{ok:true,value}`
 envelope and also exposes the metrics fields at the top level. Metrics cover
@@ -651,7 +706,7 @@ buffer/subscriber/drop counters. Prometheus names include
 `wings_bytes_total`, `wings_request_elapsed_seconds_{sum,count,avg}`,
 `wings_jobs_*`, and `wings_scope_*{scope="..."}`.
 
-`GET /api/v1/audit` still accepts `offset` and now also accepts a numeric
+`GET /api/v2/audit` still accepts `offset` and now also accepts a numeric
 `cursor` (count of matching rows skipped; `cursor` takes precedence over
 `offset`). Responses keep the existing fields and add `cursor` and
 `nextCursor` (`offset + items.length`), so existing offset callers are
@@ -706,7 +761,7 @@ state. Additional path builders are `buildEventsPath`, `buildJobsPath`,
 `buildPolicyPlanPath`, and `buildRunsPath`; `buildAuditPath` accepts
 `cursor`.
 
-`useLiveBridge` subscribes to `GET .../api/v1/events?cursor=<seq>` with SSE
+`useLiveBridge` subscribes to `GET .../api/v2/events?cursor=<seq>` with SSE
 and the `Last-Event-ID` header when resuming. Request events update status
 rows (`request.matched` inserts/replaces by `requestId`;
 `response.completed` fills status, usage, bytes, and elapsed time), and
@@ -807,7 +862,7 @@ private keys must stay outside the data root, repository, and backups.
 
 Other commands: `packs verify [PATH|--id ID]`, `packs list`, `packs pin [ID]`,
 `packs remove ID [--keep-files]`, and `packs install --dry-run|--no-pin|--no-activate`.
-`GET .../api/v1/packs` returns `wings-packs/v1` with `items`/`packs`, per-file
+`GET .../api/v2/packs` returns `wings-packs/v1` with `items`/`packs`, per-file
 hashes, components, signature state, lock state, and status
 (`installed`, `store-only`, `missing`, `failed`). Policy pack and corpus
 resolution fall back to installed pack components when no registry/file entry
@@ -828,7 +883,7 @@ external files or verify signatures.
 
 `lib/provenance.js` (`wings-provenance/v1`) reports package/kernel/config,
 policy pack, packs, and extensions without extension config secrets. Doctor,
-preflight, `GET .../api/v1/eval/summary`, and matrix summaries/manifests include
+preflight, `GET .../api/v2/eval/summary`, and matrix summaries/manifests include
 it. Loose components and existing evaluation fixtures are unchanged; rollback
 removes the optional `packs` config section or restores the prior config
 snapshot, and 1.8 ignores leftover `packs/` directories and lock files.
@@ -843,6 +898,8 @@ import { createExtensionHost } from '@0disoft/dsh-wings-of-freedom/extensions'
 const extensions = createExtensionHost()
 const dispose = extensions.registerBackend('my-endpoint', async ({ ctx, cfg }) => ({
   id: 'my-endpoint',
+  apiVersion: 2,
+  capabilities: { streaming: false, cancellation: true, usage: true },
   promptOnly: false,
   describe: () => 'my-endpoint',
   async call({ system, prompt, maxTokens, temperature, signal }) {
@@ -851,12 +908,24 @@ const dispose = extensions.registerBackend('my-endpoint', async ({ ctx, cfg }) =
 }))
 ```
 
-The factory receives the host `ctx` and config and must resolve to an object
-with `call()` and `describe()`. `call()` resolves to `{ text: string }` plus
-optional `usage`, `finish`, and `reasoning`. Custom ids must not replace the
-reserved built-in modes `auto`, `offline`, `harness`, `openai`, or `ollama`.
-The engine passes `signal`, `system`, `prompt`, `maxTokens`, and `temperature`;
-backends are responsible for enforcing timeouts and cancellation.
+Backend API v2: the factory receives the host `ctx` and config and must resolve
+to an object with `apiVersion: 2`, `capabilities: { streaming, cancellation, usage }`
+(three booleans), `call()`, and `describe()`. A missing `call()` fails with a
+message naming `call()`; a wrong apiVersion, malformed capabilities, or
+`streaming: true` without `stream()` fails `createBackend` validation with
+`BACKEND_API_VERSION_UNSUPPORTED`, `BACKEND_CAPABILITIES_INVALID`, or
+`BACKEND_STREAM_REQUIRED`. When `streaming` is `true`, the backend must expose
+`stream({ system, prompt, maxTokens, temperature, signal })`; built-in backends
+declare the capabilities they implement (harness/openai/ollama support
+cancellation and usage, offline supports neither, and their public surface is
+non-streaming). `call()` resolves to `{ text: string }` plus optional `usage`,
+`finish`, and `reasoning`. Custom ids must not replace the reserved built-in
+modes `auto`, `offline`, `harness`, `openai`, or `ollama`. The engine passes
+`signal`, `system`, `prompt`, `maxTokens`, and `temperature`; backends are
+responsible for enforcing timeouts and cancellation, and harness finish errors
+preserve `failure` and expose it as `error.cause`. `checkBackend` verifies
+API v2, the capability object, the `stream()` requirement, and (with
+`runCall: true`) `{ text: string }`.
 
 ## Persistent jobs and resume
 
@@ -898,9 +967,9 @@ owner pid, and `recoverStaleClaims(root, { dryRun, maxAgeMs })` removes claims
 for finished runs, dead pids, or aged legacy claims. `pruneJobs(root, options)`
 applies retention while protecting live queued/running jobs.
 
-The panel routes are `POST /api/v1/jobs`, `GET /api/v1/jobs`,
-`GET /api/v1/jobs/:id`, `GET /api/v1/jobs/:id/events?cursor=N`,
-`POST /api/v1/jobs/:id/cancel`, and the existing `POST /api/v1/run` legacy
+The panel routes are `POST /api/v2/jobs`, `GET /api/v2/jobs`,
+`GET /api/v2/jobs/:id`, `GET /api/v2/jobs/:id/events?cursor=N`,
+`POST /api/v2/jobs/:id/cancel`, and the existing `POST /api/v2/run` legacy
 adapter. They use the same owner-session and `x-wings-action` protection as the
 rest of the panel API.
 
@@ -909,7 +978,7 @@ rest of the panel API.
 External packages can test their own fixtures without network access:
 
 ```js
-import { checkProtocolAdapter, checkProtocolStream, checkBackend } from '@0disoft/dsh-wings-of-freedom/lib/conformance.js'
+import { checkProtocolAdapter, checkProtocolStream, checkBackend } from '@0disoft/dsh-wings-of-freedom/extensions'
 
 const adapterResult = checkProtocolAdapter(adapter, [
   { name: 'chat', body: { messages: [{ role: 'user', content: 'hello' }] }, expectGoal: 'hello' },
@@ -925,25 +994,100 @@ const backendResult = await checkBackend(fixtureBackend, { runCall: true, sample
 ```
 
 Each helper returns `{ ok, apiVersion, checks }` where every check has a name,
-boolean pass, and detail. `checkProtocolAdapter` also accepts a `stream`
-fixture on a sample, while `checkProtocolStream` runs streaming/usage/refusal
-fixtures directly. Do not run `checkBackend({ runCall: true })` against a paid
-live provider. The repository test suite runs the same kit against the example
-extension in `test/extensions.test.js`.
+boolean pass, and detail. Protocol checks require `apiVersion: 3` plus the
+explicit `usageOf`/`isRefusal` hooks; `parseStreamEvent` is required for
+`checkProtocolStream` and when a sample carries a `stream` fixture, so
+`checkProtocolAdapter` still works for transform-only adapters. Backend checks
+require `apiVersion: 2`, `call()`, `describe()`, the capability booleans, and
+`stream()` when `capabilities.streaming` is true. Do not run
+`checkBackend({ runCall: true })` against a paid live provider. The repository
+test suite runs the same kit against the example extension in
+`test/extensions.test.js`.
 
 ## Compatibility policy
 
-- The adapter and backend contract versions are integers exported as
-  `PROTOCOL_ADAPTER_API_VERSION` and `BACKEND_API_VERSION`. A breaking change
+- Contract versions are integers exported as `EXTENSION_API_VERSION`,
+  `PROTOCOL_ADAPTER_API_VERSION`, and `BACKEND_API_VERSION`. A breaking change
   advances the integer and is called out in `CHANGES.md`.
-- Adapter API v2 is additive over v1: existing v1 adapters remain accepted;
-  streaming fixtures require the optional v2 `parseStreamEvent` hook.
+- In 2.x the supported versions are extension API v2 (`wings-extension/v2`
+  manifests and `wings-extension-install/v2` install records), adapter API v3,
+  and backend API v2. Earlier adapter/backend versions and v1 extension
+  manifests/install records are rejected; there is no compatibility adapter.
 - Before 1.0, a breaking public-contract change requires a minor package bump;
   after 1.0 it requires a major bump. Additive fields and new optional methods
   may ship in a patch or minor release.
 - Public package subpaths are `@0disoft/dsh-wings-of-freedom/host`, `./client`,
-  `./extensions`, `./proxy`, `./research`, and the root plugin module; `./lib/*`
-  remains a deprecated 1.x compatibility alias. Importing an unlisted private
-  file directly is unsupported even if the wildcard export makes it reachable.
-- Migration notes for a breaking adapter/backend change belong next to the
-  affected contract in `docs/upgrading.md` and in `CHANGES.md`.
+  `./extensions`, `./proxy`, `./research`, `./contracts`, `./package.json`, and
+  the root plugin module; the `./lib/*` wildcard is not exported in 2.x. Importing
+  an unlisted private file directly is unsupported.
+- API v2 is served only under `/plugins/wings-of-freedom/api/v2`; v1 and
+  unversioned paths return 404.
+- Migration notes for a breaking contract change belong next to the affected
+  contract in `docs/upgrading.md` and in `CHANGES.md`.
+
+## Migration from v1 to v2
+
+| Area | v1.x | v2.0 |
+| --- | --- | --- |
+| Extension host API | `EXTENSION_API_VERSION = 1`, no capability or stream-hook surface | `2`; host state has non-enumerable `apiVersion: 2`, `supportedCapabilities()`, `registerStreamHook()`, `streamHooks()` |
+| Extension manifest | `wings-extension/v1`; `capabilities` optional; manifest-less modules synthesized | `wings-extension/v2`; `capabilities` required (may be `[]`), adds `stream-hook`; manifest-less installs rejected |
+| Extension install record | `wings-extension-install/v1` | `wings-extension-install/v2`; v1 records rejected with `EXTENSION_MIGRATION_REQUIRED` |
+| Module lifecycle | `activate(extensions, config)` optional for side-effect modules; no validate/deactivate | `activate(extensions, config, meta)` required; optional `validate(manifest, config, meta)` and awaited `deactivate(context)` on remove/replace/disable/rollback |
+| Capability gating | none | registration requires the matching declared capability; undeclared throws `EXTENSION_CAPABILITY_UNDECLARED`; module-level/default-host calls outside activation stay allowed |
+| Protocol adapter API | `PROTOCOL_ADAPTER_API_VERSION = 2`; `apiVersion` optional; hooks optional | `3`; `apiVersion: 3` required (`PROTOCOL_ADAPTER_API_VERSION_UNSUPPORTED`); explicit `usageOf`, `isRefusal`, `parseStreamEvent` |
+| Backend API | `BACKEND_API_VERSION = 1`; `call()` + `describe()` | `2`; `apiVersion: 2` + `capabilities { streaming, cancellation, usage }` + `stream()` when streaming; harness finish errors carry `cause` |
+| Conformance kit | checked library constants and optional hooks | checks adapter/backend objects for API v3/v2, explicit hooks/capabilities, and stream fixtures; `runCall` still checks `{ text: string }` |
+| Preflight / attach | no extension contract check | `extension-contract` preflight check and `findLegacyExtensionInstalls(root, { configuredOnly })`; runtime `attach` fails with `EXTENSION_MIGRATION_REQUIRED` for enabled configured legacy files (missing ghost dirs do not fail attach) |
+| HTTP panel API | `/api/v1/...` plus unversioned alias | `/plugins/wings-of-freedom/api/v2/...` only; v1/unversioned return 404; envelope adds `apiVersion`, `envelopeVersion`, `requestId` |
+| Package exports | `./lib/*` wildcard and deprecated alias included | explicit subpaths only: `.`, `./client`, `./host`, `./extensions`, `./proxy`, `./research`, `./contracts`, `./package.json` |
+
+Concrete example diff:
+
+```diff
+--- wings-extension.json (v1)
++++ wings-extension.json (v2)
+ {
+-  "schema": "wings-extension/v1",
++  "schema": "wings-extension/v2",
+   "id": "example",
+   "version": "1.0.0",
+-  "engines": { "wings": ">=1.4.0 <2.0.0" },
++  "engines": { "wings": ">=1.9.0 <3.0.0" },
+   "capabilities": ["protocol-adapter", "backend"],
+   "entry": "index.mjs"
+ }
+
+--- index.mjs (v1)
++++ index.mjs (v2)
+-export function activate(extensions, config) {
++export function validate(manifest, config) {
++  return typeof config.label === 'string' ? true : ['label must be a string']
++}
++export function activate(extensions, config, meta) {
+   // capability must be declared above: protocol-adapter, backend
+   const disposeAdapter = extensions.registerProtocolAdapter('example', {
+     protocol: 'example',
++    apiVersion: 3,
+     transform: (body) => ({ body: { ...body, example: true }, changed: true }),
+     extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
+     extractAnswer: answerTextOf,
++    usageOf: (payload) => payload?.usage ?? null,
++    isRefusal: (payload) => Boolean(payload?.refusal),
++    parseStreamEvent: (payload) => ({
++      text: payload?.delta ?? '', usage: payload?.usage ?? null,
++      refused: Boolean(payload?.refusal), toolCalls: false,
++    }),
+   })
+   const disposeBackend = extensions.registerBackend('example', async () => ({
+     id: 'example',
++    apiVersion: 2,
++    capabilities: { streaming: false, cancellation: true, usage: true },
+     describe: () => 'example',
+     async call({ prompt }) { return { text: `example:${prompt}` } },
+   }))
+   return () => { disposeBackend(); disposeAdapter() }
+ }
++export async function deactivate(context) {
++  // optional cleanup awaited before disposers; context.reason is remove/replace/disable/rollback
++}
+```

@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 
 import {
   getProtocolAdapter, protocolAdapterNames, registerProtocolAdapter, transformForProtocol, PROTOCOL_ADAPTER_API_VERSION,
-} from '@0disoft/dsh-wings-of-freedom/lib/adapters.js';
-import { detectProtocol, matchEndpoint, protocolRuleEntries, registerProtocolRule } from '@0disoft/dsh-wings-of-freedom/lib/endpoint.js';
-import { BACKEND_API_VERSION, backendNames, createBackend, registerBackend } from '@0disoft/dsh-wings-of-freedom/lib/backends.js';
-import { checkBackend, checkProtocolAdapter, checkProtocolStream } from '@0disoft/dsh-wings-of-freedom/lib/conformance.js';
+} from '../lib/adapters.js';
+import { detectProtocol, matchEndpoint, protocolRuleEntries, registerProtocolRule } from '../lib/endpoint.js';
+import { BACKEND_API_VERSION, backendNames, createBackend, registerBackend } from '../lib/backends.js';
+import { checkBackend, checkProtocolAdapter, checkProtocolStream } from '../lib/conformance.js';
 import { registerEchoBackend, registerEchoProtocol } from '../examples/custom-extension.mjs';
 
 test('public contract versions are exported and custom protocol registration routes endpoints', () => {
-  assert.equal(PROTOCOL_ADAPTER_API_VERSION, 2);
-  assert.equal(BACKEND_API_VERSION, 1);
+  assert.equal(PROTOCOL_ADAPTER_API_VERSION, 3);
+  assert.equal(BACKEND_API_VERSION, 2);
   assert.deepEqual(protocolAdapterNames().sort(), ['anthropic', 'gemini', 'openai', 'responses']);
   const initialRules = protocolRuleEntries().length;
   const dispose = registerProtocolRule('/echo', 'echo');
@@ -20,8 +20,11 @@ test('public contract versions are exported and custom protocol registration rou
     assert.equal(matchEndpoint('https://api.example.test/v1/echo', { hosts: ['*'], suffixes: ['/echo'] }).protocol, 'echo');
     const disposeAdapter = registerProtocolAdapter('echo', {
       protocol: 'echo',
+      apiVersion: 3,
       transform: (body) => ({ body, changed: false }),
       extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
+      usageOf: (payload) => payload?.usage ?? null,
+      isRefusal: (payload) => Boolean(payload?.refusal),
     });
     try {
       assert.equal(transformForProtocol('echo', { messages: [] }, {}).changed, false);
@@ -165,6 +168,24 @@ test('built-in protocol descriptors pass streaming, usage, and refusal fixtures'
   }]);
   assert.equal(report.ok, true, JSON.stringify(report.checks.filter((item) => !item.pass)));
   assert.equal(checkProtocolStream({}, []).ok, false);
+});
+
+test('custom backends must satisfy backend API v2 capabilities and stream contract', async () => {
+  const describe = () => 'fixture';
+  const call = async () => ({ text: 'ok' });
+  const cases = [
+    ['missing-version', () => ({ capabilities: { streaming: false, cancellation: false, usage: false }, describe, call }), /apiVersion/],
+    ['missing-caps', () => ({ apiVersion: 2, describe, call }), /capabilities/],
+    ['stream-required', () => ({ apiVersion: 2, capabilities: { streaming: true, cancellation: false, usage: false }, describe, call }), /stream\(/],
+  ];
+  for (const [id, factory, pattern] of cases) {
+    const dispose = registerBackend(id, async () => factory());
+    try {
+      await assert.rejects(() => createBackend({ ctx: null, cfg: { mode: id } }), pattern);
+    } finally {
+      dispose();
+    }
+  }
 });
 
 test('backend registration reserves built-in modes and rejects malformed factories', async () => {

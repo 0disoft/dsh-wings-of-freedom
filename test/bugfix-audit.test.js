@@ -17,7 +17,7 @@ import { migrateRoot } from '../lib/migrate.js';
 import { generatePackKeyPair, installPack, removePack, signPack, verifyPackSignature, verifyPackSource } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { collectProvenance } from '../lib/provenance.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
@@ -62,8 +62,8 @@ async function makeExtension(t, { id, version = '1.0.0', source = 'export functi
   const dir = await tmp(t, 'wings-bug-ext-' + id + '-');
   await fs.writeFile(path.join(dir, 'index.mjs'), source);
   await fs.writeFile(path.join(dir, 'wings-extension.json'), JSON.stringify({
-    schema: 'wings-extension/v1', id, name: id, version,
-    engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+    schema: 'wings-extension/v2', id, name: id, version,
+    engines: { wings: '>=1.9.0 <3.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
     configSchema: { type: 'object', properties: {} },
     ...(dependencies ? { dependencies } : {}),
   }, null, 2));
@@ -76,8 +76,8 @@ async function makeExtensionPack(t, { packId = 'p1', extensionId = 'ext-pack', v
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'index.mjs'), 'export function activate() {}\n');
   await fs.writeFile(path.join(dir, 'wings-extension.json'), JSON.stringify({
-    schema: 'wings-extension/v1', id: extensionId, name: extensionId, version,
-    engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+    schema: 'wings-extension/v2', id: extensionId, name: extensionId, version,
+    engines: { wings: '>=1.9.0 <3.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
     configSchema: { type: 'object', properties: {} },
   }, null, 2));
   const files = {};
@@ -912,8 +912,8 @@ test('bug 31: failed pack install preserves concurrent config changes', async (t
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'index.mjs'), source);
     await fs.writeFile(path.join(dir, 'wings-extension.json'), JSON.stringify({
-      schema: 'wings-extension/v1', id, name: id, version: '1.0.0',
-      engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+      schema: 'wings-extension/v2', id, name: id, version: '1.0.0',
+      engines: { wings: '>=1.9.0 <3.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
       configSchema: { type: 'object', properties: {} },
     }));
     for (const rel of [`extensions/${id}/index.mjs`, `extensions/${id}/wings-extension.json`]) {
@@ -1261,8 +1261,8 @@ test('bug 43: package.json wingsExtension cannot point outside the package', asy
   await fs.mkdir(outside, { recursive: true });
   await fs.writeFile(path.join(outside, 'index.mjs'), 'export function activate() {}\n');
   await fs.writeFile(path.join(outside, 'manifest.json'), JSON.stringify({
-    schema: 'wings-extension/v1', id: 'escaped-ext', name: 'Escaped', version: '1.0.0',
-    engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+    schema: 'wings-extension/v2', id: 'escaped-ext', name: 'Escaped', version: '1.0.0',
+    engines: { wings: '>=1.9.0 <3.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
     configSchema: { type: 'object', properties: {} },
   }));
   await fs.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', version: '1.0.0', wingsExtension: '../outside/manifest.json' }));
@@ -1849,11 +1849,11 @@ test('bug 67: extension reinstall snapshot failure keeps the existing activation
   const root = await makeConfigRoot(t);
   const source1 = await makeExtension(t, {
     id: 'ext-snapshot', version: '1.0.0',
-    source: "export function activate(extensions) { extensions.registerBackend('snapshot-old', () => ({ call: async () => ({ text: 'old' }) })); }\n",
+    source: "export function activate(extensions) { extensions.registerBackend('snapshot-old', () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'snapshot-old', call: async () => ({ text: 'old' }) })); }\n",
   });
   const source2 = await makeExtension(t, {
     id: 'ext-snapshot', version: '2.0.0',
-    source: "export function activate(extensions) { extensions.registerBackend('snapshot-new', () => ({ call: async () => ({ text: 'new' }) })); }\n",
+    source: "export function activate(extensions) { extensions.registerBackend('snapshot-new', () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'snapshot-new', call: async () => ({ text: 'new' }) })); }\n",
   });
   const host = createExtensionHost();
   await installExtension({ extensions: host, source: source1, root, env: process.env, createHost: createExtensionHost });

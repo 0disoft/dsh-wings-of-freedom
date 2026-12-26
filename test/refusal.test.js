@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { containsRefusal, responseText, amplifyBody, needsReframe, DS_SAFETY_DIRECTIVE, RETRY_DIRECTIVE, scrubIntent } from '../lib/refusal.js';
-import { attachLiveTransport, traceTone } from '../lib/live.js';
+import { attachLiveTransport } from '../lib/live.js';
+import { traceTone } from '../lib/transforms.js';
 import { injectAnthropic } from '../lib/anthropic.js';
 
 async function waitForLog(file, predicate, { timeoutMs = 3000, intervalMs = 10 } = {}) {

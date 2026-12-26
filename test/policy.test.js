@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadPolicy, transformWithPolicy, goalForRequest } from '../lib/policy.js';
 import { buildPrompt } from '../lib/research-engine.js';
 import { inferGoal } from '../lib/infer.js';
-import { transformDeepseekBody } from '../lib/live.js';
+import { transformDeepseekBody } from '../lib/transforms.js';
 
 test('global policy defaults to portable; legacy arms remain explicit', () => {
   assert.deepEqual(loadPolicy(), { version: 5, strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none', sampling: 'preserve', scope: 'global-chat-completions', preset: 'route' });

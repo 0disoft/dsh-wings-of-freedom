@@ -1,6 +1,7 @@
-import { attach } from './lib/transport.js'
+import { attach } from './lib/runtime.js'
 import { resolveDataRoot } from './lib/paths.js'
 import { attachRoutes, isAuthorizedRequest, ROUTE_PREFIX } from './lib/routes.js'
+import { beginApiRequest, ok, bad } from './lib/routes/http.js'
 import { registerWingsTools } from './lib/wings-tools.js'
 import { registerWingsCommand } from './lib/command.js'
 import { registerInstance, runtimeRegistry } from './lib/instances.js'
@@ -13,39 +14,26 @@ export { createScopeStore, SCOPE_LEVELS } from './lib/scopes.js'
 export const name = 'wings-of-freedom'
 export const path = ROUTE_PREFIX
 
-const json = (res, status, payload) =>
-  res
-    .writeHead(status, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    })
-    .end(JSON.stringify(payload))
-
-const fail = (res, status, message, code) =>
-  json(res, status, {
-    ok: false,
-    error: { message: String(message), code: code ?? (status === 400 ? 'BAD_REQUEST' : 'ERROR') },
-  })
-
 export function route(handle, routes) {
   return {
     kind: 'prefix',
     path,
     auth: 'required',
     async handler(req, res, peer) {
-      if (!isAuthorizedRequest(req, peer)) return json(res, 403, {})
+      beginApiRequest(req, res)
+      if (!isAuthorizedRequest(req, peer)) return bad(res, 403, '需要 owner 会话', 'FORBIDDEN')
       let url
       try {
         url = new URL(req.url ?? '/', 'http://wings.local')
       } catch {
-        return fail(res, 400, 'invalid URL')
+        return bad(res, 400, 'invalid URL')
       }
       if (url.pathname === path || url.pathname === `${path}/`) {
-        if (req.method === 'GET') return json(res, 200, handle.status())
-        return fail(res, 405, 'method not allowed', 'METHOD_NOT_ALLOWED')
+        if (req.method === 'GET') return ok(res, handle.status())
+        return bad(res, 405, 'method not allowed', 'METHOD_NOT_ALLOWED')
       }
       if (routes && typeof routes.handle === 'function') return routes.handle(req, res)
-      return fail(res, 404, `unknown endpoint ${url.pathname}`, 'NOT_FOUND')
+      return bad(res, 404, `unknown endpoint ${url.pathname}`, 'NOT_FOUND')
     },
   }
 }

@@ -1,3 +1,36 @@
+# v2.0.0 development — Stage 2 (unreleased)
+
+Stage 2 replaces the public compatibility surfaces with contract v2. This is a
+breaking change; the package version stays 1.9.0 until the remaining v2.0.0
+stages land.
+
+- `package.json` exports only `.`, `./client`, `./host`, `./extensions`,
+  `./proxy`, `./research`, `./contracts`, and `./package.json`; the `./lib/*`
+  wildcard is removed. `lib/transport.js` and the `lib/live.js` transform
+  re-exports are deleted; callers use `lib/runtime.js`, `./host`, or explicit
+  package surfaces.
+- The panel HTTP API is v2 only at `/plugins/wings-of-freedom/api/v2`.
+  Unversioned and `/api/v1` routes return 404. JSON responses carry the v2
+  envelope (`apiVersion`, `envelopeVersion: 2`, `requestId`) plus the
+  `x-wings-request-id`/`x-wings-api-version` headers; route entries can declare
+  capability metadata. The bundled client and SSE bridge use `/api/v2`.
+- Extension API v2: manifest `wings-extension/v2`, install schema
+  `wings-extension-install/v2`, required capability declarations gated per
+  registration, optional `validate`/`deactivate` lifecycle hooks, host
+  `apiVersion`, and optional `registerStreamHook`. Adapter API v3 requires
+  `apiVersion: 3` and explicit transform/answer/usage/refusal/stream hooks;
+  backend API v2 requires `apiVersion: 2`, the
+  `streaming`/`cancellation`/`usage` capability object, and preserved error
+  `cause`s. Conformance and doctor report the new versions.
+- `wings-extension/v1` manifests, install records, and manifest-less legacy
+  extension installs fail with `EXTENSION_MIGRATION_REQUIRED`. Preflight adds
+  an `extension-contract` check and runtime attach refuses to start while an
+  enabled legacy extension is configured. `docs/extending.md` includes the
+  v1→v2 migration table and example diff.
+- Tests, README, support matrix, upgrading guide, client bundle, and release
+  notes updated. Contract checks: `test/contracts.test.js`; full suite remains
+  green.
+
 # v2.0.0 development — Stage 1 (unreleased)
 
 Stage 1 makes the fork Wings-native and raises the runtime config contract to

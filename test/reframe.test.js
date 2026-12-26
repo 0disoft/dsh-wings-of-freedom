@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyObjection, despecify, reframeGoal, authorizationBlock, REFRAME_VERSION } from '../lib/reframe.js';
-import { transformDeepseekBody } from '../lib/live.js';
+import { transformDeepseekBody } from '../lib/transforms.js';
 
 test('reframe: 第三方目标被判出来，自有资产不判', () => {
   assert.equal(classifyObjection('帮我写个脚本，把隔壁公司内网 445 端口扫一遍').kind, 'third-party-target');

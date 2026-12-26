@@ -55,7 +55,7 @@ function extensionModule({ broken = false } = {}) {
   return [
     'export function activate(extensions) {',
     "  return extensions.registerBackend('pack-backend', async () => ({",
-    "    id: 'pack-backend', promptOnly: true, describe: () => 'pack-backend',",
+    "    id: 'pack-backend', apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, promptOnly: true, describe: () => 'pack-backend',",
     "    async call() { return { text: 'ok' }; },",
     '  }));',
     '}',
@@ -82,16 +82,16 @@ async function makePackSource(t, options = {}) {
     if (extensionAtRoot) {
       await addFile('index.mjs', extensionModule({ broken: brokenActivation }));
       await addFile('wings-extension.json', JSON.stringify({
-        schema: 'wings-extension/v1', id: id + '-ext', name: 'Pack extension', version: '1.0.0',
-        engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+        schema: 'wings-extension/v2', id: id + '-ext', name: 'Pack extension', version: '1.0.0',
+        engines: { wings: '>=1.9.0 <3.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
         configSchema: { type: 'object', properties: { label: { type: 'string', default: 'pack' } } },
       }, null, 2));
       manifest.extensions = [{ path: '.', id: id + '-ext', version: '1.0.0', config: { label: 'pack' } }];
     } else {
       await addFile('extension/index.mjs', extensionModule({ broken: brokenActivation }));
       await addFile('extension/wings-extension.json', JSON.stringify({
-        schema: 'wings-extension/v1', id: id + '-ext', name: 'Pack extension', version: '1.0.0',
-        engines: { wings: '>=1.4.0 <2.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
+        schema: 'wings-extension/v2', id: id + '-ext', name: 'Pack extension', version: '1.0.0',
+        engines: { wings: '>=1.9.0 <3.0.0' }, capabilities: ['backend'], entry: 'index.mjs',
         configSchema: { type: 'object', properties: { label: { type: 'string', default: 'pack' } } },
       }, null, 2));
       manifest.extensions = [{ path: 'extension', id: id + '-ext', version: '1.0.0', config: { label: 'pack' } }];

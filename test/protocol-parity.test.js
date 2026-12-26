@@ -11,8 +11,9 @@ import { registerProtocolAdapter, transformForUrl } from '../lib/adapters.js';
 import { detectProtocol, registerProtocolRule } from '../lib/endpoint.js';
 import { detectKernelProtocol } from '../lib/kernel.js';
 import { createKernelProxy } from '../lib/proxy.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { checkProtocolStream } from '../lib/conformance.js';
+import { usageOfPayload, isRefusalPayload } from '../lib/answer.js';
 
 const BIN = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'bin', 'kernel.js');
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -20,9 +21,12 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function registerFixtureProtocol() {
   const adapter = {
     protocol: 'echo-fixture',
+    apiVersion: 3,
     transform: (body) => ({ body: { ...body, fixture: true }, changed: true, protocol: 'echo-fixture', addedChars: 7 }),
     extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
     extractAnswer: (payload) => payload?.answer ?? '',
+    usageOf: usageOfPayload,
+    isRefusal: isRefusalPayload,
     parseStreamEvent: (payload) => ({
       text: payload?.delta ?? '',
       usage: payload?.usage ?? null,
@@ -134,6 +138,7 @@ test('proxy and CLI apply the same descriptor and path rules', async () => {
       `import { registerProtocolRule } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib', 'endpoint.js')).href)};`,
       "registerProtocolAdapter('echo-cli', {",
       "  protocol: 'echo-cli',",
+      "  apiVersion: 3,",
       "  transform: (body) => ({ body: { ...body, cli: true }, changed: true, protocol: 'echo-cli' }),",
       "  extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',",
       "  extractAnswer: (payload) => payload?.answer ?? '',",

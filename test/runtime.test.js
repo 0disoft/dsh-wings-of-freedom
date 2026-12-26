@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { attach, createRuntime } from '../lib/transport.js';
+import { attach, createRuntime } from '../lib/runtime.js';
 import { presets, transform, usage } from '../lib/runtime.js';
 import { DEFAULT_GATE } from '../lib/gate.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
@@ -32,7 +32,7 @@ async function call(routes, method, sub) {
   return { status: state.status, wire: state.body ? JSON.parse(state.body) : null };
 }
 
-test('transport exports the runtime facade and legacy helpers', () => {
+test('runtime exports attach/createRuntime and the transform helpers', () => {
   assert.equal(typeof attach, 'function');
   assert.equal(createRuntime, attach);
   assert.equal(presets.observe, '');

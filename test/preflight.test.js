@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { collectPreflight } from '../lib/preflight.js';
+import { collectPreflight, findLegacyExtensionInstalls } from '../lib/preflight.js';
 import { TESTED_NODE_MAJORS, SUPPORTED_DSH_VERSIONS } from '../lib/support.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,6 +109,44 @@ test('upgrade CLI runs preflight dry-run as JSON', async (t) => {
   });
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /preflight \(dry-run, read-only\)/);
+});
+
+test('preflight fails legacy extension installs with v2 reinstall guidance', async (t) => {
+  const root = await tmp('wings-preflight-extension-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const fresh = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(fresh)['extension-contract'], 'ok');
+  const v2Dir = path.join(root, 'extensions', 'v2-ext');
+  await fs.mkdir(v2Dir, { recursive: true });
+  await fs.writeFile(path.join(v2Dir, 'manifest.json'), JSON.stringify({
+    schema: 'wings-extension/v2', id: 'v2-ext', version: '1.0.0', engines: { wings: '>=1.9.0 <3.0.0' },
+    capabilities: [], entry: 'index.mjs',
+  }));
+  await fs.writeFile(path.join(v2Dir, 'install.json'), JSON.stringify({
+    schema: 'wings-extension-install/v2', id: 'v2-ext', version: '1.0.0', configHash: 'abc',
+  }));
+  const v2Report = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(v2Report)['extension-contract'], 'ok');
+  assert.deepEqual(findLegacyExtensionInstalls(root), []);
+
+  const legacyDir = path.join(root, 'extensions', 'legacy-ext');
+  await fs.mkdir(legacyDir, { recursive: true });
+  await fs.writeFile(path.join(legacyDir, 'manifest.json'), JSON.stringify({
+    schema: 'wings-extension/v1', id: 'legacy-ext', version: '1.0.0', engines: { wings: '*' },
+    capabilities: [], entry: 'index.mjs',
+  }));
+  await fs.writeFile(path.join(legacyDir, 'install.json'), JSON.stringify({
+    schema: 'wings-extension-install/v1', id: 'legacy-ext', version: '1.0.0', configHash: 'abc',
+  }));
+  assert.deepEqual(findLegacyExtensionInstalls(root).map((item) => item.id), ['legacy-ext']);
+  assert.deepEqual(findLegacyExtensionInstalls(root, { configuredOnly: true }), []);
+  const legacyReport = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(legacyReport)['extension-contract'], 'fail');
+  assert.equal(legacyReport.ok, false);
+  const detail = legacyReport.checks.find((check) => check.id === 'extension-contract').detail;
+  assert.match(detail, /legacy-ext/);
+  assert.match(detail, /wings-extension\/v2/);
+  assert.ok(legacyReport.next.some((item) => /wings-extension\/v2/.test(item) && /reinstall/.test(item)));
 });
 
 test('upgrade CLI reports WINGS_ROOT provenance instead of explicit', async (t) => {

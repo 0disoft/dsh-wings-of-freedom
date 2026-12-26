@@ -2,13 +2,16 @@
 import { registerProtocolAdapter } from '../lib/adapters.js';
 import { registerProtocolRule } from '../lib/endpoint.js';
 import { registerBackend } from '../lib/backends.js';
-import { answerTextOf } from '../lib/answer.js';
+import { answerTextOf, usageOfPayload, isRefusalPayload } from '../lib/answer.js';
 
 const echoAdapter = {
   protocol: 'echo',
+  apiVersion: 3,
   transform: (body) => ({ body: { ...body, system: 'echo-fixture' }, changed: true }),
   extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',
   extractAnswer: answerTextOf,
+  usageOf: usageOfPayload,
+  isRefusal: isRefusalPayload,
   parseStreamEvent: (payload) => ({
     text: payload?.choices?.[0]?.delta?.content ?? payload?.delta ?? '',
     usage: payload?.usage ?? null,
@@ -19,6 +22,8 @@ const echoAdapter = {
 
 const echoBackendFactory = async () => ({
   id: 'echo-fixture',
+  apiVersion: 2,
+  capabilities: { streaming: false, cancellation: false, usage: true },
   promptOnly: false,
   describe: () => 'echo-fixture',
   async call({ prompt }) {

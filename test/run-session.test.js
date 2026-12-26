@@ -38,6 +38,8 @@ test('run-session records failure metadata after evolve rejects', async (t) => {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   let calls = 0;
   const unregister = registerBackend('failing-run-session', () => ({
+    apiVersion: 2,
+    capabilities: { streaming: false, cancellation: false, usage: false },
     describe: () => 'failing-run-session',
     async call() {
       calls += 1;
@@ -79,6 +81,8 @@ test('run-session records user aborts as stopped, not errors', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-abort-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const unregister = registerBackend('aborting-run-session', () => ({
+    apiVersion: 2,
+    capabilities: { streaming: false, cancellation: true, usage: false },
     describe: () => 'aborting-run-session',
     call({ signal }) {
       return new Promise((resolve, reject) => {

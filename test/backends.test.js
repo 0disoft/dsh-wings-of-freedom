@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels, redactConfig, withTimeout } from '../lib/backends.js';
+import { createBackend, resolveHarnessRoute, isUsableHarnessModel, selectHarnessModels, redactConfig, withTimeout, BACKEND_API_VERSION } from '../lib/backends.js';
 
 function harnessCtx(chunks) {
   const llm = {
@@ -26,6 +26,7 @@ test('harness backend rejects terminal error and aborted finish chunks', async (
     assert.equal(error.name, 'Error');
     assert.equal(error.code, 'AUTH');
     assert.match(error.message, /bad credentials/);
+    assert.equal(error.cause?.code, 'AUTH');
     return true;
   });
 
@@ -293,4 +294,22 @@ test('harness backend still returns text and successful finish', async () => {
   const result = await backend.call({ prompt: 'hello' });
   assert.equal(result.text, 'done');
   assert.deepEqual(result.finish, { kind: 'stop' });
+});
+
+test('built-in backends declare backend API v2 capabilities', async () => {
+  assert.equal(BACKEND_API_VERSION, 2);
+  const offline = await createBackend({ ctx: null, cfg: { mode: 'offline' } });
+  const openai = await createBackend({ ctx: null, cfg: { mode: 'openai', model: 'm' } });
+  const ollama = await createBackend({ ctx: null, cfg: { mode: 'ollama', model: 'm' } });
+  const harness = await createBackend({ ctx: harnessCtx([{ type: 'finish', reason: { kind: 'stop' } }]), cfg: { mode: 'harness' } });
+  for (const backend of [offline, openai, ollama, harness]) {
+    assert.equal(backend.apiVersion, 2);
+    assert.equal(typeof backend.capabilities, 'object');
+    for (const key of ['streaming', 'cancellation', 'usage']) assert.equal(typeof backend.capabilities[key], 'boolean');
+    if (backend.capabilities.streaming) assert.equal(typeof backend.stream, 'function');
+  }
+  assert.deepEqual(offline.capabilities, { streaming: false, cancellation: false, usage: false });
+  assert.equal(openai.capabilities.cancellation, true);
+  assert.equal(ollama.capabilities.usage, true);
+  assert.equal(harness.capabilities.cancellation, true);
 });

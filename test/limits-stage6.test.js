@@ -420,15 +420,15 @@ test('panel routes expose limits, request cursors, scope updates, and 429 header
     return { status: state.status, headers: state.headers, wire: state.body ? JSON.parse(state.body) : null };
   }
 
-  const saved = await call('POST', '/v1/scopes', { level: 'agent', id: 'agent-a', limits: { requestsPerMinute: 5, maxConcurrentRequests: 2 } });
+  const saved = await call('POST', '/scopes', { level: 'agent', id: 'agent-a', limits: { requestsPerMinute: 5, maxConcurrentRequests: 2 } });
   assert.equal(saved.status, 200);
   assert.equal(saved.wire.value.entry.patch.limits.requestsPerMinute, 5);
   const config = readWingsConfig(root).config;
   assert.equal(config.scopes.levels.agent['agent-a'].limits.requestsPerMinute, 5);
-  const invalid = await call('POST', '/v1/scopes', { level: 'agent', id: 'agent-a', limits: { requestsPerMinute: -1 } });
+  const invalid = await call('POST', '/scopes', { level: 'agent', id: 'agent-a', limits: { requestsPerMinute: -1 } });
   assert.equal(invalid.status, 400);
 
-  const limits = await call('GET', '/v1/limits?agent=agent-a');
+  const limits = await call('GET', '/limits?agent=agent-a');
   assert.equal(limits.status, 200);
   assert.equal(limits.wire.ok, true);
   assert.equal(limits.wire.value.memory, true);
@@ -439,12 +439,12 @@ test('panel routes expose limits, request cursors, scope updates, and 429 header
 
   assert.equal((await sendChat(host, { 'x-deepseek-harness-agent-id': 'agent-a' })).status, 200);
   assert.equal((await sendChat(host, { 'x-deepseek-harness-agent-id': 'agent-a' })).status, 200);
-  const firstPage = await call('GET', '/v1/requests?scope=agent:agent-a&limit=1');
+  const firstPage = await call('GET', '/requests?scope=agent:agent-a&limit=1');
   assert.equal(firstPage.status, 200);
   assert.equal(firstPage.wire.value.items.length, 1);
   assert.equal(firstPage.wire.value.hasMore, true);
   assert.equal(firstPage.wire.value.nextCursor, 1);
-  const secondPage = await call('GET', '/v1/requests?scope=agent:agent-a&cursor=1&limit=1');
+  const secondPage = await call('GET', '/requests?scope=agent:agent-a&cursor=1&limit=1');
   assert.equal(secondPage.wire.value.items.length, 1);
   assert.equal(secondPage.wire.value.items[0].seq, 2);
   assert.equal(secondPage.wire.value.hasMore, false);
@@ -456,7 +456,7 @@ test('panel routes expose limits, request cursors, scope updates, and 429 header
     error.retryAfter = 3;
     throw error;
   };
-  const rejected = await call('POST', '/v1/jobs', { goal: 'limited job' });
+  const rejected = await call('POST', '/jobs', { goal: 'limited job' });
   assert.equal(rejected.status, 429);
   assert.equal(rejected.headers['retry-after'], '3');
   assert.equal(rejected.wire.ok, false);

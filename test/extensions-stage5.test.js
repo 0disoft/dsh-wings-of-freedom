@@ -60,7 +60,7 @@ async function makeExtensionDir(t, id, manifest, source) {
     schema: EXTENSION_MANIFEST_SCHEMA,
     id,
     version: '1.0.0',
-    engines: { wings: '>=1.4.0 <2.0.0' },
+    engines: { wings: '>=1.9.0 <3.0.0' },
     entry: 'index.mjs',
     ...manifest,
   }, null, 2));
@@ -72,14 +72,17 @@ function adapterSource() {
     'export function activate(extensions) {',
     "  const disposeAdapter = extensions.registerProtocolAdapter('dep-base', {",
     "    protocol: 'dep-base',",
+    '    apiVersion: 3,',
     '    transform: (body) => ({ body: { ...body, dep: true }, changed: true }),',
     "    extractGoal: (body) => body?.messages?.at(-1)?.content ?? '',",
     '    extractAnswer: answerTextOf,',
+    '    usageOf: usageOfPayload,',
+    '    isRefusal: isRefusalPayload,',
     "  });",
     "  const disposeRule = extensions.registerProtocolRule('/dep-base', 'dep-base');",
     '  return () => { disposeRule(); disposeAdapter(); };',
     '}',
-    "import { answerTextOf } from " + JSON.stringify(pathToFileURL(path.join(REPO, 'lib', 'answer.js')).href) + ';',
+    "import { answerTextOf, usageOfPayload, isRefusalPayload } from " + JSON.stringify(pathToFileURL(path.join(REPO, 'lib', 'answer.js')).href) + ';',
   ].join('\n');
 }
 
@@ -123,9 +126,13 @@ test('manifest schema, engine range, capabilities, entry, and config validation'
 
   const base = loaded.manifest;
   const codeOf = (fn) => { try { fn(); return null; } catch (error) { return error.code; } };
-  assert.equal(codeOf(() => validateExtensionManifest({ ...base, schema: 'wings-extension/v2' }, { baseDir: exampleDir })), 'EXTENSION_MANIFEST_INVALID');
-  assert.equal(codeOf(() => validateExtensionManifest({ ...base, engines: { wings: '>=9.0.0' } }, { baseDir: exampleDir, hostVersion: '1.4.0' })), 'EXTENSION_INCOMPATIBLE');
+  assert.equal(codeOf(() => validateExtensionManifest({ ...base, schema: 'wings-extension/v1' }, { baseDir: exampleDir })), 'EXTENSION_MIGRATION_REQUIRED');
+  assert.equal(codeOf(() => validateExtensionManifest({ ...base, schema: 'wings-extension/v9' }, { baseDir: exampleDir })), 'EXTENSION_MANIFEST_INVALID');
+  assert.equal(codeOf(() => validateExtensionManifest({ ...base, engines: { wings: '>=9.0.0' } }, { baseDir: exampleDir, hostVersion: '1.9.0' })), 'EXTENSION_INCOMPATIBLE');
   assert.equal(codeOf(() => validateExtensionManifest({ ...base, capabilities: ['network'] }, { baseDir: exampleDir })), 'EXTENSION_MANIFEST_INVALID');
+  assert.equal(codeOf(() => validateExtensionManifest({ ...base, capabilities: undefined }, { baseDir: exampleDir })), 'EXTENSION_MANIFEST_INVALID');
+  assert.equal(codeOf(() => validateExtensionManifest({ ...base, capabilities: [], entry: 'custom-extension.mjs' }, { baseDir: exampleDir })), null);
+  assert.ok(EXTENSION_CAPABILITIES.includes('stream-hook'));
   assert.equal(codeOf(() => validateExtensionManifest({ ...base, entry: '../escape.mjs' }, { baseDir: exampleDir, checkEntry: false })), 'EXTENSION_MANIFEST_INVALID');
   assert.equal(codeOf(() => validateExtensionManifest({ ...base, entry: 'missing.mjs' }, { baseDir: exampleDir })), 'EXTENSION_MANIFEST_INVALID');
   assert.equal(codeOf(() => validateExtensionManifest({ ...base, dependencies: { 'echo-fixture': '^1.0.0' } }, { baseDir: exampleDir })), 'EXTENSION_MANIFEST_INVALID');
@@ -238,7 +245,7 @@ test('conformance, activation, and config failures roll back registrations and p
     conformance: { adapters: [{ protocol: 'missing-x' }] },
   }, [
     'export function activate(extensions) {',
-    "  extensions.registerProtocolAdapter('bad-registered', { protocol: 'bad-registered', transform: (body) => ({ body, changed: false }), extractAnswer: () => '' });",
+    "  extensions.registerProtocolAdapter('bad-registered', { protocol: 'bad-registered', apiVersion: 3, transform: (body) => ({ body, changed: false }), extractAnswer: () => '', usageOf: () => null, isRefusal: () => false });",
     '}',
   ].join('\n'));
   assert.equal(await codeOf(host.install(badConformance)), 'EXTENSION_CONFORMANCE_FAILED');
@@ -257,7 +264,7 @@ test('conformance, activation, and config failures roll back registrations and p
     capabilities: ['protocol-adapter'],
   }, [
     'export function activate(extensions) {',
-    "  extensions.registerProtocolAdapter('throw-echo', { protocol: 'throw-echo', transform: (body) => ({ body, changed: false }) });",
+    "  extensions.registerProtocolAdapter('throw-echo', { protocol: 'throw-echo', apiVersion: 3, transform: (body) => ({ body, changed: false }), usageOf: () => null, isRefusal: () => false });",
     "  throw new Error('boom');",
     '}',
   ].join('\n'));
@@ -275,39 +282,30 @@ test('conformance, activation, and config failures roll back registrations and p
   assert.equal(await codeOf(host.install(empty)), 'EXTENSION_MANIFEST_NOT_FOUND');
 });
 
-test('legacy single-file extensions install directly and reject modules that activate nothing', async (t) => {
+test('manifest-less single-file extensions are rejected and activate() is required', async (t) => {
   const root = await makeConfigRoot(t);
   const host = createExtensionHost({ root, instanceId: 'default' });
   const dir = await tmp('wings-ext-legacy-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const legacyFile = path.join(dir, 'legacy-ext.mjs');
-  await fs.writeFile(legacyFile, [
-    `import { registerProtocolAdapter } from ${JSON.stringify(pathToFileURL(path.join(REPO, 'lib', 'adapters.js')).href)};`,
-    `import { registerProtocolRule } from ${JSON.stringify(pathToFileURL(path.join(REPO, 'lib', 'endpoint.js')).href)};`,
-    "registerProtocolAdapter('legacy-x', { protocol: 'legacy-x', transform: (body) => ({ body: { ...body, legacy: true }, changed: true }), extractAnswer: () => '' });",
-    "registerProtocolRule('/legacy-x', 'legacy-x');",
-  ].join('\n'));
-  const result = await installExtension({ extensions: host, source: legacyFile, root, env: process.env, createHost: createExtensionHost });
-  assert.equal(result.ok, true);
-  assert.equal(result.id, 'legacy-ext');
-  assert.equal(result.manifest.legacy, true);
-  assert.equal(result.manifest.schema, EXTENSION_MANIFEST_SCHEMA);
-  assert.ok(host.protocolAdapterNames().includes('legacy-x'));
-  assert.equal(readWingsConfig(root).config.extensions.items[0].id, 'legacy-ext');
+  await fs.writeFile(legacyFile, 'export function activate() {}\n');
+  const tryInstall = async (source) => {
+    try {
+      await installExtension({ extensions: host, source, root, env: process.env, createHost: createExtensionHost });
+      return null;
+    } catch (error) {
+      return { code: error.code, message: error.message };
+    }
+  };
+  const legacy = await tryInstall(legacyFile);
+  assert.equal(legacy.code, 'EXTENSION_MIGRATION_REQUIRED');
+  assert.match(legacy.message, /wings-extension\/v2/);
+  assert.equal(readWingsConfig(root).config.extensions, undefined);
 
-  const host2 = createExtensionHost({ root, instanceId: 'default' });
-  const sync = await host2.syncInstalled({ root, env: process.env, createHost: createExtensionHost });
-  assert.deepEqual(sync.loaded, ['legacy-ext']);
-  assert.ok(host2.protocolAdapterNames().includes('legacy-x'));
-  await host2.remove('legacy-ext');
-
-  const noopFile = path.join(dir, 'noop-ext.mjs');
-  await fs.writeFile(noopFile, 'export const nothing = true;\n');
-  await assert.rejects(
-    () => host.install(noopFile),
-    (error) => error.code === 'EXTENSION_ACTIVATE_MISSING',
-  );
-  assert.ok(host.protocolAdapterNames().includes('legacy-x'), 'existing legacy registrations remain');
+  const noActivate = await makeExtensionDir(t, 'no-activate', { capabilities: [] }, 'export const nothing = true;\n');
+  const missing = await tryInstall(noActivate);
+  assert.equal(missing.code, 'EXTENSION_ACTIVATE_MISSING');
+  assert.equal(readWingsConfig(root).config.extensions, undefined);
 });
 
 test('dependencies gate install and removal, and disabled extensions stay inactive', async (t) => {
@@ -321,7 +319,7 @@ test('dependencies gate install and removal, and disabled extensions stay inacti
     dependencies: { 'dep-base': '^1.0.0' },
   }, [
     'export function activate(extensions) {',
-    "  return extensions.registerBackend('dep-child', async () => ({ describe: () => 'dep-child', call: async () => ({ text: 'ok' }) }));",
+    "  return extensions.registerBackend('dep-child', async () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'dep-child', call: async () => ({ text: 'ok' }) }));",
     '}',
   ].join('\n'));
 
@@ -401,13 +399,13 @@ test('runtime instances isolate persisted extensions and expose them via the API
     instanceId: 'a',
   });
   t.after(() => { a.handle.live.dispose?.(); });
-  const response = await call(routes, 'GET', '/v1/extensions');
+  const response = await call(routes, 'GET', '/extensions');
   assert.equal(response.status, 200);
   assert.equal(response.wire.ok, true);
   assert.equal(response.wire.value.instance, 'a');
   assert.equal(response.wire.value.items[0].id, 'echo-fixture');
   assert.equal(response.wire.value.items[0].status, 'active');
-  const responseB = await call(routes, 'GET', '/v1/extensions?instance=b');
+  const responseB = await call(routes, 'GET', '/extensions?instance=b');
   assert.equal(responseB.wire.value.items.length, 0);
 
   const inMemory = createExtensionHost();
@@ -428,7 +426,7 @@ test('syncInstalled loads configured extensions when dependents precede dependen
     dependencies: { 'sync-base': '^1.0.0' },
   }, [
     'export function activate(extensions) {',
-    "  return extensions.registerBackend('sync-child', async () => ({ describe: () => 'sync-child', call: async () => ({ text: 'ok' }) }));",
+    "  return extensions.registerBackend('sync-child', async () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'sync-child', call: async () => ({ text: 'ok' }) }));",
     '}',
   ].join('\n'));
   const seed = createExtensionHost({ root, instanceId: 'default' });
@@ -453,7 +451,7 @@ test('syncInstalled records failed extensions while loading independent ones', a
     dependencies: { 'missing-base': '^1.0.0' },
   }, [
     'export function activate(extensions) {',
-    "  return extensions.registerBackend('sync-orphan', async () => ({ describe: () => 'sync-orphan', call: async () => ({ text: 'ok' }) }));",
+    "  return extensions.registerBackend('sync-orphan', async () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'sync-orphan', call: async () => ({ text: 'ok' }) }));",
     '}',
   ].join('\n'));
   const seed = createExtensionHost({ root, instanceId: 'default' });
@@ -594,6 +592,147 @@ test('config v3 validates extensions items and doctor reports instance extension
   const rows = instance.handle.extensions.installedExtensions();
   assert.equal(rows[0].id, 'echo-fixture');
   assert.equal(rows[0].status, 'active');
+});
+
+test('extension host v2 exposes apiVersion, capabilities, stream hooks, and capability gating', async (t) => {
+  const host = createExtensionHost();
+  assert.equal(host.apiVersion, 2);
+  assert.equal(Object.keys(host).includes('apiVersion'), false);
+  assert.deepEqual(host.supportedCapabilities(), [...EXTENSION_CAPABILITIES]);
+  assert.ok(host.supportedCapabilities().includes('stream-hook'));
+  assert.deepEqual(host.streamHooks(), []);
+  const disposeHook = host.registerStreamHook(() => 'hook');
+  assert.equal(host.streamHooks().length, 1);
+  disposeHook();
+  assert.equal(host.streamHooks().length, 0);
+  const disposeDefault = defaultExtensions.registerStreamHook(() => 'default-hook');
+  try {
+    assert.equal(defaultExtensions.streamHooks().length, 1);
+  } finally {
+    disposeDefault();
+  }
+  assert.equal(defaultExtensions.streamHooks().length, 0);
+
+  const root = await makeConfigRoot(t);
+  const undeclared = await makeExtensionDir(t, 'undeclared-cap', { capabilities: [] }, [
+    'export function activate(extensions) {',
+    "  extensions.registerBackend('undeclared-backend', async () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'x', call: async () => ({ text: 'x' }) }));",
+    '}',
+  ].join('\n'));
+  const host2 = createExtensionHost({ root, instanceId: 'default' });
+  await assert.rejects(
+    () => host2.install(undeclared),
+    (error) => error.code === 'EXTENSION_CAPABILITY_UNDECLARED' && /backend/.test(error.message),
+  );
+  assert.equal(host2.backendNames().includes('undeclared-backend'), false);
+  assert.equal(readWingsConfig(root).config.extensions, undefined);
+
+  const hookExt = await makeExtensionDir(t, 'hook-cap', { capabilities: ['stream-hook'] }, [
+    'export function activate(extensions) {',
+    '  return extensions.registerStreamHook(() => "on");',
+    '}',
+  ].join('\n'));
+  const host3 = createExtensionHost({ root, instanceId: 'default' });
+  const installed = await installExtension({ extensions: host3, source: hookExt, root, env: process.env, createHost: createExtensionHost });
+  assert.equal(installed.ok, true);
+  assert.equal(host3.streamHooks().length, 1);
+  await removeExtension({ extensions: host3, id: 'hook-cap', root, env: process.env });
+  assert.equal(host3.streamHooks().length, 0);
+});
+
+test('extension validate/deactivate lifecycle hooks and async release', async (t) => {
+  const root = await makeConfigRoot(t);
+  const host = createExtensionHost({ root, instanceId: 'default' });
+  const events = [];
+  globalThis.__wingsLifecycleEvents = events;
+  t.after(() => { delete globalThis.__wingsLifecycleEvents; });
+  const source = [
+    'export function validate(manifest, config, meta) {',
+    "  globalThis.__wingsLifecycleEvents.push({ type: 'validate', id: manifest.id, root: meta.root, label: config.label });",
+    "  if (config.label === 'bad-list') return ['label is bad'];",
+    "  if (config.label === 'bad-false') return false;",
+    "  if (config.label === 'bad-string') return 'label rejected';",
+    '  return true;',
+    '}',
+    'export function activate(extensions, config, meta) {',
+    "  globalThis.__wingsLifecycleEvents.push({ type: 'activate', id: meta.manifest.id, version: meta.manifest.version, label: config.label });",
+    "  return extensions.registerBackend('lifecycle-backend', async () => ({ apiVersion: 2, capabilities: { streaming: false, cancellation: false, usage: false }, describe: () => 'lifecycle', call: async () => ({ text: 'ok' }) }));",
+    '}',
+    'export async function deactivate(context) {',
+    '  await new Promise((resolve) => setTimeout(resolve, 15));',
+    "  globalThis.__wingsLifecycleEvents.push({ type: 'deactivate', id: context.id, reason: context.reason, root: context.meta.root });",
+    '}',
+  ].join('\n');
+  const extDir = await makeExtensionDir(t, 'validate-ext', { capabilities: ['backend'] }, source);
+  for (const label of ['bad-list', 'bad-false', 'bad-string']) {
+    events.length = 0;
+    await assert.rejects(
+      () => installExtension({ extensions: host, source: extDir, root, env: process.env, config: { label }, createHost: createExtensionHost }),
+      (error) => error.code === 'EXTENSION_VALIDATION_FAILED',
+    );
+    assert.equal(events.some((event) => event.type === 'activate'), false);
+    assert.equal(events.some((event) => event.type === 'validate' && event.label === label), true);
+  }
+  events.length = 0;
+  const installed = await installExtension({ extensions: host, source: extDir, root, env: process.env, config: { label: 'good' }, createHost: createExtensionHost });
+  assert.equal(installed.ok, true);
+  assert.equal(events.some((event) => event.type === 'validate' && event.label === 'good'), true);
+  assert.equal(events.some((event) => event.type === 'activate' && event.label === 'good'), true);
+  assert.equal(host.backendNames().includes('lifecycle-backend'), true);
+  events.length = 0;
+  const removed = await removeExtension({ extensions: host, id: 'validate-ext', root, env: process.env });
+  assert.equal(removed.ok, true);
+  assert.equal(events.some((event) => event.type === 'deactivate' && event.reason === 'remove' && event.root === root), true);
+  assert.equal(host.backendNames().includes('lifecycle-backend'), false);
+
+  const v2Dir = await makeExtensionDir(t, 'validate-ext', { version: '2.0.0', capabilities: ['backend'] }, source);
+  await installExtension({ extensions: host, source: extDir, root, env: process.env, config: { label: 'good' }, createHost: createExtensionHost });
+  events.length = 0;
+  await installExtension({ extensions: host, source: v2Dir, root, env: process.env, config: { label: 'good' }, createHost: createExtensionHost });
+  assert.equal(events.some((event) => event.type === 'deactivate' && event.reason === 'replace'), true);
+  events.length = 0;
+  await installExtension({ extensions: host, source: v2Dir, root, env: process.env, config: { label: 'good' }, enabled: false, createHost: createExtensionHost });
+  assert.equal(events.some((event) => event.type === 'deactivate' && event.reason === 'disable'), true);
+  await removeExtension({ extensions: host, id: 'validate-ext', root, env: process.env });
+
+  const rollbackDir = await makeExtensionDir(t, 'rollback-ext', {
+    capabilities: ['backend'],
+    conformance: { adapters: [{ protocol: 'missing-x' }] },
+  }, source);
+  events.length = 0;
+  await assert.rejects(
+    () => installExtension({ extensions: host, source: rollbackDir, root, env: process.env, config: { label: 'good' }, createHost: createExtensionHost }),
+    (error) => error.code === 'EXTENSION_CONFORMANCE_FAILED',
+  );
+  assert.equal(events.some((event) => event.type === 'deactivate' && event.reason === 'rollback'), true);
+});
+
+test('runtime attach rejects legacy configured extension installs but tolerates missing ghost dirs', async (t) => {
+  const root = await makeConfigRoot(t, {
+    extensions: { items: [{ id: 'legacy-ext', version: '1.0.0', configHash: 'deadbeef', enabled: true }] },
+  });
+  const dir = path.join(root, 'extensions', 'legacy-ext');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({
+    schema: 'wings-extension/v1', id: 'legacy-ext', version: '1.0.0', engines: { wings: '*' },
+    capabilities: [], entry: 'index.mjs',
+  }));
+  await fs.writeFile(path.join(dir, 'install.json'), JSON.stringify({
+    schema: 'wings-extension-install/v1', id: 'legacy-ext', version: '1.0.0', configHash: 'deadbeef',
+  }));
+  const target = { fetch: async () => new Response('{}') };
+  assert.throws(
+    () => attach(target, { instanceId: 'legacy-attach', root, audit: false, watch: false, endpoints: { enabled: false } }),
+    (error) => error.code === 'EXTENSION_MIGRATION_REQUIRED' && /legacy-ext/.test(error.message),
+  );
+
+  const ghostRoot = await makeConfigRoot(t, {
+    extensions: { items: [{ id: 'ghost-ext', version: '1.0.0', configHash: 'deadbeef', enabled: true }] },
+  });
+  const ghost = attach(target, { instanceId: 'ghost-attach', root: ghostRoot, audit: false, watch: false, endpoints: { enabled: false } });
+  t.after(() => ghost.dispose());
+  await ghost.extensionsReady;
+  assert.equal(ghost.extensions.installed.get('ghost-ext')?.error?.code, 'EXTENSION_STORED_MISSING');
 });
 
 function validateWingsConfigWarnings(raw) {

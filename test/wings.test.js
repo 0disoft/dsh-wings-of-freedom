@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
-import { attach } from '../lib/transport.js'
+import { attach } from '../lib/runtime.js'
 import { transform, usage } from '../lib/runtime.js'
 import { route, apply } from '../index.js'
 import { readFileSync } from 'node:fs'

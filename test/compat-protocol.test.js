@@ -12,7 +12,7 @@ import { transformResponsesBody, transformGeminiBody } from '../lib/protocol.js'
 import { resolvePresetFor } from '../lib/presets.js';
 import { createGate } from '../lib/gate.js';
 import { anthropicGoal } from '../lib/anthropic.js';
-import { transformAnthropicRequest } from '../lib/live.js';
+import { transformAnthropicRequest } from '../lib/transforms.js';
 
 const route = (domain) => resolvePresetFor(domain, 'route');
 

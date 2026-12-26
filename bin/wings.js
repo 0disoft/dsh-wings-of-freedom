@@ -44,7 +44,7 @@ import { listCorpora, loadCorpus } from '../lib/corpus.js';
 import { fileURLToPath } from 'node:url';
 import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyContext, parseScopeSelector, planPolicy } from '../lib/policy-plan.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';

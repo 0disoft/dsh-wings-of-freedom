@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { getProtocolAdapter } from '../lib/adapters.js';
 import { observeResponse, parseSseText } from '../lib/stream.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 
 const encoder = new TextEncoder();
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

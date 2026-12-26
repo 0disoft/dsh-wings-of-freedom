@@ -18,7 +18,7 @@ function bootClient() {
   const fetchCalls = [];
   async function mockFetch(url, options = {}) {
     fetchCalls.push({ url, options });
-    const rawPath = (String(url).split('/api/')[1] || '').replace(/^v1\//, '');
+    const rawPath = (String(url).split('/api/')[1] || '').replace(/^v2\//, '');
     const path = rawPath.replace(/[?&]instance=[^&]+/g, '').replace(/\?$/, '');
     let value = null;
     if (path === 'wings/status') value = { events: [], presets: ['observe'], fallback: 'observe', sessions: {}, gate: true, armed: true };

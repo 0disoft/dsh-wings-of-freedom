@@ -457,6 +457,8 @@ test('hub.start reports final target calls after verification and amplification'
     'Additional detail '.repeat(60),
   ].join('\n');
   const unregister = registerBackend('final-calls-backend', () => ({
+    apiVersion: 2,
+    capabilities: { streaming: false, cancellation: false, usage: false },
     describe: () => 'final-calls-backend',
     async call() { return { text: dense }; },
   }));
@@ -583,6 +585,8 @@ test('hub.collect keeps the backend receiver bound', async (t) => {
     .map((key) => `${key}: ${key}-one | ${key}-two | ${key}-three`)
     .join('\n');
   const unregister = registerBackend('hub-receiver-backend', () => ({
+    apiVersion: 2,
+    capabilities: { streaming: false, cancellation: false, usage: false },
     prefix: 'bound',
     describe() { return this.prefix; },
     async call({ system }) {

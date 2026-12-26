@@ -4,33 +4,39 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachRoutes, API_PREFIX, API_VERSION, ROUTE_PREFIX } from '../lib/routes.js';
+import {
+  attachRoutes,
+  API_PREFIX,
+  API_VERSION,
+  ROUTE_BASE,
+  ROUTE_PREFIX,
+} from '../lib/routes.js';
 import { API } from '../lib/client-model.js';
 import { collectDoctor } from '../lib/doctor.js';
 
 const PLUGIN_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
-async function call(routes, method, sub) {
+async function call(routes, method, sub, { headers = {}, absolute = false } = {}) {
   const req = {
     method,
-    url: `${ROUTE_PREFIX}${sub}`,
-    headers: {},
+    url: absolute ? sub : ROUTE_PREFIX + sub,
+    headers,
     async *[Symbol.asyncIterator]() {},
     resume() {},
   };
-  const state = { status: 0, body: '' };
+  const state = { status: 0, body: '', headers: {} };
   const res = {
     set statusCode(value) { state.status = value; },
     get statusCode() { return state.status; },
-    setHeader() {},
+    setHeader(key, value) { state.headers[String(key).toLowerCase()] = String(value); },
     end(chunk) { if (chunk !== undefined) state.body += String(chunk); },
   };
   await routes.handle(req, res);
-  return { status: state.status, wire: state.body ? JSON.parse(state.body) : null };
+  return { status: state.status, headers: state.headers, wire: state.body ? JSON.parse(state.body) : null };
 }
 
-test('versioned API aliases legacy routes and advertises contract versions', async (t) => {
+test('API v2 serves only the versioned prefix and returns the v2 envelope', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-contracts-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const routes = attachRoutes({ get: () => null }, {
@@ -40,36 +46,69 @@ test('versioned API aliases legacy routes and advertises contract versions', asy
   });
   t.after(() => { routes.liveTransport.dispose?.(); });
 
-  const meta = await call(routes, 'GET', '/v1/meta');
-  assert.equal(meta.status, 200);
-  assert.equal(meta.wire.ok, true);
-  assert.equal(meta.wire.value.apiVersion, API_VERSION);
-  assert.equal(meta.wire.value.prefixes.versioned, API_PREFIX);
-  assert.equal(meta.wire.value.prefixes.legacy, ROUTE_PREFIX);
-  assert.equal(meta.wire.value.versions.api, API_VERSION);
-  assert.equal(typeof meta.wire.value.versions.runSchema, 'number');
-  assert.equal(typeof meta.wire.value.versions.protocolAdapter, 'number');
+  assert.equal(API_VERSION, 'v2');
+  assert.equal(ROUTE_PREFIX, API_PREFIX);
+  assert.equal(ROUTE_BASE, '/plugins/wings-of-freedom/api');
+  assert.equal(API_PREFIX, '/plugins/wings-of-freedom/api/v2');
 
-  const legacyMeta = await call(routes, 'GET', '/meta');
-  assert.deepEqual(legacyMeta.wire.value, meta.wire.value);
-  const state = await call(routes, 'GET', '/v1/state');
+  const meta = await call(routes, 'GET', '/meta');
+  assert.equal(meta.status, 200);
+  assert.equal(meta.headers['x-wings-api-version'], 'v2');
+  assert.equal(meta.headers['x-wings-request-id'], meta.wire.requestId);
+  assert.equal(meta.wire.ok, true);
+  assert.equal(meta.wire.apiVersion, 'v2');
+  assert.equal(meta.wire.envelopeVersion, 2);
+  assert.match(meta.wire.requestId, /^req-/);
+  assert.equal(meta.wire.value.apiVersion, API_VERSION);
+  assert.equal(meta.wire.value.envelopeVersion, 2);
+  assert.equal(meta.wire.value.prefixes.versioned, API_PREFIX);
+  assert.equal(meta.wire.value.prefixes.legacy, undefined);
+  assert.equal(meta.wire.value.versions.api, API_VERSION);
+  assert.equal(meta.wire.value.versions.envelope, 2);
+  assert.equal(meta.wire.value.versions.protocolAdapter, 3);
+  assert.equal(meta.wire.value.versions.extensionHost, 2);
+  assert.equal(meta.wire.value.versions.backend, 2);
+  assert.equal(meta.wire.value.versions.extensionManifest, 2);
+  assert.ok(Array.isArray(meta.wire.value.routes));
+  assert.ok(meta.wire.value.routes.some((route) => route.method === 'GET' && route.path === '/meta' && route.capability === 'owner'));
+
+  const state = await call(routes, 'GET', '/state');
   assert.equal(state.status, 200);
   assert.equal(state.wire.value.config.root, root);
-  const ping = await call(routes, 'GET', '/v1');
-  assert.equal(ping.wire.value.prefix, ROUTE_PREFIX);
+  const ping = await call(routes, 'GET', '/ping');
+  assert.equal(ping.status, 200);
+  assert.equal(ping.wire.value.prefix, API_PREFIX);
   assert.equal(ping.wire.value.apiVersion, API_VERSION);
-  const unknown = await call(routes, 'GET', '/v2/state');
+
+  const supplied = await call(routes, 'GET', '/ping', { headers: { 'x-wings-request-id': 'client-req-1' } });
+  assert.equal(supplied.wire.requestId, 'client-req-1');
+  assert.equal(supplied.headers['x-wings-request-id'], 'client-req-1');
+
+  const oldUnversioned = await call(routes, 'GET', '/plugins/wings-of-freedom/api/state', { absolute: true });
+  assert.equal(oldUnversioned.status, 404);
+  assert.equal(oldUnversioned.wire.ok, false);
+  assert.equal(oldUnversioned.wire.apiVersion, API_VERSION);
+  const oldV1 = await call(routes, 'GET', '/plugins/wings-of-freedom/api/v1/state', { absolute: true });
+  assert.equal(oldV1.status, 404);
+  const nestedOld = await call(routes, 'GET', '/v1/state');
+  assert.equal(nestedOld.status, 404);
+  const unknown = await call(routes, 'GET', '/missing');
   assert.equal(unknown.status, 404);
   assert.equal(unknown.wire.ok, false);
+  assert.ok(unknown.wire.requestId);
 });
 
-test('explicit package subpaths expose the documented public surfaces', async () => {
+test('explicit package subpaths expose only the documented public surfaces', async () => {
   const pkg = JSON.parse(await fs.readFile(path.join(PLUGIN_ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.exports['.'], './index.js');
+  assert.equal(pkg.exports['./client'], './client.js');
   assert.equal(pkg.exports['./host'], './index.js');
   assert.equal(pkg.exports['./extensions'], './lib/extensions.js');
   assert.equal(pkg.exports['./proxy'], './lib/proxy.js');
   assert.equal(pkg.exports['./research'], './lib/research.js');
-  assert.equal(pkg.exports['./lib/*'], './lib/*');
+  assert.equal(pkg.exports['./contracts'], './lib/contracts.js');
+  assert.equal(pkg.exports['./package.json'], './package.json');
+  assert.equal(pkg.exports['./lib/*'], undefined);
 
   const extensions = await import('@0disoft/dsh-wings-of-freedom/extensions');
   for (const name of ['createExtensionHost', 'withExtensions', 'checkProtocolAdapter', 'installExtension']) {
@@ -78,6 +117,10 @@ test('explicit package subpaths expose the documented public surfaces', async ()
   for (const name of ['registerProtocolAdapter', 'registerProtocolRule', 'registerBackend', 'registerPolicyPack', 'defaultExtensions']) {
     assert.equal(extensions[name], undefined, name + ' must not be part of the public extension surface');
   }
+  const contracts = await import('@0disoft/dsh-wings-of-freedom/contracts');
+  assert.equal(contracts.API_VERSION, 'v2');
+  assert.equal(contracts.API_PREFIX, '/plugins/wings-of-freedom/api/v2');
+  assert.equal(contracts.contractManifest().prefixes.legacy, undefined);
   const research = await import('@0disoft/dsh-wings-of-freedom/research');
   for (const name of ['prepareCandidate', 'evolve', 'buildPrompt', 'taxonomyTable']) {
     assert.equal(typeof research[name], 'function', name);
@@ -87,16 +130,24 @@ test('explicit package subpaths expose the documented public surfaces', async ()
   assert.equal(typeof proxy.createKernelProxy, 'function');
   const host = await import('@0disoft/dsh-wings-of-freedom/host');
   assert.equal(host.name, 'wings-of-freedom');
-  assert.equal(API, `${ROUTE_PREFIX}/${API_VERSION}`);
+  assert.equal(API, ROUTE_BASE + '/v2');
+  await assert.rejects(
+    () => import('@0disoft/dsh-wings-of-freedom/lib/adapters.js'),
+    (error) => error?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' || /not exported/i.test(String(error?.message)),
+  );
+  await assert.rejects(() => fs.access(path.join(PLUGIN_ROOT, 'lib', 'transport.js')), /ENOENT/);
 });
 
-test('doctor reports API, extension, and data contract versions', async (t) => {
+test('doctor reports API v2, extension host v2, adapter v3, and backend v2 contracts', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-contract-doctor-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const report = await collectDoctor({ root, pluginRoot: PLUGIN_ROOT, env: {} });
   assert.equal(report.contracts.apiVersion, API_VERSION);
-  assert.equal(report.contracts.versions.protocolAdapter, 2);
-  assert.equal(report.contracts.versions.extensionHost, 1);
+  assert.equal(report.contracts.envelopeVersion, 2);
+  assert.equal(report.contracts.versions.protocolAdapter, 3);
+  assert.equal(report.contracts.versions.extensionHost, 2);
+  assert.equal(report.contracts.versions.extensionManifest, 2);
+  assert.equal(report.contracts.versions.backend, 2);
   assert.equal(report.contracts.versions.runSchema, 1);
   assert.equal(report.contracts.versions.backup, 2);
   assert.equal(report.contracts.versions.jobSchema, 1);

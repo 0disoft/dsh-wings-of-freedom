@@ -16,7 +16,7 @@ import { migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyPack } from '../lib/policy-pack.js';
 import { writePolicyLock, verifyPolicyLock, readPolicyLock } from '../lib/policy-lock.js';
 import { installPack, listPacks, verifyPack, packLockPath } from '../lib/packs.js';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { createInstance } from '../lib/instances.js';
 import { attachRoutes } from '../lib/routes.js';
 import { armSectionName } from '../lib/arm.js';

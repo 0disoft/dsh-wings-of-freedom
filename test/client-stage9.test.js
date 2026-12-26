@@ -55,7 +55,7 @@ function bootClient({ sse = 'open' } = {}) {
   const json = (value) => new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
   async function mockFetch(url, options = {}) {
     fetchCalls.push({ url, options });
-    const raw = (String(url).split('/api/')[1] || '').replace(/^v1\//, '');
+    const raw = (String(url).split('/api/')[1] || '').replace(/^v2\//, '');
     const [path, rawQuery = ''] = raw.split('?');
     const query = new URLSearchParams(rawQuery);
     const method = String(options.method || 'GET').toUpperCase();

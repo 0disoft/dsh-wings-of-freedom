@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { createKernelProxy } from '../lib/proxy.js';
 import { registerEchoProtocol } from '../examples/custom-extension.mjs';
 import { KERNEL_LADDER } from '../lib/kernel.js';

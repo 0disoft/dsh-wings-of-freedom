@@ -185,7 +185,10 @@ test('host router separates runtime instances and their extension registries', a
   const extensionsA = createExtensionHost();
   extensionsA.registerProtocolAdapter('echo', {
     protocol: 'echo',
+    apiVersion: 3,
     transform: (body, options) => ({ body: { ...body, marker: options?.marker ?? 'ECHO-A' }, changed: true }),
+    usageOf: (payload) => payload?.usage ?? null,
+    isRefusal: (payload) => Boolean(payload?.refusal),
   });
   extensionsA.registerProtocolRule('/echo', 'echo');
   assert.equal(extensionsA.getPolicyPack('builtin')?.id, 'builtin');

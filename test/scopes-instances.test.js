@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { attach } from '../lib/transport.js';
+import { attach } from '../lib/runtime.js';
 import { createScopeStore } from '../lib/scopes.js';
 import {
   createInstance,

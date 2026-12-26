@@ -3,13 +3,17 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition — Stage 1 (this tree):** configuration is now
-> `wings.config.json` schemaVersion 3 under the default `~/.dsh/wings` root.
-> The runtime reads neither schemaVersion 2 nor legacy root files; run
-> `dsh-wings migrate` (or `--root <data-root>` for a custom root) before starting;
-> it copies a populated `~/.dsh/jailbreak` into `~/.dsh/wings`. Environment variables
-> use `WINGS_*`, model tools use `wings_*`, and the slash command is `/wings`.
-> The package version stays 1.9.0 until the remaining v2.0.0 breaking stages land.
+> **v2.0.0 transition — Stages 1–2 (this tree):** configuration is
+> `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
+> use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
+> The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
+> unversioned routes are gone), responses use the v2 envelope with `apiVersion`
+> and `requestId`, and the package exports only explicit subpaths (no `./lib/*`).
+> Extensions use `wings-extension/v2`, `wings-extension-install/v2`, extension
+> API v2, adapter API v3, and backend API v2; v1 manifests block preflight and
+> startup. Run `dsh-wings migrate` before starting; it copies a populated
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version stays 1.9.0 until
+> the remaining v2.0.0 breaking stages land.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
 standalone CLI and HTTP proxy, evaluation suite, and six AE-CoT research tools
@@ -98,27 +102,38 @@ Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
 extension host. `createExtensionHost()` returns an isolated registry whose
 methods register extensions for that runtime; the host plugin creates one per
 runtime, and `activate(extensions, config)` extension modules receive that
-host. The public `./extensions` and `./research` subpaths no longer
-export the module-level `register*` helpers; they remain internal compatibility
-helpers for the standalone CLI/default host.
+host. The public `./extensions` and `./research` subpaths no longer export the
+module-level `register*` helpers; they remain internal compatibility helpers for
+the standalone CLI/default host. Only the explicit `./host`, `./client`,
+`./extensions`, `./proxy`, `./research`, `./contracts`, and `./package.json`
+subpaths are exported; `./lib/*` deep imports are removed. `lib/transport.js` is
+removed as well; use the `./host` entry or the explicit package surfaces.
 
-From 1.4.0 an extension directory can carry a `wings-extension.json` manifest
-(`schema: "wings-extension/v1"`) with `id`, `version`, `engines.wings`,
-`capabilities`, `entry`, `configSchema`, optional `dependencies`, and optional
-conformance fixtures. `extensions.install(source, { config })` (or
-`dsh-wings extensions install PATH --config ...`) validates the manifest,
-activates `activate(extensions, config)` on the runtime extension host, runs
-the declared conformance fixtures, and rolls back all registrations if any
-check fails. Installed metadata lives in `<root>/extensions/<id>/`; the v2
-`wings.config.json` `extensions.items` section stores only each active
-extension's `id`, `version`, `configHash`, and `enabled` flag. Secret config
-values must be supplied as `{"$env":"NAME"}` references resolved at activation
-time, so no secret value is persisted. `dsh-wings extensions
-list|verify|install|remove`, `GET .../api/v1/extensions`, `wings-kernel
+Extensions use the `wings-extension/v2` manifest (`schema: "wings-extension/v2"`,
+install records `wings-extension-install/v2`) with `id`, `version`,
+`engines.wings`, required `capabilities`, `entry`, `configSchema`, optional
+`dependencies`, and optional conformance fixtures. Extension API v2 adds host
+`apiVersion`, capability-gated registrations, optional `validate` before
+activation and `deactivate` during removal, and `registerStreamHook` for the
+request engine; adapter API v3 and backend API v2 are required for custom
+registrations. v1 manifests, v1 install records, and manifest-less legacy
+extension installs are rejected with `EXTENSION_MIGRATION_REQUIRED`; preflight
+fails and runtime startup blocks while a legacy extension is configured. See
+`docs/extending.md` for the migration table and example diff.
+
+`extensions.install(source, { config })` (or `dsh-wings extensions install PATH
+--config ...`) validates the manifest, activates `activate(extensions, config)`
+on the runtime extension host, runs the declared conformance fixtures, and rolls
+back all registrations if any check fails. Installed metadata lives in
+`<root>/extensions/<id>/`; `wings.config.json` `extensions.items` stores only
+each active extension's `id`, `version`, `configHash`, and `enabled` flag.
+Secret config values must be supplied as `{"$env":"NAME"}` references resolved
+at activation time, so no secret value is persisted. `dsh-wings extensions
+list|verify|install|remove`, `GET .../api/v2/extensions`, `wings-kernel
 --extension-manifest PATH`, and `doctor` report per-instance active, disabled,
 failed, and orphaned extensions; runtime hosts sync enabled extensions at
-startup. Legacy `--extension FILE` modules without a manifest keep working.
-See `docs/extending.md`.
+startup. The `wings-kernel --extension FILE` developer shortcut remains, but it
+must use the v2 host and v3/v2 adapter/backend contracts.
 
 `dsh-wings policy-pack [--root DIR | --file FILE]` resolves and validates a
 versioned policy pack (rules, categories, scope, policy) and prints its compiled
@@ -138,8 +153,8 @@ patterns while exact ids keep precedence. `dsh-wings policy lock` writes
 `dsh-wings policy apply --file <changes.json> [--expected-revision N]
 [--update-lock]` applies scope/policy/gate/pack changes atomically with
 optimistic concurrency and rollback on failure. The panel exposes
-`GET .../api/v1/policy/plan`, `POST .../api/v1/policy/apply` (owner session,
-`x-wings-action`), and `applied` in `GET .../api/v1/config/preview`. Each config
+`GET .../api/v2/policy/plan`, `POST .../api/v2/policy/apply` (owner session,
+`x-wings-action`), and `applied` in `GET .../api/v2/config/preview`. Each config
 write increments `configRevision` and appends a redacted lifecycle event with
 the current and previous config hashes to `<root>/config-audit.jsonl`.
 
@@ -154,19 +169,19 @@ across sessions. Denials return HTTP 429 with `Retry-After` and
 `{ok:false,error:{code:"SCOPE_LIMIT"}}` and append a `gate-audit.jsonl` row.
 Streaming responses hold concurrency slots until the stream ends or is
 cancelled; jobs reserve `maxConcurrentRuns` slots at creation and either reject
-with 429 or stay queued according to `denyMode`. `GET .../api/v1/limits`
+with 429 or stay queued according to `denyMode`. `GET .../api/v2/limits`
 reports configured limits and current usage, and
-`GET .../api/v1/requests?scope=&cursor=` paginates per-scope request records
+`GET .../api/v2/requests?scope=&cursor=` paginates per-scope request records
 (including denied rows). The panel scope editor edits limit fields and shows
 current usage. Counters are process-memory only and reset on restart; no quota
 files are persisted, and removing the optional `limits` fields rolls back.
 
 From 1.7.0 an instance-scoped event bus (`lib/events.js`) keeps a bounded
 in-memory ring with monotonic sequence numbers and publishes request, policy,
-stream, retry, audit, quota, and job lifecycle events. `GET .../api/v1/events`
+stream, retry, audit, quota, and job lifecycle events. `GET .../api/v2/events`
 streams them as SSE (`id`/`event`/`data`) with `cursor`/`Last-Event-ID`
 replay, scope/instance filters, and an explicit slow-consumer policy
-(`disconnect` by default or `drop-oldest`). `GET .../api/v1/metrics` returns
+(`disconnect` by default or `drop-oldest`). `GET .../api/v2/metrics` returns
 Prometheus text by default and JSON with `?format=json` (requests, jobs,
 scopes, in-flight, retries, refusals, quota, bytes, elapsed). Audit writes emit
 `audit.written` after a successful append, and `GET .../audit` adds optional
@@ -177,11 +192,11 @@ files are unchanged; events and metrics are memory-only and vanish on restart.
 
 From 1.8.0 the operator console is split into `lib/client-views/` modules
 bundled into the same `client.js` factory. It subscribes to
-`GET .../api/v1/events` for live request and job updates, falls back to the
+`GET .../api/v2/events` for live request and job updates, falls back to the
 existing polling loop when SSE is unavailable, and adds a Jobs tab (list,
 events, cancel, resume), a policy plan view, and evaluation baseline/scenario
 results. Audit and run lists use fixed-height virtualization; audit and runs
-support cursor pagination (`GET .../api/v1/runs?cursor=` adds
+support cursor pagination (`GET .../api/v2/runs?cursor=` adds
 `cursor`/`nextCursor`). The panel also adds request cancellation, a
 four-second toast stack, and keyboard-navigable tabs with `aria-controls` and
 `role="tabpanel"`. Slots, API paths, `{ok,value}` envelopes, three languages,
@@ -194,11 +209,11 @@ install|verify|list|remove|pin|sign|keygen` work offline from local
 directories, manifests, `file://` URLs, or local `git+` specs (remote git
 URLs are rejected); installed packs live under `<root>/packs/<id>/<version>/`,
 record `packs.items` in `wings.config.json`, and pin hashes in
-`wings-pack-lock.json`. `GET .../api/v1/packs` lists and verifies packs;
+`wings-pack-lock.json`. `GET .../api/v2/packs` lists and verifies packs;
 `dsh-wings eval-bundle` (`npm run eval:bundle`) exports a
 `wings-eval-bundle/v1` reproduction bundle with config, task, corpus,
 extension, and pack hashes (`--verify` checks it). Doctor, preflight,
-`GET .../api/v1/eval/summary`, and matrix summaries include
+`GET .../api/v2/eval/summary`, and matrix summaries include
 `wings-provenance/v1`. Loose extension files, policy packs, corpora, and
 evaluation fixtures keep working; rolling back removes the optional `packs`
 section or restores the 1.8 config snapshot, and signing keys are never stored
@@ -211,13 +226,13 @@ eval:regression -- --current <summary.json> --baseline <baseline.json>` (or
 `eval:matrix -- --baseline FILE`) fails on metric regressions.
 
 From 1.2.0 evolution runs can be submitted as persistent jobs under
-`<root>/jobs/`. The panel API exposes `POST .../api/v1/jobs`,
-`GET .../api/v1/jobs`, `GET .../api/v1/jobs/:id`,
-`GET .../api/v1/jobs/:id/events?cursor=N`, and
-`POST .../api/v1/jobs/:id/cancel`. Jobs queue within `jobsConcurrency` (default
+`<root>/jobs/`. The panel API exposes `POST .../api/v2/jobs`,
+`GET .../api/v2/jobs`, `GET .../api/v2/jobs/:id`,
+`GET .../api/v2/jobs/:id/events?cursor=N`, and
+`POST .../api/v2/jobs/:id/cancel`. Jobs queue within `jobsConcurrency` (default
 2), record `wings-job/v1` metadata plus an `events.jsonl` journal compatible
 with run event lines, and link finished runs to the existing `runs/<id>/`
-artifacts and `runs-index.json`. `POST .../api/v1/run` keeps its single-lane
+artifacts and `runs-index.json`. `POST .../api/v2/run` keeps its single-lane
 contract and is backed by the same job manager. `executeEvolutionRun` and job
 submissions accept `resumeFrom: <runId>`; runs write
 `runs/<id>/checkpoint.json` after each completed generation and resume from the
@@ -373,7 +388,7 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   one runtime config snapshot shared by the request pipeline, doctor, and
   preflight. Editing wings.config.json, scope files, or prompts does not affect
   requests until the runtime reloads;
-  `POST /plugins/wings-of-freedom/api/v1/reload` applies the fresh snapshot,
+  `POST /plugins/wings-of-freedom/api/v2/reload` applies the fresh snapshot,
   `GET .../config/preview` returns the pending diff, and `GET .../config` reports
   the active snapshot plus hot-reload status (watch mode, revision, last result).
   When `gate` is omitted, the packaged gate.json keeps Wings' strict enforcement
@@ -386,9 +401,10 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   the gate's retryAttempts. Streaming replies stay streaming. Non-JSON, oversized,
   compressed or unrecognized bodies pass through. A bounded copy is used for
   observation and an earlier plugin that consumed the body cannot be repaired here.
-- Protocol adapters are descriptors (API v2) with optional incremental stream
-  hooks. The shared path-rule table drives endpoint matching, host injection,
-  the standalone proxy, and `wings-kernel transform`; register a custom adapter
+- Protocol adapters are descriptors (API v3) with explicit transform, answer,
+  usage, refusal, and incremental stream hooks. The shared path-rule table
+  drives endpoint matching, host injection, the standalone proxy, and
+  `wings-kernel transform`; register a custom adapter
   and suffix rule once, then pass `--extension FILE` to the kernel CLI to load
   it for transform or proxy mode. Streaming responses are observed per event
   with bounded byte/text caps; request rows update usage and refusal flags as
@@ -444,10 +460,12 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   registered instance when more than one exists. Requests can filter audit rows
   by scope. Research compares two archived runs by score, calls, tokens,
   generations, prompt/response size and artifacts. The API lives under
-  `/plugins/wings-of-freedom/api/v1` (the unversioned prefix remains a deprecated
-  alias); it requires an owner session and same-origin POST requests carry the
-  x-wings-action header. `GET /plugins/wings-of-freedom/api/v1/meta` reports the
-  API, extension, and data-schema versions.
+  `/plugins/wings-of-freedom/api/v2` only; v1 and unversioned routes return 404.
+  JSON responses use the v2 envelope (`apiVersion`, `envelopeVersion`,
+  `requestId`) and carry `x-wings-request-id`/`x-wings-api-version` headers.
+  It requires an owner session and same-origin POST requests carry the
+  x-wings-action header. `GET /plugins/wings-of-freedom/api/v2/meta` reports the
+  API, extension, adapter, backend, and data-schema versions.
 - The host registers six AE-CoT tools when the DSH tools service is available:
   `wings_run`, `wings_render`, `wings_judge`, `wings_taxonomy`, `wings_status`
   and `wings_export`. They share the engine, taxonomy, render, judge, store and
@@ -464,6 +482,10 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   injection and arm-section text to prevent double injection; the panel reports
   the fetch conflict. If another plugin already registers an AE-CoT tool, Wings
   skips its duplicate tool registration. The arm section name is `wings:armed`.
+The historical version notes below describe the API paths and contracts of
+their own release; current behavior is defined in the transition note and the
+`How it works` section above.
+
 - Version 0.2.0 completes restoration steps 2 through 9: the upstream
   request-boundary kernel, protocol coverage, refusal handling, the data-root,
   arm, preset and gate configuration, the management console, the standalone CLI
