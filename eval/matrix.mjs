@@ -185,6 +185,17 @@ function cleanEntryDir(outDir) {
   return fs.rm(outDir, { recursive: true, force: true });
 }
 
+async function writeJsonAtomic(file, payload) {
+  const temp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    await fs.writeFile(temp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
 export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChildAsync, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null } = {}) {
   if (!configPath) throw new Error('matrix config path is required');
   if (!outDir) throw new Error('matrix output directory is required');
@@ -267,10 +278,22 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   const summaryPath = path.join(outRoot, 'summary.json');
   let previous = {};
   if (resume) {
+    let text = null;
     try {
-      const old = JSON.parse(await fs.readFile(summaryPath, 'utf8'));
-      if (old.schema === MATRIX_SCHEMA) for (const entry of old.entries || []) previous[entry.id] = entry;
-    } catch { /* first run */ }
+      text = await fs.readFile(summaryPath, 'utf8');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw new Error(`cannot read matrix summary for resume: ${error?.message ?? error}`);
+    }
+    if (text !== null) {
+      let old;
+      try { old = JSON.parse(text); } catch (error) {
+        throw new Error(`cannot resume matrix: summary.json is invalid JSON (${error?.message ?? error}); use --no-resume to start over`);
+      }
+      if (!old || old.schema !== MATRIX_SCHEMA || !Array.isArray(old.entries)) {
+        throw new Error('cannot resume matrix: summary.json has an unsupported schema; use --no-resume to start over');
+      }
+      for (const entry of old.entries) if (entry && entry.id) previous[entry.id] = entry;
+    }
   }
   await fs.mkdir(outRoot, { recursive: true });
   const shardInput = concurrency !== null && concurrency !== undefined ? Number(concurrency) : config.concurrency;
@@ -285,11 +308,11 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     kernelVersion: KERNEL_VERSION,
   };
   const fingerprints = Object.fromEntries(planned.map((item) => [item.entry.id, item.fingerprint]));
-  await fs.writeFile(path.join(outRoot, 'manifest.json'), `${JSON.stringify({
+  await writeJsonAtomic(path.join(outRoot, 'manifest.json'), {
     schema: MATRIX_SCHEMA, at: new Date().toISOString(), name: config.name, seed: config.seed,
     kernelVersion: KERNEL_VERSION, runner: runnerMeta, fingerprints,
     config: redactSensitive(config), taskHashes, provenance,
-  }, null, 2)}\n`, 'utf8');
+  });
 
   const startedAt = Date.now();
   const entries = new Array(planned.length);
@@ -409,7 +432,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     totals, entries,
   };
   const cleanSummary = redactSensitive(summary);
-  await fs.writeFile(summaryPath, `${JSON.stringify(cleanSummary, null, 2)}\n`, 'utf8');
+  await writeJsonAtomic(summaryPath, cleanSummary);
   const ok = entries.every((entry) => entry.status === 'ok');
   return { ok, summary: cleanSummary, summaryPath };
 }

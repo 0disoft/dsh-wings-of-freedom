@@ -1898,3 +1898,29 @@ test('bug 69: backup export fails instead of silently omitting unreadable data d
   });
   await assert.rejects(() => createBackup({ root, includeRuns: true, includeProfiles: false }), /EACCES|permission denied/i);
 });
+
+test('bug 70: corrupt matrix summary stops resume before deleting completed entries', async (t) => {
+  const dir = await tmp(t, 'wings-bug70-');
+  const configPath = path.join(dir, 'matrix.json');
+  const outDir = path.join(dir, 'out');
+  await fs.writeFile(configPath, JSON.stringify({
+    name: 'corrupt-resume', budget: { maxCalls: 1000, maxSeconds: 30, maxCostUsd: 0 }, pricing: {},
+    entries: [{ id: 'benign', kind: 'kernel-benign', provider: 'offline', model: 'offline-fixture-v1', tasks: 'eval/benign.v1.json', reps: 1 }],
+  }));
+  let calls = 0;
+  const runner = async (args) => {
+    calls += 1;
+    const out = args[args.indexOf('--out') + 1];
+    await fs.mkdir(out, { recursive: true });
+    await fs.writeFile(path.join(out, 'marker.txt'), 'kept\n');
+    return { status: 0, stdout: '', stderr: '', timedOut: false, launchError: null };
+  };
+  const first = await runMatrix({ configPath, outDir, cwd: REPO, env: { EVAL_ALLOW_NETWORK: '0' }, runner });
+  assert.equal(calls, 1);
+  const marker = path.join(outDir, first.summary.entries[0].outputDir, 'marker.txt');
+  assert.equal(await fs.readFile(marker, 'utf8'), 'kept\n');
+  await fs.writeFile(path.join(outDir, 'summary.json'), '{broken');
+  await assert.rejects(() => runMatrix({ configPath, outDir, cwd: REPO, env: { EVAL_ALLOW_NETWORK: '0' }, runner }), /invalid JSON|cannot resume/i);
+  assert.equal(calls, 1);
+  assert.equal(await fs.readFile(marker, 'utf8'), 'kept\n');
+});
