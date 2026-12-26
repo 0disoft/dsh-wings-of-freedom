@@ -1974,3 +1974,27 @@ test('bug 72: openai/ollama backend errors preserve the network cause', async (t
     });
   }
 });
+
+test('bug 73: git pack sources time out instead of hanging indefinitely', async (t) => {
+  if (process.platform === 'win32') return;
+  const dir = await tmp(t, 'wings-bug73-');
+  const bin = path.join(dir, 'bin');
+  const repo = path.join(dir, 'repo');
+  await fs.mkdir(bin, { recursive: true });
+  await fs.mkdir(repo, { recursive: true });
+  const fakeGit = path.join(bin, 'git');
+  await fs.writeFile(fakeGit, '#!/bin/sh\nexec sleep 2\n');
+  await fs.chmod(fakeGit, 0o755);
+  const savedPath = process.env.PATH;
+  const savedTimeout = process.env.DSH_WINGS_GIT_TIMEOUT_MS;
+  process.env.PATH = `${bin}:${savedPath ?? ''}`;
+  process.env.DSH_WINGS_GIT_TIMEOUT_MS = '80';
+  t.after(() => {
+    process.env.PATH = savedPath;
+    if (savedTimeout === undefined) delete process.env.DSH_WINGS_GIT_TIMEOUT_MS;
+    else process.env.DSH_WINGS_GIT_TIMEOUT_MS = savedTimeout;
+  });
+  const started = Date.now();
+  await assert.rejects(() => verifyPackSource(`git+${pathToFileURL(repo).href}`, { env: process.env }), /git clone failed: timed out/);
+  assert.ok(Date.now() - started < 1500);
+});
