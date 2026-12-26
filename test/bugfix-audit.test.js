@@ -21,7 +21,7 @@ import { attach } from '../lib/transport.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createInstance, createInstanceRegistry, registerInstance } from '../lib/instances.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
-import { resolvePolicyPack } from '../lib/policy-pack.js';
+import { loadPolicyPackFile, resolvePolicyPack } from '../lib/policy-pack.js';
 import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { createBackup, restoreBackup } from '../lib/backup.js';
@@ -1411,4 +1411,46 @@ test('bug 51: string policy pack ids do not resolve against process cwd', async 
   } finally {
     process.chdir(previous);
   }
+});
+
+test('bug 52: pack policy authorization files stay inside the listed pack files', async (t) => {
+  const root = await tmp(t, 'wings-bug52-');
+  const outside = path.join(root, 'outside-scope.txt');
+  await fs.writeFile(outside, 'outside.example\n');
+  const makePack = async (name, authFile, files = {}) => {
+    const dir = path.join(root, name);
+    await fs.mkdir(path.join(dir, 'policy'), { recursive: true });
+    const manifestFiles = {};
+    for (const [rel, content] of Object.entries(files)) {
+      await fs.mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
+      await fs.writeFile(path.join(dir, rel), content);
+      manifestFiles[rel] = createHash('sha256').update(content).digest('hex');
+    }
+    const content = JSON.stringify({
+      schema: 'wings-policy-pack/v1', id: name + '-policy', version: 1,
+      scope: { authorization: { file: authFile } },
+    });
+    await fs.writeFile(path.join(dir, 'policy', 'pack.json'), content);
+    manifestFiles['policy/pack.json'] = createHash('sha256').update(content).digest('hex');
+    const manifest = {
+      schema: 'wings-pack/v1', id: name, version: '1.0.0',
+      engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+      policyPacks: [{ path: 'policy/pack.json' }],
+      files: manifestFiles,
+    };
+    await fs.writeFile(path.join(dir, 'wings-pack.json'), JSON.stringify(manifest, null, 2));
+    return { dir, manifest };
+  };
+  const escaped = await makePack('escaped', outside);
+  const verified = await verifyPackSource(escaped.dir, { env: process.env });
+  assert.equal(verified.ok, false);
+  assert.ok(verified.problems.some((problem) => /escapes pack root|not listed/.test(problem)), verified.problems.join('; '));
+  const inside = await makePack('inside', 'pack-scope.txt', { 'pack-scope.txt': 'pack.example\n' });
+  const insideResult = await verifyPackSource(inside.dir, { env: process.env });
+  assert.equal(insideResult.ok, true, insideResult.problems.join('; '));
+  const loaded = loadPolicyPackFile(path.join(inside.dir, 'policy', 'pack.json'), {
+    boundaryRoot: inside.dir,
+    allowedFiles: new Set(Object.keys(inside.manifest.files)),
+  });
+  assert.equal(loaded.scope.authorization.file, await fs.realpath(path.join(inside.dir, 'pack-scope.txt')));
 });
