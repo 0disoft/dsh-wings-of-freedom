@@ -45,6 +45,7 @@ import { savePreset } from '../lib/presets.js';
 import { saveProfile } from '../lib/profile.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { readAuditLog } from '../lib/audit.js';
+import { createAuditLog } from '../lib/audit.js';
 import { createBackend } from '../lib/backends.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -1997,4 +1998,22 @@ test('bug 73: git pack sources time out instead of hanging indefinitely', async 
   const started = Date.now();
   await assert.rejects(() => verifyPackSource(`git+${pathToFileURL(repo).href}`, { env: process.env }), /git clone failed: timed out/);
   assert.ok(Date.now() - started < 1500);
+});
+
+test('bug 74: audit writer reports failed writes without a logger', async (t) => {
+  const root = await tmp(t, 'wings-bug74-');
+  await fs.mkdir(path.join(root, 'live-requests.jsonl'));
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  t.after(() => { console.warn = originalWarn; });
+  const writer = createAuditLog({
+    root,
+    config: { enabled: true, maxBytes: 1024 * 1024, maxFiles: 1, retentionDays: 0, redactGoal: 'hash' },
+  });
+  writer.write('live-requests.jsonl', { requestId: 'r1', goal: 'secret' });
+  await writer.flush();
+  assert.equal(writer.errors, 1);
+  assert.ok(writer.lastError?.message);
+  assert.ok(warnings.some((line) => /audit log write failed/.test(line)));
 });
