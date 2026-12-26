@@ -23,6 +23,7 @@ import { applyPolicyChange } from '../lib/policy-apply.js';
 import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { createBackup, restoreBackup } from '../lib/backup.js';
+import { createKernelProxy } from '../lib/proxy.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -951,4 +952,33 @@ test('bug 32: submitting a job without a runner fails instead of hanging', async
   const output = JSON.parse(result.stdout);
   assert.equal(output.status, 'error');
   assert.match(output.error, /no runner/i);
+});
+
+test('bug 33: proxy forwards oversized JSON responses for stream requests', async (t) => {
+  const content = 'x'.repeat(4 * 1024 * 1024 + 1024);
+  const payload = JSON.stringify({ choices: [{ message: { content } }] });
+  const server = http.createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(payload);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const proxy = createKernelProxy({ upstream: `http://127.0.0.1:${server.address().port}`, port: 0 });
+  await proxy.listen();
+  t.after(async () => {
+    await proxy.close();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const response = await fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'hello' }] }),
+  });
+  assert.equal(response.status, 200);
+  const text = await response.text();
+  assert.equal(JSON.parse(text).choices[0].message.content.length, content.length);
 });
