@@ -1927,12 +1927,19 @@ test('bug 70: corrupt matrix summary stops resume before deleting completed entr
   assert.equal(await fs.readFile(marker, 'utf8'), 'kept\n');
 });
 
-test('bug 71: proxy records upstream streaming error causes', async (t) => {
+test('bug 71: proxy records upstream streaming failures in stats and logs', async (t) => {
+  let readyResolve;
+  const ready = new Promise((resolve) => { readyResolve = resolve; });
+  let runResolve;
+  const run = new Promise((resolve) => { runResolve = resolve; });
+  let upstreamRes;
   const upstream = http.createServer((req, res) => {
     req.resume();
+    upstreamRes = res;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write('data: {"choices":[{"delta":{"content":"x"}}]}\n\n');
-    setTimeout(() => res.destroy(new Error('upstream boom')), 15);
+    readyResolve();
+    void run.then(() => res.destroy(new Error('upstream boom')));
   });
   await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   const logs = [];
@@ -1949,15 +1956,18 @@ test('bug 71: proxy records upstream streaming error causes', async (t) => {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'hello' }] }),
   });
+  await ready;
   await assert.rejects(async () => {
+    queueMicrotask(() => runResolve());
     for await (const _chunk of response.body) { /* consume until disconnect */ }
   });
   const deadline = Date.now() + 2000;
   while (Date.now() < deadline && proxy.stats.errors === 0) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(proxy.stats.errors, 1);
   assert.equal(proxy.stats.lastError?.stage, 'stream');
-  assert.ok(proxy.stats.lastError?.message);
-  assert.ok(logs.some((line) => /stream error:/.test(line)));
+  assert.equal(proxy.stats.lastError?.message, 'upstream stream aborted');
+  assert.ok(Number.isFinite(Date.parse(proxy.stats.lastError?.at)));
+  assert.ok(logs.includes(`[kernel] stream error: ${proxy.stats.lastError.message}`));
 });
 
 test('bug 72: openai/ollama backend errors preserve the network cause', async (t) => {
