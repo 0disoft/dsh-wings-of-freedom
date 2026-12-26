@@ -29,6 +29,7 @@ import { collectDoctor } from '../lib/doctor.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { createEvaluationHarness } from '../lib/eval-harness.js';
 import { OFFLINE_DELIVERY } from '../eval/offline-fixtures.mjs';
+import vm from 'node:vm';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -1101,4 +1102,57 @@ test('bug 38: eval harness host checks observe the custom host', async (t) => {
   assert.equal(byId.get('host:kernel').ok, true, byId.get('host:kernel').detail);
   assert.equal(byId.get('host:response').ok, true, byId.get('host:response').detail);
   assert.equal(byId.get('host:calls').ok, true, byId.get('host:calls').detail);
+});
+
+test('bug 39: live bridge visibility refresh does not start a duplicate poll loop', async (t) => {
+  const source = (await fs.readFile(path.join(REPO, 'lib', 'client-views', 'shared.js'), 'utf8')).replace(/^export /gm, '');
+  const timers = new Map();
+  let timerSeq = 0;
+  const listeners = new Map();
+  const context = {
+    document: {
+      visibilityState: 'visible',
+      addEventListener(type, fn) { listeners.set(type, fn); },
+      removeEventListener(type) { listeners.delete(type); },
+    },
+    fetch: async () => ({ ok: false }),
+    AbortController: globalThis.AbortController,
+    TextDecoder: globalThis.TextDecoder,
+    setTimeout(fn, delay) {
+      timerSeq += 1;
+      timers.set(timerSeq, { fn, delay, cleared: false });
+      return timerSeq;
+    },
+    clearTimeout(id) { const item = timers.get(id); if (item) item.cleared = true; },
+    useState(init) { return [typeof init === 'function' ? init() : init, () => {}]; },
+    useRef(init) { return { current: init }; },
+    useCallback(fn) { return fn; },
+    useReducer(_reducer, init) { return [init, () => {}]; },
+    useEffect(effect) { context.__effect = effect; },
+  };
+  context.globalThis = context;
+  vm.runInNewContext(source, context);
+  const deferred = [];
+  const api = () => new Promise((resolve) => deferred.push(resolve));
+  const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  context.useLiveBridge({ api, instanceId: 'default' });
+  const cleanup = context.__effect();
+  try {
+    await flush();
+    assert.equal(deferred.length, 1);
+    listeners.get('visibilitychange')();
+    const pendingTimers = [...timers.values()].filter((item) => !item.cleared);
+    assert.ok(pendingTimers.length >= 1);
+    pendingTimers[0].fn();
+    await flush();
+    assert.equal(deferred.length, 1);
+    for (const resolve of deferred) resolve({});
+    await flush();
+    const activeTimers = [...timers.values()].filter((item) => !item.cleared);
+    assert.equal(activeTimers.length, 1);
+  } finally {
+    for (const resolve of deferred) resolve({});
+    for (const item of timers.values()) item.cleared = true;
+    cleanup?.();
+  }
 });

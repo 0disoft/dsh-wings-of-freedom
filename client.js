@@ -1678,11 +1678,18 @@ window.__ModuleLoader__.load({
         let lastEventId = 0
         let sseConnected = false
         let buffer = ''
+        let polling = false
         const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
-        const schedule = (delay) => { if (!stopped) timer = setTimeout(poll, delay) }
-        async function poll() {
+        const schedule = (delay) => {
           if (stopped) return
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(poll, delay)
+        }
+        async function poll() {
+          if (stopped || polling) return
+          timer = null
           if (hidden()) { schedule(15000); return }
+          polling = true
           try {
             const next = await latest.current.api('wings/status')
             if (stopped) return
@@ -1692,6 +1699,8 @@ window.__ModuleLoader__.load({
           } catch {
             failures = Math.min(failures + 1, 4)
             schedule(Math.min(30000, 4000 * 2 ** failures))
+          } finally {
+            polling = false
           }
         }
         const parseFrame = (block) => {
