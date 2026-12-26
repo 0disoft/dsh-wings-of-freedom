@@ -1636,3 +1636,40 @@ test('bug 58: matrix entry failures wait for peer lanes and record an error entr
   assert.equal(byId.get('slow').status, 'ok');
   assert.equal(result.summary.totals.errors, 1);
 });
+
+test('bug 59: failed backup restore leaves no partially restored files', async (t) => {
+  const root = await tmp(t, 'wings-bug59-');
+  const hash = (data) => createHash('sha256').update(data).digest('hex');
+  const makeBundle = (files) => {
+    const manifest = [];
+    const payload = {};
+    for (const [rel, content] of files) {
+      const data = Buffer.from(content);
+      manifest.push({ path: rel, bytes: data.length, sha256: hash(data) });
+      payload[rel] = data.toString('base64');
+    }
+    return {
+      format: 'wings-backup', version: 2, createdAt: new Date().toISOString(),
+      includes: { config: true, runs: false, profiles: true, sensitive: false }, manifest, files: payload,
+    };
+  };
+  const target = path.join(root, 'target');
+  await fs.mkdir(path.join(target, 'prompts', 'conflict.md'), { recursive: true });
+  await fs.writeFile(path.join(target, 'arm.json'), 'OLD\n');
+  const preflight = makeBundle([['arm.json', 'NEW\n'], ['prompts/conflict.md', 'PROMPT\n']]);
+  await assert.rejects(() => restoreBackup({ root: target, bundle: preflight, overwrite: true }), /regular file/);
+  assert.equal(await fs.readFile(path.join(target, 'arm.json'), 'utf8'), 'OLD\n');
+  if (process.platform !== 'win32') {
+    const rollbackRoot = path.join(root, 'rollback');
+    await fs.mkdir(path.join(rollbackRoot, 'prompts'), { recursive: true });
+    await fs.mkdir(path.join(rollbackRoot, 'profiles'), { recursive: true });
+    await fs.chmod(path.join(rollbackRoot, 'profiles'), 0o500);
+    const bundle = makeBundle([['prompts/new.md', 'PROMPT\n'], ['profiles/new.json', '{}\n']]);
+    try {
+      await assert.rejects(() => restoreBackup({ root: rollbackRoot, bundle }), /EACCES|permission denied/i);
+    } finally {
+      await fs.chmod(path.join(rollbackRoot, 'profiles'), 0o700);
+    }
+    await assert.rejects(() => fs.access(path.join(rollbackRoot, 'prompts', 'new.md')), { code: 'ENOENT' });
+  }
+});
