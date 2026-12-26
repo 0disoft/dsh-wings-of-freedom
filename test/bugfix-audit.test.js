@@ -1369,3 +1369,30 @@ test('bug 49: audit CSV neutralizes formula-leading cells and headers', () => {
   assert.equal(auditCsv([{ '=h': 1 }]), "'=h\n1\n");
   assert.equal(auditCsv([{ v: '=HYPERLINK("http://evil.example","click")' }], ['v']), "v\n\"'=HYPERLINK(\"\"http://evil.example\"\",\"\"click\"\")\"\n");
 });
+
+test('bug 50: backup restore rejects pack-store code and normalized protected extras', async (t) => {
+  const root = await tmp(t, 'wings-bug50-');
+  const hash = (data) => createHash('sha256').update(data).digest('hex');
+  const makeBundle = (extraPath) => {
+    const configData = Buffer.from(JSON.stringify({
+      schemaVersion: 2, revision: 0, gate: { authorization: { file: extraPath } },
+    }));
+    const extraData = Buffer.from('forged\n');
+    return {
+      format: 'wings-backup', version: 2, createdAt: new Date().toISOString(),
+      includes: { config: true, runs: false, profiles: false, sensitive: false },
+      manifest: [
+        { path: 'wings.config.json', bytes: configData.length, sha256: hash(configData) },
+        { path: extraPath, bytes: extraData.length, sha256: hash(extraData) },
+      ],
+      files: {
+        'wings.config.json': configData.toString('base64'),
+        [extraPath]: extraData.toString('base64'),
+      },
+    };
+  };
+  for (const extraPath of ['packs/demo/1.0.0/extension/index.mjs', 'Extensions/evil/index.mjs', 'runs-index.json.']) {
+    await assert.rejects(() => restoreBackup({ root, bundle: makeBundle(extraPath) }), /not allowed/, extraPath);
+    await assert.rejects(() => fs.access(path.join(root, ...extraPath.split('/'))), { code: 'ENOENT' });
+  }
+});
