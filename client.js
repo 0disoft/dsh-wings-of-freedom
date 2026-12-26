@@ -993,7 +993,8 @@ window.__ModuleLoader__.load({
 
     function csvCell(value) {
       if (value === null || value === undefined) return ''
-      const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+      let text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+      if (typeof value !== 'number' && typeof value !== 'boolean' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
       return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
     }
 

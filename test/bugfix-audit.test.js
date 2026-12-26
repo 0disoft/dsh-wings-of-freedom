@@ -32,6 +32,7 @@ import { createEvaluationHarness } from '../lib/eval-harness.js';
 import { OFFLINE_DELIVERY } from '../eval/offline-fixtures.mjs';
 import vm from 'node:vm';
 import { createActions } from '../lib/client-actions.js';
+import { auditCsv } from '../lib/client-selectors.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, openRun, pruneRuns } from '../lib/store.js';
 import { createLimitManager, normalizeLimits } from '../lib/limits.js';
@@ -1357,4 +1358,14 @@ test('bug 48: URL redaction strips credentials from scheme-relative and scheme-l
   const clean = redactSensitive({ relative: '//user:pass@host.example/v1?key=secret', bare: 'user:pass@host.example/v1' });
   assert.equal(clean.relative, '//host.example/v1');
   assert.equal(clean.bare, 'host.example/v1');
+});
+
+test('bug 49: audit CSV neutralizes formula-leading cells and headers', () => {
+  assert.equal(auditCsv([{ v: '=1+1' }], ['v']), "v\n'=1+1\n");
+  assert.equal(
+    auditCsv([{ v: '+1' }, { v: '-1' }, { v: '@x' }, { v: '\t=1' }, { v: '\r=2' }], ['v']),
+    "v\n'+1\n'-1\n'@x\n'\t=1\n\"'\r=2\"\n",
+  );
+  assert.equal(auditCsv([{ '=h': 1 }]), "'=h\n1\n");
+  assert.equal(auditCsv([{ v: '=HYPERLINK("http://evil.example","click")' }], ['v']), "v\n\"'=HYPERLINK(\"\"http://evil.example\"\",\"\"click\"\")\"\n");
 });
