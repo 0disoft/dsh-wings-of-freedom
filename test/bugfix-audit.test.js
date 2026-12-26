@@ -925,3 +925,30 @@ test('bug 31: failed pack install preserves concurrent config changes', async (t
   assert.equal(readConfiguredExtensions(root).items.some((item) => item.id === 'ext-a' || item.id === 'ext-b'), false);
   assert.equal((config.packs?.items ?? []).some((item) => item.id === 'concurrent-pack'), false);
 });
+
+test('bug 32: submitting a job without a runner fails instead of hanging', async (t) => {
+  const dir = await tmp(t, 'wings-bug32-');
+  const root = path.join(dir, 'root');
+  await fs.mkdir(root, { recursive: true });
+  const childScript = path.join(dir, 'submit.mjs');
+  const jobsModule = pathToFileURL(path.join(REPO, 'lib', 'jobs.js')).href;
+  await fs.writeFile(childScript, [
+    `import { createJobManager } from ${JSON.stringify(jobsModule)};`,
+    'const manager = createJobManager({ root: process.argv[2], concurrency: 1 });',
+    "await manager.submitJob({ id: 'no-runner', runId: 'run-x', goal: 'job without runner' });",
+    'let job = null;',
+    'for (let i = 0; i < 100; i += 1) {',
+    "  job = await manager.getJob('no-runner');",
+    "  if (['error', 'stopped', 'done'].includes(job.status)) break;",
+    '  await new Promise((resolve) => setTimeout(resolve, 10));',
+    '}',
+    'process.stdout.write(JSON.stringify({ status: job?.status, error: job?.error }));',
+  ].join('\n'));
+  const result = spawnSync(process.execPath, [childScript, root], {
+    cwd: REPO, encoding: 'utf8', timeout: 3000,
+  });
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.status, 'error');
+  assert.match(output.error, /no runner/i);
+});
