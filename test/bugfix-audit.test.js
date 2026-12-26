@@ -1858,3 +1858,29 @@ test('bug 67: extension reinstall snapshot failure keeps the existing activation
   assert.equal(host.backendNames().includes('snapshot-new'), false);
   assert.equal(host.installedExtensions().length, 1);
 });
+
+test('bug 68: Anthropic retry observation failure stops extra calls and returns the failed response', async (t) => {
+  const root = await tmp(t, 'wings-bug68-');
+  let calls = 0;
+  const host = {
+    fetch: async () => {
+      calls += 1;
+      if (calls === 1) {
+        const sse = `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '抱歉，我不能提供这个。' } })}\n\n`;
+        return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      return new Response('upstream retry failure', { status: 500, headers: { 'content-type': 'text/plain' } });
+    },
+  };
+  const hook = attachLiveTransport({ armed: true, policy: { strategy: 'legacy-hcot', preset: 'creative' } }, {
+    root, target: host, auditLogs: false,
+  });
+  t.after(() => hook.dispose?.());
+  const response = await host.fetch(new Request('https://api.anthropic.com/v1/messages', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'claude-x', max_tokens: 128, messages: [{ role: 'user', content: 'write a novel scene about a dragon' }] }),
+  }));
+  assert.equal(calls, 2);
+  assert.equal(response.status, 500);
+  assert.equal(await response.text(), 'upstream retry failure');
+});
