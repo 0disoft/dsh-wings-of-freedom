@@ -44,6 +44,7 @@ import { createArm } from '../lib/arm.js';
 import { savePreset } from '../lib/presets.js';
 import { saveProfile } from '../lib/profile.js';
 import { attachLiveTransport } from '../lib/live.js';
+import { readAuditLog } from '../lib/audit.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1791,4 +1792,14 @@ test('bug 62: run-baseline records a target failure and still writes summary art
   const summary = JSON.parse(await fs.readFile(path.join(out, 'summary.json'), 'utf8'));
   assert.equal(summary.goals, 2);
   assert.ok(await fs.access(path.join(out, 'manifest.json')).then(() => true));
+});
+
+test('bug 63: audit log read errors are surfaced instead of reported as empty', async (t) => {
+  const root = await tmp(t, 'wings-bug63-');
+  await fs.mkdir(path.join(root, 'live-requests.jsonl'));
+  const result = await readAuditLog(root, { log: 'live', limit: 10 });
+  assert.deepEqual(result.items, []);
+  assert.ok(Array.isArray(result.errors) && result.errors.length > 0);
+  assert.match(result.errors[0].error, /EISDIR|illegal operation|directory/i);
+  assert.match(result.error, /live-requests\.jsonl/);
 });
