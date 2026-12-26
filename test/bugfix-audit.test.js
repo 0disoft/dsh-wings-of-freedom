@@ -14,7 +14,7 @@ import { loadExtensionManifest } from '../lib/extension-manifest.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-v2.js';
 import { migrateRoot } from '../lib/migrate.js';
-import { generatePackKeyPair, installPack, removePack, signPack, verifyPackSource } from '../lib/packs.js';
+import { generatePackKeyPair, installPack, removePack, signPack, verifyPackSignature, verifyPackSource } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { collectProvenance } from '../lib/provenance.js';
 import { attach } from '../lib/transport.js';
@@ -1501,4 +1501,22 @@ test('bug 54: matrix config baseUrl cannot redirect credentialed eval traffic', 
     runner,
   }), /baseUrl|DEEPSEEK_BASE_URL/);
   assert.equal(ran, false);
+});
+
+test('bug 55: embedded pack signatures do not read external key paths', async (t) => {
+  const dir = await tmp(t, 'wings-bug55-');
+  const keys = generatePackKeyPair();
+  const keyFile = path.join(dir, 'public.pem');
+  await fs.writeFile(keyFile, keys.publicKey);
+  const manifest = {
+    schema: 'wings-pack/v1', id: 'sig-path', name: 'Signature path', version: '1.0.0',
+    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
+  };
+  const signed = await signPack({ manifest, privateKey: keys.privateKey, inline: false, out: path.join(dir, 'sig.json') });
+  const withPathKey = { ...manifest, signature: { ...signed.signature, publicKey: keyFile } };
+  const embedded = verifyPackSignature({ manifest: withPathKey });
+  assert.equal(embedded.ok, false);
+  assert.equal(embedded.status, 'invalid');
+  const explicit = verifyPackSignature({ manifest: withPathKey, publicKey: keyFile });
+  assert.equal(explicit.ok, true, explicit.reason);
 });
