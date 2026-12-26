@@ -25,6 +25,8 @@ import { resolveEffectiveConfig } from '../lib/config.js';
 import { createBackup, restoreBackup } from '../lib/backup.js';
 import { createKernelProxy } from '../lib/proxy.js';
 import { createHub } from '../lib/hub.js';
+import { collectDoctor } from '../lib/doctor.js';
+import { collectPreflight } from '../lib/preflight.js';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -1017,4 +1019,22 @@ test('bug 34: hub.stop waits for the run to stop before allowing restart', async
   });
   assert.equal(second.status, 'running');
   await hub.stop();
+});
+
+test('bug 35: doctor and preflight do not flag an active v2 policy-pack.json', async (t) => {
+  const root = await tmp(t, 'wings-bug35-');
+  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: true }));
+  await fs.writeFile(path.join(root, 'policy-pack.json'), JSON.stringify({
+    id: 'migrated-pack', version: 2, rules: { dryRun: true }, policy: { seed: 9 },
+  }));
+  const migrated = await migrateRoot({ root, env: {} });
+  assert.equal(migrated.ok, true);
+  await fs.rm(path.join(root, 'arm.json'));
+  const doctor = await collectDoctor({ root, pluginRoot: REPO, env: {} });
+  const doctorCheck = doctor.checks.find((check) => check.id === 'config-legacy');
+  assert.equal(doctorCheck.level, 'ok', doctorCheck.detail);
+  assert.equal(doctorCheck.detail.includes('ignored legacy'), false);
+  const preflight = await collectPreflight({ root, pluginRoot: REPO, env: {} });
+  const preflightCheck = preflight.checks.find((check) => check.id === 'config-legacy');
+  assert.equal(preflightCheck.level, 'ok', preflightCheck.detail);
 });
