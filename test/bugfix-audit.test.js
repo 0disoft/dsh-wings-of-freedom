@@ -27,6 +27,8 @@ import { createKernelProxy } from '../lib/proxy.js';
 import { createHub } from '../lib/hub.js';
 import { collectDoctor } from '../lib/doctor.js';
 import { collectPreflight } from '../lib/preflight.js';
+import { createEvaluationHarness } from '../lib/eval-harness.js';
+import { OFFLINE_DELIVERY } from '../eval/offline-fixtures.mjs';
 import { createActions } from '../lib/client-actions.js';
 import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
@@ -1077,4 +1079,26 @@ test('bug 37: gate CLI honors AECOT_ROOT when --root is omitted', async (t) => {
   const decision = JSON.parse(result.stdout);
   assert.equal(decision.allow, true);
   assert.equal(decision.code, 'gate-off');
+});
+
+test('bug 38: eval harness host checks observe the custom host', async (t) => {
+  const harness = createEvaluationHarness({
+    host: {
+      fetch: async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        const body = await request.clone().json().catch(() => null);
+        assert.ok(body);
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: OFFLINE_DELIVERY } }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    },
+  });
+  t.after(() => harness.dispose());
+  const result = await harness.runFixture({ checks: ['host'] });
+  const byId = new Map(result.checks.map((check) => [check.id, check]));
+  assert.equal(byId.get('host:request').ok, true, byId.get('host:request').detail);
+  assert.equal(byId.get('host:kernel').ok, true, byId.get('host:kernel').detail);
+  assert.equal(byId.get('host:response').ok, true, byId.get('host:response').detail);
+  assert.equal(byId.get('host:calls').ok, true, byId.get('host:calls').detail);
 });
