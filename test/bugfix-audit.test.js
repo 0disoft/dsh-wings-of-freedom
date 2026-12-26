@@ -1884,3 +1884,17 @@ test('bug 68: Anthropic retry observation failure stops extra calls and returns 
   assert.equal(response.status, 500);
   assert.equal(await response.text(), 'upstream retry failure');
 });
+
+test('bug 69: backup export fails instead of silently omitting unreadable data dirs', async (t) => {
+  if (process.platform === 'win32') return;
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-bug69-'));
+  await fs.mkdir(path.join(root, 'runs', 'run-a'), { recursive: true });
+  await fs.writeFile(path.join(root, 'runs', 'run-a', 'meta.json'), '{"goal":"x"}\n');
+  const runsDir = path.join(root, 'runs');
+  await fs.chmod(runsDir, 0o000);
+  t.after(async () => {
+    await fs.chmod(runsDir, 0o700).catch(() => {});
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await assert.rejects(() => createBackup({ root, includeRuns: true, includeProfiles: false }), /EACCES|permission denied/i);
+});
