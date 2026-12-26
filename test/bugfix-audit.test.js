@@ -1850,12 +1850,12 @@ test('bug 67: extension reinstall snapshot failure keeps the existing activation
   await installExtension({ extensions: host, source: source1, root, env: process.env, createHost: createExtensionHost });
   assert.ok(host.backendNames().includes('snapshot-old'));
   const storedFile = path.join(root, 'extensions', 'ext-snapshot', 'manifest.json');
-  if (process.platform !== 'win32') await fs.chmod(storedFile, 0o000);
-  else await fs.rm(storedFile);
-  t.after(() => fs.chmod(storedFile, 0o600).catch(() => {}));
+  await fs.rm(storedFile, { force: true });
+  await fs.mkdir(storedFile);
+  t.after(() => fs.rm(storedFile, { recursive: true, force: true }).catch(() => {}));
   await assert.rejects(() => installExtension({
     extensions: host, source: source2, root, env: process.env, createHost: createExtensionHost,
-  }), /EACCES|permission denied|ENOENT/i);
+  }), /EISDIR|illegal operation on a directory|is a directory/i);
   assert.ok(host.backendNames().includes('snapshot-old'));
   assert.equal(host.backendNames().includes('snapshot-new'), false);
   assert.equal(host.installedExtensions().length, 1);
