@@ -36,6 +36,7 @@ import { runMatrix } from '../eval/matrix.mjs';
 import { listRunsPage, pruneRuns } from '../lib/store.js';
 import { createLimitManager, normalizeLimits } from '../lib/limits.js';
 import { createJobManager } from '../lib/jobs.js';
+import { loadEndpointConfig, matchEndpoint } from '../lib/endpoint.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1323,4 +1324,14 @@ test('bug 45: sensitive backup restore requires explicit caller opt-in', async (
   const allowed = await callRoute(routes, 'POST', '/restore', { bundle, overwrite: true, includeSensitive: true });
   assert.equal(allowed.status, 200, JSON.stringify(allowed.wire));
   assert.equal(await fs.readFile(path.join(routeRoot, 'session.key'), 'utf8'), 'SECRET_NEW\n');
+});
+
+test('bug 46: malformed root live.json fails closed for endpoint matching', async (t) => {
+  const root = await tmp(t, 'wings-bug46-');
+  const empty = await tmp(t, 'wings-bug46-empty-');
+  assert.ok(matchEndpoint('https://api.example.test/v1/chat/completions', loadEndpointConfig({ root: empty, pluginRoot: empty, env: {} })));
+  await fs.writeFile(path.join(root, 'live.json'), '{broken');
+  assert.equal(matchEndpoint('https://evil.example/v1/chat/completions', loadEndpointConfig({ root, pluginRoot: root, env: {} })), null);
+  await fs.writeFile(path.join(root, 'live.json'), 'null');
+  assert.equal(matchEndpoint('https://evil.example/v1/chat/completions', loadEndpointConfig({ root, pluginRoot: root, env: {} })), null);
 });
