@@ -1821,7 +1821,10 @@ test('bug 66: policy rollback does not delete an unreadable existing policy lock
   if (process.platform === 'win32') return;
   const root = await makeConfigRoot(t);
   const lockFile = path.join(root, 'wings-policy-lock.json');
+  const configFile = path.join(root, 'wings.config.json');
+  const beforeConfig = JSON.parse(await fs.readFile(configFile, 'utf8'));
   await fs.writeFile(lockFile, '{"schema":"wings-policy-lock/v1"}\n');
+  const lockBytes = await fs.readFile(lockFile);
   await fs.chmod(lockFile, 0o000);
   t.after(() => fs.chmod(lockFile, 0o600).catch(() => {}));
   let failure = null;
@@ -1834,6 +1837,12 @@ test('bug 66: policy rollback does not delete an unreadable existing policy lock
   assert.match(failure.message, /rollback incomplete/);
   assert.ok(failure.rollbackErrors?.some((entry) => /policy lock/.test(entry)));
   assert.ok(await fs.lstat(lockFile).then(() => true, () => false));
+  await fs.chmod(lockFile, 0o600);
+  const afterConfig = JSON.parse(await fs.readFile(configFile, 'utf8'));
+  assert.equal(afterConfig.revision, beforeConfig.revision);
+  assert.equal(afterConfig.policyPack, undefined);
+  assert.deepEqual(afterConfig, beforeConfig);
+  assert.deepEqual(await fs.readFile(lockFile), lockBytes);
 });
 
 test('bug 67: extension reinstall snapshot failure keeps the existing activation', async (t) => {
