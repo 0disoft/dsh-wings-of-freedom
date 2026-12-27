@@ -238,6 +238,36 @@ test('stale job metadata reconciles as interrupted and pruneJobs protects live j
   assert.equal(await storeFileExists(root, 'jobs/old-2'), false);
 });
 
+
+test('pruneJobs protects queued worker jobs and active worker leases', async (t) => {
+  const root = await tmp('wings-jobs-prune-worker-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const future = new Date(Date.now() + 60_000).toISOString();
+  await seedStore(root, {
+    'jobs/worker-queued/job.json': JSON.stringify({
+      schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'worker-queued', runId: 'run-wq', instance: 'default',
+      status: 'queued', dispatch: 'worker', kind: 'demo', pid: 99999999, lease: null,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+    'jobs/worker-leased/job.json': JSON.stringify({
+      schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'worker-leased', runId: 'run-wl', instance: 'default',
+      status: 'queued', dispatch: 'worker', kind: 'demo', pid: 99999999,
+      lease: { owner: 'worker-a', pid: process.pid, host: os.hostname(), token: 1, acquiredAt: new Date().toISOString(), heartbeatAt: new Date().toISOString(), expiresAt: future },
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+    'jobs/done-old/job.json': JSON.stringify({
+      schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'done-old', status: 'done',
+      createdAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:00.000Z',
+    }),
+  });
+  const pruned = await pruneJobs(root, { keep: 0 });
+  assert.equal(pruned.keptActive, 2);
+  assert.deepEqual(pruned.removed.sort(), ['done-old']);
+  assert.equal(await storeFileExists(root, 'jobs/worker-queued'), true);
+  assert.equal(await storeFileExists(root, 'jobs/worker-leased'), true);
+  assert.equal(await storeFileExists(root, 'jobs/done-old'), false);
+});
+
 test('recoverStaleClaims removes finished, dead, and aged claims while keeping live claims', async (t) => {
   const root = await tmp('wings-claims-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
