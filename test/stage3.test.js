@@ -57,6 +57,27 @@ test('request engine v2 is shared by host and advertised contracts', async (t) =
   assert.match(seen[0].messages[0].content, /最新用户请求/);
 });
 
+test('oversized buffered responses cancel the upstream reader before failing', async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(16)); },
+    cancel() { cancelled = true; },
+  });
+  const engine = createRequestEngine({
+    fetchImpl: async () => new Response(stream, { status: 200, headers: { 'content-type': 'application/json' } }),
+  });
+  const request = new Request('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
+  });
+  await assert.rejects(
+    () => engine.forward({ request, attempts: 2, maxRetryBytes: 4 }),
+    (error) => error.statusCode === 502 && /exceeds 4 bytes/.test(error.message),
+  );
+  assert.equal(cancelled, true);
+});
+
 test('core policy and transforms are portable/off only; legacy arms require the pack', () => {
   assert.deepEqual(POLICY_STRATEGIES, ['portable', 'off']);
   const warnings = [];
