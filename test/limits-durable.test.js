@@ -79,9 +79,33 @@ test('durable manager persists wings-limits/v2 state and exposes metadata while 
 
   const weird = createLimitManager({ root, instance: '../escape/ id', now: () => now });
   assert.equal(path.dirname(weird.statePath), statePath(root, 'limits'));
-  assert.equal(path.basename(weird.statePath), '.._escape__id.json');
+  assert.match(path.basename(weird.statePath), /^\.\._escape__id-[0-9a-f]{12}\.json$/);
   assert.equal(weird.stateInfo().schema, LIMITS_SCHEMA);
   assert.ok(weird.statePath.startsWith(stateRoot(root)));
+});
+
+test('sanitized instance names keep colliding and truncated ids on separate state files', async (t) => {
+  const root = await tmp('wings-limits-collision-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const slash = createLimitManager({ root, instance: 'team/a', now: () => 1_000_000 });
+  const underscore = createLimitManager({ root, instance: 'team_a', now: () => 1_000_000 });
+  assert.notEqual(slash.statePath, underscore.statePath);
+  const scope = makeScopeState('only-a', { requestsPerMinute: 1 });
+  assert.equal(slash.admitRequest({ scopeState: scope }).ok, true);
+  assert.equal(underscore.admitRequest({ scopeState: scope }).ok, true);
+  assert.equal(underscore.admitRequest({ scopeState: scope }).ok, false);
+  assert.equal(underscore.recent(10).length, 1);
+  assert.equal(underscore.recent(10)[0].scopeKey, 'agent-only-a');
+  assert.deepEqual(slash.recent(10), []);
+  assert.equal(JSON.parse(await fs.readFile(slash.statePath, 'utf8')).instance, 'team/a');
+  assert.equal(JSON.parse(await fs.readFile(underscore.statePath, 'utf8')).instance, 'team_a');
+
+  const longA = 'x'.repeat(80) + 'a';
+  const longB = 'x'.repeat(80) + 'b';
+  const first = createLimitManager({ root, instance: longA, now: () => 1_000_000 });
+  const second = createLimitManager({ root, instance: longB, now: () => 1_000_000 });
+  assert.notEqual(first.statePath, second.statePath);
+  assert.ok(path.basename(first.statePath).length <= 100);
 });
 
 test('durable counters, reservations, and events are shared across managers', async (t) => {
