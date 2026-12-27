@@ -24,6 +24,7 @@ import {
   migrateStoreV2,
   createStoreV2,
   storeLockPath,
+  refreshStoreManifestConfig,
 } from "../lib/store-v2.js";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -503,6 +504,31 @@ test("root config, prompt and lock files are overlaid and mirrored while legacy 
   });
   assert.equal(await fs.readFile(path.join(root, "external.txt"), "utf8"), "external");
   assert.equal(await fs.readFile(path.join(root, "wings.config.json"), "utf8"), `{"revision":4}`);
+  assert.equal((await verifyStore(root)).ok, true);
+});
+
+test("config writes outside the transaction survive an unchanged-config commit", async (t) => {
+  const root = await tmp("wings-store-config-race-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await writeFile(root, "wings.config.json", `{"revision":1}`);
+  await ensureStore(root);
+  await transactStore(root, async (base, tx) => {
+    await fs.writeFile(path.join(root, "wings.config.json"), `{"revision":2}`, "utf8");
+    assert.equal(refreshStoreManifestConfig(root), true);
+    await tx.put("runs/race.txt", "ok");
+  });
+  assert.equal(await fs.readFile(path.join(root, "wings.config.json"), "utf8"), `{"revision":2}`);
+  assert.equal(await readStoreFile(root, "wings.config.json", { encoding: "utf8" }), `{"revision":2}`);
+  assert.equal((await readStoreManifest(root)).config.revision, 2);
+
+  await transactStore(root, async (base, tx) => {
+    await fs.writeFile(path.join(root, "wings.config.json"), `{"revision":3}`, "utf8");
+    assert.equal(refreshStoreManifestConfig(root), true);
+    await fs.writeFile(path.join(base, "wings.config.json"), `{"revision":4}`, "utf8");
+    await tx.put("runs/both.txt", "ok");
+  });
+  assert.equal(await fs.readFile(path.join(root, "wings.config.json"), "utf8"), `{"revision":4}`);
+  assert.equal((await readStoreManifest(root)).config.revision, 4);
   assert.equal((await verifyStore(root)).ok, true);
 });
 
