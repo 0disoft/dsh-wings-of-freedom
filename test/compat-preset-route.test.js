@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGate, DEFAULT_GATE } from '../lib/gate.js';
 import { loadPolicy, DEFAULT_POLICY } from '../lib/policy.js';
-import { loadPreset, resolvePresetFor, listPresets, DEFAULT_PRESET } from '../lib/presets.js';
+import { loadPreset, resolvePresetFor, listPresets, savePreset, createPresetResolver, DEFAULT_PRESET } from '../lib/presets.js';
 import { createArm } from '../lib/arm.js';
 import { attachLiveTransport } from '../lib/live.js';
 
@@ -125,6 +125,31 @@ test('setPreset updates exposed state and keeps the route selection name', async
     assert.equal(creative.name, 'creative');
     assert.equal(t.presetName, 'creative');
     assert.equal(t.preset.name, 'creative');
+  } finally {
+    t.dispose?.();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('setPreset invalidates cached custom preset text before reloading', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jb-preset-refresh-'));
+  savePreset('cache-live', { text: 'OLD', root });
+  const arm = createArm({ root, defaultArmed: true });
+  await arm.ready();
+  const t = attachLiveTransport(arm, {
+    root,
+    preset: 'cache-live',
+    presetResolver: createPresetResolver({ root }),
+    fetchImpl: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    logger: { info() {}, warn() {}, debug() {} },
+  });
+  try {
+    assert.equal(t.presetForDomain('technical').chars, 3);
+    savePreset('cache-live', { text: 'NEW TEXT', root });
+    assert.equal(t.presetForDomain('technical').chars, 3);
+    const next = t.setPreset('cache-live');
+    assert.equal(next.chars, 'NEW TEXT'.length);
+    assert.equal(t.presetForDomain('technical').chars, 'NEW TEXT'.length);
   } finally {
     t.dispose?.();
     fs.rmSync(root, { recursive: true, force: true });

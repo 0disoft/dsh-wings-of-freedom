@@ -136,6 +136,30 @@ test('console API: preset read/delete/select, policy, and gate endpoints', async
   }
 })
 
+test('console API: saving or deleting the active preset refreshes live state', async () => {
+  const { call, cleanup } = await setup()
+  try {
+    const saved = await call('POST', '/presets', { action: 'save', name: 'live-refresh', text: 'OLD', mode: 'append' })
+    assert.equal(saved.status, 200)
+    const selected = await call('POST', '/presets', { action: 'select', name: 'live-refresh' })
+    assert.equal(selected.wire.value.active.name, 'live-refresh')
+    assert.equal(selected.wire.value.active.chars, 3)
+
+    const resaved = await call('POST', '/presets', { action: 'save', name: 'live-refresh', text: 'MUCH LONGER NEW TEXT', mode: 'append' })
+    assert.equal(resaved.status, 200)
+    const active = await call('GET', '/presets')
+    assert.equal(active.wire.value.active.name, 'live-refresh')
+    assert.equal(active.wire.value.active.chars, 'MUCH LONGER NEW TEXT'.length)
+
+    const deleted = await call('POST', '/presets', { action: 'delete', name: 'live-refresh' })
+    assert.equal(deleted.wire.value.removed, true)
+    const after = await call('GET', '/presets')
+    assert.equal(after.wire.value.active.missing, true)
+  } finally {
+    await cleanup()
+  }
+})
+
 test('console API: hub state and preset save work under the unified prefix', async () => {
   const { root, call, cleanup } = await setup()
   try {
