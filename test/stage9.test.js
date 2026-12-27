@@ -301,6 +301,10 @@ test('policy simulation is read-only and reports impact over durable history', a
   r = await callRoute(routes, 'GET', '/policy/simulate?scope=agent:agent-a');
   assert.equal(r.status, 200);
   assert.equal(r.wire.value.mode, 'what-if');
+  r = await callRoute(routes, 'POST', '/policy/simulate', { scope: 'agent:agent-a' });
+  assert.equal(r.status, 200);
+  assert.equal(r.wire.value.readOnly, true);
+  assert.equal(r.wire.value.impact.policyChanged, false);
   r = await callRoute(routes, 'POST', '/policy/simulate', { changes: { scope: { level: 'agent', id: 'agent-a', patch: 'bad' } } });
   assert.equal(r.status, 400);
   r = await callRoute(routes, 'GET', '/meta');
