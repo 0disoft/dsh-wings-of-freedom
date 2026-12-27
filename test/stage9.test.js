@@ -18,6 +18,7 @@ import {
 import {
   buildOtlpPayload,
   budgetsFromLimitsView,
+  createOtlpExporter,
   collectObservability,
   renderObservabilityPrometheus,
 } from '../lib/observability.js';
@@ -461,6 +462,25 @@ test('periodic OTLP export follows config reload and stops when disabled', async
   const count = handle.eventHistory({ types: ['otlp.export.failed'] }).length;
   await new Promise((resolve) => setTimeout(resolve, 180));
   assert.equal(handle.eventHistory({ types: ['otlp.export.failed'] }).length, count);
+});
+
+test('OTLP export timeout covers reading the response body', async (t) => {
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"partial":');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }));
+  const endpoint = `http://127.0.0.1:${server.address().port}/v1/metrics`;
+  const exporter = createOtlpExporter({ endpoint, timeoutMs: 60 });
+  const startedAt = Date.now();
+  const result = await exporter.exportNow({ metrics: null, forecast: null });
+  const elapsed = Date.now() - startedAt;
+  assert.equal(result.ok, false);
+  assert.ok(elapsed < 1500, `export should abort promptly, took ${elapsed}ms`);
 });
 
 test('config rates/observability defaults and warnings plus client paths', () => {
