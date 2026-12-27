@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition — Stages 1–4 (this tree):** configuration is
+> **v2.0.0 transition — Stages 1–5 (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -17,11 +17,15 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > `wings-research-arms` extension pack under `research:<arm>` IDs, and
 > `gate.stream` uses the v3 `{ mode, retry, budget }` schema. Runs, profiles,
 > jobs, extensions, packs, and audit live in transactional Store v2
-> generations under `<root>/store/v2/`; backup v3 snapshots one generation and
-> includes jobs, extensions, packs, audit, and lock files. Run
-> `dsh-wings migrate --to v3 --store` before starting; it copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version stays 1.9.0 until
-> the remaining v2.0.0 breaking stages land.
+> generations under `<root>/store/v2/`; durable events, metrics, limits, jobs
+> leases, instance presence, and audit hash chains live under
+> `<root>/store/v2/state/` and generation `audit/` (event schema v2, metrics
+> v2, limits `wings-limits/v2`, audit `wings-audit/v2`). Backup v3 snapshots one
+> generation plus durable state and includes jobs, extensions, packs, audit, and
+> lock files. Run `dsh-wings migrate --to v3 --store --state` before starting; it
+> copies a populated
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.0.0; the
+> release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
 standalone CLI and HTTP proxy, evaluation suite, and six AE-CoT research tools
@@ -43,9 +47,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@1.9.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.0.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v1.9.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.0.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -100,13 +104,15 @@ config files per call.
 The root `wings.config.json` (schemaVersion 3) is the single source for armed
 state, gate, policy, endpoints, audit, the selected policy pack, and persistent
 scope definitions. Upgrading from schemaVersion 2 or legacy root files: run
-`dsh-wings migrate --root <data-root> --to v3 --store --dry-run`, then
-`dsh-wings migrate --root <data-root> --to v3 --store`. Migration imports the
-legacy domain files into Store v2, upgrades run/profile/job/extension/pack
-records to their v2 schemas, writes a v3 backup (`wings-pre-2.0.0-backup.json`
-by default), and leaves the old files in place for rollback; legacy files are
-read only by the migration command and are not a runtime fallback.
-`dsh-wings verify-store` checks the manifest and every generation hash;
+`dsh-wings migrate --root <data-root> --to v3 --store --state --dry-run`, then
+`dsh-wings migrate --root <data-root> --to v3 --store --state`. Migration
+imports the legacy domain files into Store v2, imports legacy audit JSONL into
+the v2 hash chain, initializes durable state (`store/v2/state/manifest.json`),
+upgrades run/profile/job/extension/pack records to their v2 schemas, writes a
+v3 backup (`wings-pre-2.0.0-backup.json` by default), and leaves the old files in
+place for rollback; legacy files are read only by the migration command and are
+not a runtime fallback. `dsh-wings verify-store` checks the Store v2 manifest,
+generation hashes, and durable state;
 `dsh-wings doctor` reports the active config source and warnings.
 
 Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
@@ -184,22 +190,31 @@ with 429 or stay queued according to `denyMode`. `GET .../api/v2/limits`
 reports configured limits and current usage, and
 `GET .../api/v2/requests?scope=&cursor=` paginates per-scope request records
 (including denied rows). The panel scope editor edits limit fields and shows
-current usage. Counters are process-memory only and reset on restart; no quota
-files are persisted, and removing the optional `limits` fields rolls back.
+current usage. With a data root, counters are durable (`wings-limits/v2`) under
+`<root>/store/v2/state/limits/<instance>.json`, survive graceful restarts, and
+are reset only by migration or explicit removal of the state directory; without
+a root they stay process-memory. Removing the optional `limits` fields rolls
+back to unlimited.
 
 From 1.7.0 an instance-scoped event bus (`lib/events.js`) keeps a bounded
-in-memory ring with monotonic sequence numbers and publishes request, policy,
-stream, retry, audit, quota, and job lifecycle events. `GET .../api/v2/events`
-streams them as SSE (`id`/`event`/`data`) with `cursor`/`Last-Event-ID`
-replay, scope/instance filters, and an explicit slow-consumer policy
-(`disconnect` by default or `drop-oldest`). `GET .../api/v2/metrics` returns
-Prometheus text by default and JSON with `?format=json` (requests, jobs,
-scopes, in-flight, retries, refusals, quota, bytes, elapsed). Audit writes emit
+ring with monotonic sequence numbers and publishes request, policy, stream,
+retry, audit, quota, and job lifecycle events. Since 2.0.0 the bus is durable
+when a data root is set (event schema `wings-event/v2`, metrics
+`wings-metrics/v2`): events append to
+`<root>/store/v2/state/events/<instance>.events.jsonl` under a cross-process
+state lock, `seq` is shared across buses, snapshots persist the ring, and
+sequence/history/metrics survive restart. `GET .../api/v2/events` streams them
+as SSE (`id`/`event`/`data`) with `cursor`/`Last-Event-ID` replay,
+scope/instance filters, headers `x-wings-durable`, `x-wings-state-schema`, and
+`x-wings-event-schema`, and an explicit slow-consumer policy (`disconnect` by
+default or `drop-oldest`). `GET .../api/v2/metrics` returns Prometheus text by
+default and JSON with `?format=json` (requests, jobs, scopes, in-flight,
+retries, refusals, quota, bytes, elapsed, durable metadata). Audit writes emit
 `audit.written` after a successful append, and `GET .../audit` adds optional
 `cursor`/`nextCursor` fields alongside `offset`. Host and proxy responses
 include `x-wings-request-id` (forwarded through the proxy;
-`wings-kernel transform` prints `requestId`). Existing polling APIs and audit
-files are unchanged; events and metrics are memory-only and vanish on restart.
+`wings-kernel transform` prints `requestId`). Without a root (or with
+`durable:false`) events and metrics stay memory-only.
 
 From 1.8.0 the operator console is split into `lib/client-views/` modules
 bundled into the same `client.js` factory. It subscribes to
@@ -242,8 +257,9 @@ generation under `jobs/`. The panel API exposes `POST .../api/v2/jobs`,
 `GET .../api/v2/jobs`, `GET .../api/v2/jobs/:id`,
 `GET .../api/v2/jobs/:id/events?cursor=N`, and
 `POST .../api/v2/jobs/:id/cancel`. Jobs queue within `jobsConcurrency` (default
-2), record `wings-job/v2` metadata plus an `events.jsonl` journal compatible
-with run event lines, and link finished runs to the active generation's `runs/<id>/`
+2), record `wings-job/v2` metadata with a per-job lease and `fencingToken`
+(heartbeat renewal, stale-lease reclaim) plus an `events.jsonl` journal
+compatible with run event lines, and link finished runs to the active generation's `runs/<id>/`
 artifacts and `runs-index.json`. `POST .../api/v2/run` keeps its single-lane
 contract and is backed by the same job manager. `executeEvolutionRun` and job
 submissions accept `resumeFrom: <runId>`; runs write
@@ -289,10 +305,11 @@ dsh-wings upgrade --profile web --json   # read-only upgrade preflight
 
 Run and profile indexes (`runs-index.json`, `profiles-index.json`) are version 2
 files inside the store generation and can be refreshed with `reindex`. Backup
-v3 snapshots one Store v2 generation with a checksum manifest and includes
-config, prompts, runs, profiles, jobs, extensions, packs, audit logs, lock files,
-and the store manifest. Restore validates every hash and atomically replaces the
-whole generation: existing store/root data is refused unless `restore
+v3 snapshots one Store v2 generation plus `<root>/store/v2/state` with a
+checksum manifest and includes config, prompts, runs, profiles, jobs,
+extensions, packs, audit logs, lock files, the store manifest, and durable state
+(`state/...`). Restore validates every hash and atomically replaces the whole
+generation and state directory: existing store/root data is refused unless `restore
 --overwrite` is used, and `--dry-run` previews the plan without writing.
 `scope.local.txt` plus `apiKey`-like JSON fields are excluded unless
 `--include-sensitive` is passed; `session.key` is included only with
@@ -397,17 +414,24 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `current` pointer). Runs live under `runs/<id>/` (checkpoints at
   `runs/<id>/checkpoint.json`), jobs under `jobs/<id>/`, extensions under
   `extensions/<id>/`, packs under `packs/<id>/<version>/`, and audit logs under
-  `audit/`; each mutation commits a new generation with entry hashes. Tests can
-  place fixture files only through the migration command or Store v2 APIs; legacy
-  root `runs/`, `profiles/`, `jobs/`, `extensions/`, and `packs/` are ignored by
-  the runtime.
+  `audit/` (v2 hash-chained records with head checkpoints under `audit/ledger/`);
+  each generation mutation commits entry hashes. Durable state lives at
+  `store/v2/state/`: event logs/snapshots/seq under `events/`, scope limits under
+  `limits/`, instance presence under `instances/`, plus the `wings-state/v2`
+  manifest; seq/cursor, quota counters, reservations, and lease/fencing state
+  survive restart and are shared across processes. Tests can place fixture files
+  only through the migration command or Store v2 APIs; legacy root `runs/`,
+  `profiles/`, `jobs/`, `extensions/`, and `packs/` are ignored by the runtime.
   Gate, endpoints, and audit settings live in `wings.config.json`; scope.local.txt
   extends the scope entries. Prompt and audit logs stay off
   unless bundle config audit is true. When audit is enabled, `wings.config.json` `audit` supplies
   `enabled`, `maxBytes`, `maxFiles`, `retentionDays` and `redactGoal` defaults
   (goals are hashed by default); rotated logs use `.1`, `.2` and so on, and
   bundle config overrides file defaults. The read-only `/audit` panel endpoint
-  returns paginated live/gate rows, correlated by `requestId`. The host keeps
+  returns paginated v2 live/gate rows, correlated by `requestId`, plus ledger
+  verification metadata; raw legacy JSONL rows require `migrate --state` or an
+  explicit `includeLegacy` diagnostic read. `dsh-wings export --legacy` summarizes
+  durable state, cursors, limits, audit, and instances for rollback. The host keeps
   one runtime config snapshot shared by the request pipeline, doctor, and
   preflight. Editing wings.config.json, scope files, or prompts does not affect
   requests until the runtime reloads;
@@ -670,6 +694,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v1.9.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.0.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

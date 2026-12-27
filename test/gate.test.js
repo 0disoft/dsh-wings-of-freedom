@@ -336,6 +336,7 @@ test('portable transport gate audit accepts Responses and Gemini without a goal'
       }
     }
     assert.equal(lines.some((line) => line.allow === true && line.code === 'allow-no-target') || lines.some((line) => line.changed === true && ['responses', 'gemini'].includes(line.protocol)), true);
+    assert.ok(lines.every((line) => line.schema === 'wings-audit/v2' && typeof line.recordHash === 'string'));
   } finally {
     await transport.dispose();
     await fs.rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });

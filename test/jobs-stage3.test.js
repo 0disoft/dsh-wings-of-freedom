@@ -90,6 +90,7 @@ test('job manager queues within concurrency, persists metadata, and paginates th
   let secondStarted = false;
   t.after(() => { for (const gate of gates) gate.resolve(); });
   const manager = createJobManager({ root, instance: 'inst-a', concurrency: 1, logger: quietLogger });
+  assert.equal(manager.leaseMs, 30000);
   const runner = (index) => async ({ job, emit }) => {
     if (index === 0) for (let i = 0; i < 420; i += 1) emit({ type: 'tick', i });
     if (index === 1) secondStarted = true;
@@ -117,6 +118,10 @@ test('job manager queues within concurrency, persists metadata, and paginates th
   assert.deepEqual(meta.scope, { instance: 'inst-a', workspace: 'ws-1' });
   assert.equal(meta.lane, 'job');
   assert.equal(meta.pid, process.pid);
+  assert.equal(meta.fencingToken, 1);
+  assert.equal(meta.lease.pid, process.pid);
+  assert.equal(meta.lease.token, meta.fencingToken);
+  assert.ok(Date.parse(meta.lease.expiresAt) > Date.parse(meta.lease.heartbeatAt));
   assert.ok(meta.createdAt && meta.updatedAt);
   assert.deepEqual(meta.budget, { generations: 2, population: 2, maxTargetCalls: 5, concurrency: 1 });
   assert.equal(await fs.stat(path.join(root, 'jobs')).then(() => true, () => false), false);
@@ -218,6 +223,8 @@ test('stale job metadata reconciles as interrupted and pruneJobs protects live j
   const job = await manager.getJob('stale-job');
   assert.equal(job.status, 'error');
   assert.equal(job.interrupted, true);
+  assert.equal(job.fencingToken, 1);
+  assert.equal(job.lease, null);
   assert.match(job.error, /interrupted/);
   const events = await manager.getJobEvents('stale-job');
   assert.equal(events.events.at(-1).type, 'job-interrupted');

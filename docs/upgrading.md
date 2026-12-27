@@ -1,5 +1,110 @@
 # Upgrading
 
+## v2.0.0 Stage 5 — durable state plane and tamper-evident audit ledger
+
+Stage 5 moves events, metrics, scope limits, job leases, instance presence, and
+audit integrity onto durable state on top of Store v2. It completes the five
+v2.0.0 stages; the package version is 2.0.0 while the release remains untagged
+until you cut one. Existing memory-only event/limit state cannot be carried
+over: at cutover the durable event sequence and quota counters start fresh.
+
+- Durable state lives under `<root>/store/v2/state/` with a `wings-state/v2`
+  manifest (`events/`, `limits/`, `instances/`, `jobs/`, `metrics/`).
+  `lib/state/core.js` provides synchronous cross-process state locks, atomic
+  JSON writes, fsynced JSONL appends, manifest initialization, and `verifyState`.
+- `lib/events.js` is now event bus v2 (`wings-event/v2`, metrics
+  `wings-metrics/v2`). With a data root, events append to
+  `state/events/<instance>.events.jsonl`, `seq` is allocated under a state lock
+  and shared across buses/processes, snapshots write every `snapshotEvery`
+  events/`flush()`/`dispose()`, and seq/cursor/ring/metrics survive restart.
+  `history`/`replay`/`metrics` refresh from durable state. SSE responses add
+  `x-wings-durable`, `x-wings-state-schema`, and `x-wings-event-schema`;
+  `/metrics` JSON carries durable state metadata. Without a root (or with
+  `durable:false`) the bus remains memory-only.
+- Scope limits are durable (`wings-limits/v2`) under
+  `state/limits/<instance>.json`: token buckets, fixed windows, request/run
+  reservations, and recent limit events are read-modify-written under a state
+  lock, so counters and reservations are shared across managers/processes and
+  survive restart. Dead-pid and TTL-expired reservations are pruned on access.
+  `reset()` explicitly clears durable state; runtime disposal preserves it.
+  `GET /api/v2/limits` returns `durable`, `memory:false`, and `state` metadata.
+- Jobs keep `wings-job/v2` and add `lease`
+  (`owner`/`pid`/`token`/`acquiredAt`/`expiresAt`/`heartbeatAt`) plus a
+  monotonically increasing `fencingToken`. Running jobs renew their lease with
+  a heartbeat timer (`leaseMs` default 30000); stale/expired or dead-owner jobs
+  are reclaimed as interrupted with an incremented fencing token, and writes
+  from a stale owner are fenced from overwriting newer state or journals.
+  `createJobManager` exposes `dispose()` to clear timers.
+- Instances keep the in-memory runtime registry and additionally write durable
+  presence (`wings-instance/v2`) under `state/instances/<id>.json` with pid,
+  root, active flag, heartbeat, and start/stop timestamps; runtime attach writes
+  and renews it and dispose marks it inactive.
+- Audit logs become `wings-audit/v2`: every JSONL record keeps its existing
+  flattened fields and adds `schema`, `chainId`, `seq`, `prevHash`, and
+  `recordHash`. Per-log/scope head checkpoints live under `audit/ledger/` and
+  survive rotation. `verifyAuditLedger(root, { log, scope })` detects hash
+  mismatches, seq gaps, missing/corrupt heads, and truncated tails. Runtime
+  `readAuditLog` reads only v2 records by default (raw legacy rows require
+  `includeLegacy` for diagnostics); `/audit` returns `ledger` verification
+  metadata; doctor adds an `audit-ledger` check. `migrateAuditLedger(root)`
+  imports raw legacy JSONL with `legacy:true`, starting the chain at import;
+  bad rows are reported and repeated runs are idempotent.
+- Backup v3 now includes `<root>/store/v2/state` as `state/...` entries and
+  restores the state directory alongside the generation, with staging and
+  rollback on failure. `verify-store`, preflight, and doctor check the state
+  manifest and state JSON/JSONL files. `dsh-wings export --legacy [--out FILE]`
+  summarizes durable state, event cursors, limits, audit heads/legacy files,
+  and instances for rollback.
+
+### Procedure
+
+1. Stop the host and finish or cancel queued/running jobs.
+2. On the 1.9.0 tree, take a v2 rollback backup with
+   `dsh-wings backup --out ~/wings-pre-2.0.0-v2.json`. From a Stage 4 root,
+   take a current v3 backup before cutting over state.
+3. Preview the complete migration:
+
+   ```sh
+   dsh-wings migrate --root ~/.dsh/wings --to v3 --store --state --dry-run
+   ```
+
+   The preview reports legacy file counts, audit rows that will be imported into
+   the v2 chain, and missing state manifest/directories without writing.
+4. Run the migration:
+
+   ```sh
+   dsh-wings migrate --root ~/.dsh/wings --to v3 --store --state
+   ```
+
+   It imports legacy domains and audit JSONL into one generation/state
+   transaction path, writes a v3 backup before state conversion, upgrades
+   run/profile/job/extension/pack records, initializes
+   `store/v2/state/manifest.json`, and leaves the old root for rollback. Running
+   it again on an already migrated root returns `already:true` without changing
+   the generation.
+5. Verify and start the new runtime:
+
+   ```sh
+   dsh-wings verify-store --root ~/.dsh/wings
+   dsh-wings preflight --root ~/.dsh/wings
+   dsh-wings doctor --root ~/.dsh/wings
+   ```
+
+   `verify-store` checks the Store v2 manifest, generation hashes, and durable
+   state; preflight/doctor report `store`, `state`, and `audit-ledger` checks.
+
+### Rollback
+
+Before rolling back to 1.9.0, optionally export a summary with
+`dsh-wings export --legacy --out wings-legacy-state.json`. Stop the host,
+reinstall 1.9.0, restore the pre-upgrade v2 backup or the untouched old root,
+and do not start 1.9.0 against a root whose only data is Store v2/state. Durable
+state, event cursors, quota counters, job leases, and audit chains are not
+readable by 1.9.0; accepted rollback loses state/audit history created after
+cutover. Within v2.0.0, restore a v3 backup with `dsh-wings restore --file
+<bundle> --overwrite --backup-out <safety.json>` (or `--dry-run` first); this
+replaces both the generation and the durable state directory atomically.
+
 ## v2.0.0 Stage 4 — transactional Store v2 and Backup v3
 
 Stage 4 moves runs, profiles, jobs, extensions, packs, and audit logs into
@@ -433,7 +538,8 @@ This tree ships the first breaking stage of the v2.0.0 transition:
   report usage and per-scope requests; the panel scope editor edits limit
   fields and shows current usage. Counters and job reservations are held in
   process memory only and reset on restart; no files or data schemas change,
-  and 1.4 ignores the new fields/routes. To roll back, remove the optional
+  and 1.4 ignores the new fields/routes (superseded in 2.0.0 Stage 5: limits
+  are durable under `store/v2/state/`). To roll back, remove the optional
   `limits` fields from scopes/policy packs (or restore the previous
   `wings.config.json` snapshot); leftover fields are harmless to 1.5.
 
@@ -484,7 +590,9 @@ This tree ships the first breaking stage of the v2.0.0 transition:
   `wings-kernel transform` adds `requestId`. Events, metrics, replay
   buffers, and SSE queues are process-memory only and are cleared on dispose
   or restart; existing polling routes, audit files, and job journals are
-  unchanged. Rolling back to 1.6 ignores the new routes/headers/fields with no
+  unchanged (superseded in 2.0.0 Stage 5: event bus v2 persists events,
+  metrics, and snapshots under `store/v2/state/`). Rolling back to 1.6
+  ignores the new routes/headers/fields with no
   data loss and no migration.
 
 - Since 1.6.0 evaluation adds `lib/eval-harness.js`,

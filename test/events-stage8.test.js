@@ -14,7 +14,9 @@ import {
   renderPrometheusMetrics,
   EVENT_SCHEMA,
   METRICS_SCHEMA,
+  EVENT_BUS_VERSION,
 } from '../lib/events.js';
+import { STATE_SCHEMA } from '../lib/state/core.js';
 import { attach } from '../lib/runtime.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { createLimitManager } from '../lib/limits.js';
@@ -192,7 +194,18 @@ async function openSseMock(routes, { query = '', writeOk = false } = {}) {
 }
 
 test('event bus keeps a bounded monotonic ring, filters, and replays available ranges', async () => {
+  assert.equal(EVENT_SCHEMA, 'wings-event/v2');
+  assert.equal(METRICS_SCHEMA, 'wings-metrics/v2');
+  assert.equal(EVENT_BUS_VERSION, 2);
+  assert.equal(STATE_SCHEMA, 'wings-state/v2');
   const bus = createEventBus({ instance: 'alpha', limit: 3, now: () => 1700000000000 });
+  assert.equal(bus.durable, false);
+  assert.equal(bus.ready, true);
+  assert.equal(bus.root, null);
+  assert.equal(bus.state.durable, false);
+  assert.equal(bus.state.schema, STATE_SCHEMA);
+  assert.equal(bus.state.busVersion, EVENT_BUS_VERSION);
+  assert.equal(bus.state.files, null);
   const matched = [];
   const off = bus.subscribe((event) => matched.push(event.seq), { scope: 'agent:a' });
   bus.publish('request.matched', { requestId: 'r1', scope: 'agent-a', scopeLevel: 'agent', context: { agent: 'a' } });
@@ -235,12 +248,23 @@ test('event bus keeps a bounded monotonic ring, filters, and replays available r
   assert.equal(replay.oldestSeq, 4);
   assert.equal(replay.latestSeq, 6);
   assert.equal(replay.nextCursor, 6);
+  assert.equal(replay.busVersion, EVENT_BUS_VERSION);
+  assert.equal(replay.durable, false);
+  assert.equal(replay.stateSchema, STATE_SCHEMA);
+  assert.equal(replay.state.schema, STATE_SCHEMA);
+  assert.equal(replay.state.cursor, 6);
   const recent = bus.replay(4);
   assert.deepEqual(recent.events.map((event) => event.seq), [5, 6]);
   assert.equal(recent.truncated, false);
 
   const metrics = bus.metrics();
   assert.equal(metrics.schema, METRICS_SCHEMA);
+  assert.equal(metrics.busVersion, EVENT_BUS_VERSION);
+  assert.equal(metrics.durable, false);
+  assert.equal(metrics.stateSchema, STATE_SCHEMA);
+  assert.equal(metrics.state.schema, STATE_SCHEMA);
+  assert.equal(metrics.events.durable, false);
+  assert.equal(metrics.events.stateSchema, STATE_SCHEMA);
   assert.equal(metrics.requests.total, 2);
   assert.equal(metrics.requests.completed, 1);
   assert.equal(metrics.requests.inFlight, 1);
@@ -341,6 +365,7 @@ test('prometheus and SSE formatters carry metrics, labels, and event envelopes',
   assert.match(text, /wings_scope_requests_total\{scope="agent-a"\} 1/);
   assert.match(text, /wings_scope_elapsed_seconds_count\{scope="agent-a"\} 1/);
   assert.match(text, /wings_events_published_total 6/);
+  assert.match(text, /wings_events_durable 0/);
   const escaped = renderPrometheusMetrics({ ...bus.metrics(), scopes: { 'weird"scope': { requests: 1, bytes: {}, elapsed: {} } } });
   assert.match(escaped, /wings_scope_requests_total\{scope="weird\\"scope"\} 1/);
   const event = bus.events[0];
@@ -602,7 +627,12 @@ test('metrics and audit routes expose Prometheus, JSON, job counters, and cursor
   assert.equal(json.status, 200);
   assert.equal(json.wire.ok, true);
   assert.equal(json.wire.requests.total, 2);
+  assert.equal(json.wire.durable, handle.events.durable);
+  assert.equal(json.wire.stateSchema, STATE_SCHEMA);
+  assert.equal(json.wire.state.schema, STATE_SCHEMA);
+  assert.equal(json.wire.busVersion, EVENT_BUS_VERSION);
   assert.equal(json.wire.value.schema, METRICS_SCHEMA);
+  assert.equal(json.wire.value.durable, handle.events.durable);
   assert.equal(json.wire.value.requests.total, 2);
   assert.equal(json.wire.value.requests.completed, 2);
   assert.ok(json.wire.value.scopes['instance-default']);
@@ -659,6 +689,10 @@ test('SSE route replays by cursor and Last-Event-ID, filters scopes, streams liv
   assert.match(scoped.headers.get('content-type'), /text\/event-stream/);
   assert.equal(scoped.headers.get('x-wings-slow-consumer'), 'disconnect');
   assert.equal(scoped.headers.get('x-wings-instance'), 'default');
+  assert.equal(scoped.headers.get('x-wings-durable'), String(handle.events.durable));
+  assert.equal(scoped.headers.get('x-wings-state-schema'), STATE_SCHEMA);
+  assert.equal(scoped.headers.get('x-wings-event-schema'), EVENT_SCHEMA);
+  assert.ok(scoped.headers.get('x-wings-cursor'));
   const scopedFrames = await readSseUntil(scoped, (frame) => frame.event === 'response.completed' && frame.data.requestId === idA);
   assert.ok(scopedFrames.some((frame) => frame.event === 'request.matched' && frame.data.requestId === idA));
   assert.ok(scopedFrames.every((frame) => frame.data.context?.agent === 'agent-a'));
@@ -706,6 +740,9 @@ test('SSE route enforces slow-consumer disconnect and drop-oldest policies', asy
   });
   const one = await openSseMock(disconnectRoutes, { writeOk: false });
   assert.equal(one.res.headers['x-wings-slow-consumer'], 'disconnect');
+  assert.equal(one.res.headers['x-wings-durable'], 'false');
+  assert.equal(one.res.headers['x-wings-state-schema'], STATE_SCHEMA);
+  assert.equal(one.res.headers['x-wings-event-schema'], EVENT_SCHEMA);
   assert.equal(disconnectBus.subscriberCount, 1);
   disconnectBus.publish('retry', { requestId: 'a' });
   disconnectBus.publish('retry', { requestId: 'b' });

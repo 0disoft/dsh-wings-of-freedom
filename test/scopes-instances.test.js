@@ -15,6 +15,15 @@ import {
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { readAuditLog, listAuditScopes } from '../lib/audit.js';
 import { ARM_SECTION_NAME, armSectionName, attachArmSection, armSectionStatus, createArm } from '../lib/arm.js';
+import {
+  INSTANCE_SCHEMA,
+  heartbeatInstance,
+  instancePresencePath,
+  listInstancePresence,
+  readInstancePresence,
+  removeInstancePresence,
+  writeInstancePresence,
+} from '../lib/state/instances.js';
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 const jsonResponse = () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
@@ -290,4 +299,165 @@ test('arm section names isolate additional runtime instances', async (t) => {
 
 test('default runtime registry remains exported', () => {
   assert.equal(typeof runtimeRegistry.list, 'function');
+});
+
+
+test('durable instance presence tracks createInstance, heartbeat, update, and dispose', async (t) => {
+  const rootA = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-presence-a-'));
+  const rootB = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-presence-b-'));
+  t.after(() => Promise.all([
+    fs.rm(rootA, { recursive: true, force: true }),
+    fs.rm(rootB, { recursive: true, force: true }),
+  ]));
+  const registry = createInstanceRegistry();
+  const alpha = createInstance({ id: 'alpha', root: rootA, config: { audit: false }, target: { fetch: async () => jsonResponse() }, registry });
+  const beta = createInstance({ id: 'beta', root: rootB, config: { audit: false }, target: { fetch: async () => jsonResponse() }, registry });
+  t.after(() => {
+    if (registry.get('alpha')) alpha.dispose();
+    if (registry.get('beta')) beta.dispose();
+  });
+
+  const record = readInstancePresence(rootA, 'alpha');
+  assert.equal(record.schema, INSTANCE_SCHEMA);
+  assert.equal(record.schema, 'wings-instance/v2');
+  assert.equal(record.version, 2);
+  assert.equal(record.id, 'alpha');
+  assert.equal(record.instanceId, 'alpha');
+  assert.equal(record.root, path.resolve(rootA));
+  assert.equal(record.pid, process.pid);
+  assert.equal(record.active, true);
+  assert.equal(record.stoppedAt, null);
+  for (const field of ['createdAt', 'updatedAt', 'heartbeatAt', 'startedAt']) {
+    assert.equal(Number.isFinite(Date.parse(record[field])), true, field);
+  }
+  assert.deepEqual(listInstancePresence(rootA).map((row) => row.id), ['alpha']);
+  assert.deepEqual(listInstancePresence(rootA, { root: rootA }).map((row) => row.id), ['alpha']);
+  assert.deepEqual(listInstancePresence(rootA, { root: rootB }), []);
+  assert.deepEqual(listInstancePresence(rootB, { root: rootB }).map((row) => row.id), ['beta']);
+  assert.equal(Array.isArray(readInstancePresence(rootA)), true);
+  assert.equal(readInstancePresence(rootA, 'missing'), null);
+
+  const before = record.heartbeatAt;
+  await wait(5);
+  const beat = heartbeatInstance(rootA, 'alpha', { note: 'tick' });
+  assert.equal(beat.schema, INSTANCE_SCHEMA);
+  assert.equal(beat.note, 'tick');
+  assert.notEqual(beat.heartbeatAt, before);
+  assert.equal(Date.parse(beat.heartbeatAt) >= Date.parse(before), true);
+  assert.equal(readInstancePresence(rootA, 'alpha').heartbeatAt, beat.heartbeatAt);
+  assert.equal(heartbeatInstance(rootA, 'missing'), null);
+  assert.equal(heartbeatInstance(rootA, ''), null);
+
+  registry.update('alpha', { active: false });
+  const stopped = readInstancePresence(rootA, 'alpha');
+  assert.equal(stopped.active, false);
+  assert.equal(typeof stopped.stoppedAt, 'string');
+  registry.update('alpha', { active: true });
+  const running = readInstancePresence(rootA, 'alpha');
+  assert.equal(running.active, true);
+  assert.equal(running.stoppedAt, null);
+
+  const paused = heartbeatInstance(rootA, 'alpha', { active: false });
+  assert.equal(paused.active, false);
+  assert.equal(typeof paused.stoppedAt, 'string');
+  const resumed = heartbeatInstance(rootA, 'alpha', { active: true });
+  assert.equal(resumed.active, true);
+  assert.equal(resumed.stoppedAt, null);
+
+  alpha.dispose();
+  assert.equal(readInstancePresence(rootA, 'alpha'), null);
+  assert.deepEqual(listInstancePresence(rootA), []);
+  assert.equal(readInstancePresence(rootB, 'beta').id, 'beta');
+  beta.dispose();
+  assert.equal(readInstancePresence(rootB, 'beta'), null);
+});
+
+test('instance presence helpers validate records, repair corrupt files, and support unsafe ids', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-presence-helpers-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  assert.throws(() => writeInstancePresence(root, {}), /requires an id/);
+  assert.throws(() => writeInstancePresence(root, { id: '   ' }), /requires an id/);
+  assert.equal(removeInstancePresence(root, 'absent'), false);
+  assert.equal(heartbeatInstance(root, 'absent'), null);
+
+  const written = writeInstancePresence(root, {
+    id: 'gamma',
+    instanceId: 'gamma-1',
+    root,
+    pid: 4242,
+    active: true,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    startedAt: '2025-01-01T00:00:01.000Z',
+  });
+  assert.equal(written.schema, 'wings-instance/v2');
+  assert.equal(written.instanceId, 'gamma-1');
+  assert.equal(written.pid, 4242);
+  assert.equal(written.createdAt, '2025-01-01T00:00:00.000Z');
+  assert.equal(written.startedAt, '2025-01-01T00:00:01.000Z');
+  assert.equal(written.stoppedAt, null);
+  assert.deepEqual(readInstancePresence(root, 'gamma'), written);
+  assert.equal(removeInstancePresence(root, 'gamma'), true);
+  assert.equal(readInstancePresence(root, 'gamma'), null);
+  assert.equal(removeInstancePresence(root, 'gamma'), false);
+
+  const corruptFile = instancePresencePath(root, 'broken');
+  await fs.mkdir(path.dirname(corruptFile), { recursive: true });
+  await fs.writeFile(corruptFile, '{broken');
+  assert.equal(readInstancePresence(root, 'broken'), null);
+  assert.deepEqual(listInstancePresence(root), []);
+  assert.equal(heartbeatInstance(root, 'broken'), null);
+  const repaired = writeInstancePresence(root, { id: 'broken', root });
+  assert.equal(readInstancePresence(root, 'broken').schema, INSTANCE_SCHEMA);
+  assert.equal(repaired.id, 'broken');
+
+  const unsafeId = 'team/a b';
+  writeInstancePresence(root, { id: unsafeId, root });
+  assert.equal(readInstancePresence(root, unsafeId).id, unsafeId);
+  assert.ok(listInstancePresence(root).some((row) => row.id === unsafeId));
+  assert.equal(path.basename(instancePresencePath(root, unsafeId)).startsWith('x-'), true);
+  assert.equal(removeInstancePresence(root, unsafeId), true);
+});
+
+test('registerInstance and registry lifecycle keep presence consistent with memory entries', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-presence-registry-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const registry = createInstanceRegistry();
+  let disposed = 0;
+  const handle = { instanceId: 'default', dispose() { disposed += 1; } };
+  registerInstance('default', { handle, root, active: true }, { registry });
+  const record = readInstancePresence(root, 'default');
+  assert.equal(record.instanceId, 'default');
+  assert.equal(record.root, path.resolve(root));
+  assert.equal(registry.list().find((item) => item.id === 'default').active, true);
+
+  await wait(5);
+  registry.update('default', { hub: { ok: true } });
+  const updated = readInstancePresence(root, 'default');
+  assert.equal(Date.parse(updated.heartbeatAt) >= Date.parse(record.heartbeatAt), true);
+  assert.equal(updated.createdAt, record.createdAt);
+  assert.equal(updated.startedAt, record.startedAt);
+  assert.equal(registry.get('default').hub.ok, true);
+
+  assert.equal(registry.remove('default', { other: true }), false);
+  assert.equal(readInstancePresence(root, 'default').id, 'default');
+  assert.equal(registry.dispose('default'), true);
+  assert.equal(disposed, 1);
+  assert.equal(readInstancePresence(root, 'default'), null);
+
+  registerInstance('again', { handle: { dispose() { disposed += 1; } }, root }, { registry });
+  assert.equal(readInstancePresence(root, 'again').id, 'again');
+  registry.clear();
+  assert.equal(readInstancePresence(root, 'again'), null);
+  assert.equal(disposed, 2);
+  assert.equal(registry.size, 0);
+
+  const memory = createInstanceRegistry();
+  const memHandle = { dispose() {} };
+  memory.register('mem', { handle: memHandle });
+  assert.equal(memory.get('mem').handle, memHandle);
+  assert.equal(memory.update('mem', { tag: 'x' }).tag, 'x');
+  assert.equal(memory.remove('mem'), true);
+  assert.equal(memory.get('mem'), null);
+  assert.equal(memory.remove('mem'), false);
+  assert.equal(memory.dispose('mem'), false);
 });

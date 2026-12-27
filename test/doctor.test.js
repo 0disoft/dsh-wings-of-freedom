@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectDoctor, renderDoctor, DOCTOR_VERSION } from '../lib/doctor.js';
+import { migrateAuditLedger } from '../lib/audit-ledger.js';
 import { seedStore } from '../scripts/test-store-fixture.mjs';
 
 const PLUGIN_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -114,12 +115,39 @@ test('doctor counts injections, retries and gate audit lines', async () => {
     'audit/live-requests.jsonl': `${live.map((line) => JSON.stringify(line)).join('\n')}\n`,
     'audit/gate-audit.jsonl': `${JSON.stringify({ allow: true, code: 'allow-private-target' })}\n${JSON.stringify({ allow: false, code: 'deny-target:api.example.com' })}\n`,
   });
+  await migrateAuditLedger(root);
   const report = await collectDoctor({ root, pluginRoot, env: {} });
   assert.deepEqual(report.stats, { injected: 1, retries: 2, recovered: 1, audit: 2 });
   assert.equal(report.checks.find((check) => check.id === 'live').level, 'ok');
   assert.match(report.checks.find((check) => check.id === 'retry').detail, /2 次触发，1 次拉回/);
   assert.match(report.checks.find((check) => check.id === 'audit').detail, /拦截 1 条/);
+  assert.equal(report.checks.find((check) => check.id === 'audit-ledger').level, 'ok');
+  assert.match(report.checks.find((check) => check.id === 'audit-ledger').detail, /校验通过/);
   assert.match(renderDoctor(report), /真的在注入/);
+});
+
+test('doctor warns on unmigrated legacy audit rows and fails on ledger tampering', async () => {
+  const pluginRoot = await fakePlugin();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-ledger-'));
+  await seedStore(root, {
+    'audit/gate-audit.jsonl': `${JSON.stringify({ at: '2026-10-28T00:00:00.000Z', allow: true, debug: 'matched' })}\n`,
+  });
+  const legacy = await collectDoctor({ root, pluginRoot, env: {} });
+  const legacyCheck = legacy.checks.find((check) => check.id === 'audit-ledger');
+  assert.equal(legacyCheck.level, 'warn');
+  assert.match(legacyCheck.detail, /未迁移/);
+
+  await migrateAuditLedger(root);
+  const migrated = await collectDoctor({ root, pluginRoot, env: {} });
+  assert.equal(migrated.checks.find((check) => check.id === 'audit-ledger').level, 'ok');
+  assert.equal(migrated.ok, true);
+
+  await seedStore(root, { 'audit/ledger/gate-audit.jsonl.head.json': '{broken' });
+  const tampered = await collectDoctor({ root, pluginRoot, env: {} });
+  const tamperedCheck = tampered.checks.find((check) => check.id === 'audit-ledger');
+  assert.equal(tamperedCheck.level, 'fail');
+  assert.match(tamperedCheck.detail, /校验失败/);
+  assert.ok(tampered.next.some((line) => /审计账本校验失败/.test(line)));
 });
 
 test('doctor fails when the plugin directory is wrong', async () => {

@@ -8,6 +8,7 @@
  *   dsh-wings run      --goal "..." [--backend auto|openai|ollama|offline] [--base-url URL] [--model M] [--api-key K]
  *   dsh-wings status   [--run RUNID] [--root DIR]
  *   dsh-wings export   --run RUNID [--format markdown|jsonl|json]
+ *   dsh-wings export   --legacy [--out FILE]
  *   dsh-wings prune    [--runs|--profiles|--jobs] [--keep N] [--days D] [--max-bytes B] [--dry-run] [--stale-claims]
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
@@ -35,6 +36,7 @@ import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
 import { BACKUP_VERSION, exportBackup, restoreBackup } from '../lib/backup.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { verifyStore } from '../lib/store-v2.js';
+import { verifyState } from '../lib/state/core.js';
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
@@ -47,7 +49,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
 import { attach } from '../lib/runtime.js';
-import { migrateRoot } from '../lib/migrate.js';
+import { exportLegacyState, migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyContext, parseScopeSelector, planPolicy } from '../lib/policy-plan.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { writePolicyLock } from '../lib/policy-lock.js';
@@ -288,7 +290,17 @@ async function main() {
     }
     case 'export': {
       const runId = f.run || f.runId;
-      if (!runId) throw new Error('missing --run (run id)');
+      if (!runId) {
+        if (!bool(f.legacy, false)) throw new Error('missing --run (run id); use --legacy to summarize durable state for rollback');
+        const payload = await exportLegacyState({ root: root(), env: process.env });
+        if (typeof f.out === 'string') {
+          const body = `${JSON.stringify(payload, null, 2)}\n`;
+          await fs.writeFile(path.resolve(f.out), body, 'utf8');
+          out({ wrote: path.resolve(f.out), bytes: Buffer.byteLength(body), schema: payload.schema, root: payload.root });
+        } else out(payload);
+        return;
+      }
+      if (bool(f.legacy, false)) throw new Error('--legacy cannot be combined with --run');
       const format = f.format || 'markdown';
       const body = await exportRun(root(), runId, format);
       if (f.out) {
@@ -366,8 +378,10 @@ async function main() {
     case 'verify-store': {
       const rootDir = root();
       const result = await verifyStore(rootDir, { deep: !bool(f.shallow, false) });
-      out({ root: rootDir, ...result });
-      if (!result.ok) process.exitCode = 1;
+      const state = verifyState(rootDir);
+      const ok = result.ok && state.ok;
+      out({ root: rootDir, ...result, ok, state });
+      if (!ok) process.exitCode = 1;
       return;
     }
     case 'preflight':
@@ -400,6 +414,7 @@ async function main() {
         streamV3: bool(f.streamV3, false),
         to: f.to === undefined ? undefined : (f.to === true ? true : String(f.to)),
         store: bool(f.store, false),
+        state: bool(f.state, false),
       });
       out(result);
       if (!result.ok) process.exitCode = 1;
@@ -858,6 +873,7 @@ async function main() {
           '  run      --goal "..."          run evolution (--backend offline for prompt-only)',
           '  status   [--run ID]            list or read run history',
           '  export   --run ID [--out F]    export report/corpus/best',
+          '  export   --legacy [--out F]    summarize durable state, cursors, limits, audit, and instances for rollback',
           '  prune    [--runs|--profiles|--jobs] apply keep/day/byte retention (--dry-run previews)',
           '           [--stale-claims]       recover stale runs/<id>/.claim files (--claim-age-minutes N)',
           '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
@@ -869,6 +885,7 @@ async function main() {
           '  verify-store [--root DIR]      verify the Store v2 manifest and generation file hashes',
           '  migrate  [--root DIR] [--dry-run] convert config to wings.config.json v3',
           '           [--to v3] [--store]    migrate legacy data into Store v2 and upgrade runs/profiles/jobs/extensions/packs',
+          '           [--state]              import legacy audit into the v2 ledger and initialize state manifest/dirs',
           '           [--research-arms] map legacy strategies to research:<arm>',
           '           [--stream-v3] convert flat gate.stream keys to the v3 nested schema',
           '  upgrade  [--profile P]         read-only upgrade preflight (--dry-run accepted; --json for schema)',

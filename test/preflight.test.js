@@ -11,6 +11,7 @@ import { TESTED_NODE_MAJORS, SUPPORTED_DSH_VERSIONS } from '../lib/support.js';
 import { INDEX_VERSION } from '../lib/index-file.js';
 import { RUN_SCHEMA_VERSION } from '../lib/store.js';
 import { seedStore, storeDataPath } from '../scripts/test-store-fixture.mjs';
+import { initState, statePath, writeStateJsonSync } from '../lib/state/core.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(rootDir, 'bin', 'wings.js');
@@ -218,4 +219,54 @@ test('upgrade CLI reports WINGS_ROOT provenance instead of explicit', async (t) 
   const report = JSON.parse(result.stdout);
   assert.equal(report.config.root.path, root);
   assert.equal(report.config.root.source, 'env:WINGS_ROOT');
+});
+
+test('preflight verifies the durable state manifest and reports missing or invalid state', async (t) => {
+  const root = await tmp('wings-preflight-state-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const fresh = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(fresh).state, 'ok');
+  assert.match(fresh.checks.find((check) => check.id === 'state').detail, /no durable state yet/);
+  assert.equal(fresh.state.present, false);
+
+  await seedStore(root, { 'scope.txt': 'example.com\n' });
+  await initState(root);
+  const initialized = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(initialized).state, 'ok');
+  assert.match(initialized.checks.find((check) => check.id === 'state').detail, /wings-state\/v2 manifest verified/);
+  assert.equal(initialized.state.manifest.schema, 'wings-state/v2');
+  assert.equal(initialized.ok, true);
+
+  await fs.rm(path.join(root, 'store', 'v2', 'state', 'metrics'), { recursive: true, force: true });
+  const missingDir = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(missingDir).state, 'warn');
+  assert.match(missingDir.checks.find((check) => check.id === 'state').detail, /missing state dirs: metrics/);
+  assert.ok(missingDir.next.some((item) => /migrate --root .* --to v3 --state/.test(item)));
+  assert.equal(missingDir.ok, true);
+  await initState(root);
+
+  const manifestFile = statePath(root, 'manifest.json');
+  const original = await fs.readFile(manifestFile, 'utf8');
+  await fs.writeFile(manifestFile, JSON.stringify({ schema: 'wings-state/v1', version: 1 }), 'utf8');
+  const badSchema = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(badSchema).state, 'fail');
+  assert.equal(badSchema.ok, false);
+  assert.match(badSchema.checks.find((check) => check.id === 'state').detail, /wings-state\/v2/);
+
+  await fs.writeFile(manifestFile, '{broken', 'utf8');
+  const corrupt = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(corrupt).state, 'fail');
+  assert.match(corrupt.checks.find((check) => check.id === 'state').detail, /not valid JSON/);
+
+  await fs.rm(manifestFile, { force: true });
+  await writeStateJsonSync(root, 'limits/default.json', { schema: 'wings-limits/v2', instance: 'default' });
+  const missingManifest = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(missingManifest).state, 'warn');
+  assert.match(missingManifest.checks.find((check) => check.id === 'state').detail, /state manifest is missing/);
+  assert.ok(missingManifest.next.some((item) => /migrate --root .* --to v3 --state/.test(item)));
+
+  await fs.writeFile(manifestFile, original, 'utf8');
+  const healed = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(healed).state, 'ok');
+  assert.equal(healed.ok, true);
 });

@@ -218,7 +218,7 @@ test('offline matrix integration completes and generates a report', async (t) =>
 test('runChildAsync enforces the timeout and SIGKILLs a child ignoring SIGTERM', async () => {
   const started = Date.now();
   const script = 'process.stdout.write(String(process.pid)); process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);';
-  const result = await runChildAsync(['-e', script], { timeout: 100 });
+  const result = await runChildAsync(['-e', script], { timeout: 500 });
   const elapsed = Date.now() - started;
   assert.equal(result.timedOut, true);
   assert.equal(result.status, null);

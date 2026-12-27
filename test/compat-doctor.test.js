@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectDoctor, renderDoctor, PLUGIN_PACKAGE } from '../lib/doctor.js';
+import { migrateAuditLedger } from '../lib/audit-ledger.js';
 import { seedStore } from '../scripts/test-store-fixture.mjs';
 
 const PLUGIN_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -48,6 +49,7 @@ async function fakeProfile({ declare = false, bundled = declare } = {}) {
 /** 造一份 gate-audit.jsonl。 */
 async function fakeAudit(root, lines) {
   await seedStore(root, { 'audit/gate-audit.jsonl': `${lines.map((line) => JSON.stringify(line)).join('\n')}\n` });
+  await migrateAuditLedger(root);
 }
 
 const byId = (report, id) => report.checks.find((check) => check.id === id);

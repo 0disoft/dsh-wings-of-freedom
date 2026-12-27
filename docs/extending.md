@@ -27,7 +27,11 @@ Only the exports listed here are covered by the version policy below.
 | `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
 | `lib/stream.js` | `createSseParser`, `createStreamCollector`, `parseSseText`, `observeResponse` | follows package version |
 | `lib/pipeline.js` | `STREAM_RETRY_MODES`, `STREAM_DEFAULTS`, `normalizeStreamConfig`, `streamRetryEnabled`, `createStreamInspector`, `observeResponseStream`, `draftResponse`, `streamObservationOf`, `createNodeStreamObserver` | follows package version |
-| `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | follows package version |
+| `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `LIMITS_SCHEMA`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | `wings-limits/v2` |
+| `lib/events.js` | `EVENT_SCHEMA`, `METRICS_SCHEMA`, `EVENT_BUS_VERSION`, `EventBus`, `createEventBus`, `publishEvent`, `formatEventSse`, `renderPrometheusMetrics` | `2` (`wings-event/v2`, `wings-metrics/v2`) |
+| `lib/audit-ledger.js` | `AUDIT_SCHEMA`, `AUDIT_LEDGER_SCHEMA`, `AUDIT_FILES`, `buildAuditRecord`, `verifyAuditLedger`, `migrateAuditLedger` | `2` (`wings-audit/v2`) |
+| `lib/state/core.js` | `STATE_SCHEMA`, `STATE_VERSION`, `stateRoot`, `statePath`, `initState`, `ensureStateManifestSync`, `withStateLockSync`, `readStateJsonSync`, `writeStateJsonSync`, `updateStateJsonSync`, `appendStateLineSync`, `verifyState` | `2` (`wings-state/v2`) |
+| `lib/state/instances.js` | `INSTANCE_SCHEMA`, `INSTANCE_VERSION`, `readInstancePresence`, `writeInstancePresence`, `heartbeatInstance`, `removeInstancePresence`, `listInstancePresence` | `2` (`wings-instance/v2`) |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend`, `activate` | example |
@@ -574,7 +578,15 @@ result includes:
   all sessions in that workspace, and a wildcard rule like `agent:team-*` keeps
   one budget per matched agent id.
 
-`createLimitManager({ instance, now, logger })` keeps process-memory state:
+`createLimitManager({ instance, root, durable, now, logger, requestReservationTtlMs, runReservationTtlMs })`
+keeps per-scope state. With `root` (and `durable !== false`) it persists
+`wings-limits/v2` state under `<root>/store/v2/state/limits/<instance>.json`
+using synchronous state locks and atomic rewrites, so token buckets, window
+counters, request/run reservations, and recent events are shared across managers
+and processes and survive restart. Without `root`, or with `durable:false`, it
+keeps the original process-memory behavior. Dead-pid or TTL-expired reservations
+are pruned on access. `manager.durable`, `statePath`, `stateSchema`,
+`stateInfo()`, and `refresh()` expose durable metadata. The limit semantics are:
 
 - `requestsPerMinute`: continuous token bucket with capacity equal to the
   limit, refilled at `limit / 60000` tokens per ms. A denied request reports
@@ -600,8 +612,11 @@ retryAfter, violations, denyMode, message }` and records a recent event. On
 success it returns a reservation with `release()`, `chargeBytes(n)`,
 `recordTargetCall()`, and a `bytes` getter. `usageFor(scopeState)` and
 `usageAll()` report current usage; `recent(limit)` returns recent limit events
-newest-first; `reset()` clears counters and events. Counters and reservations
-are not persisted and reset on restart.
+newest-first; `reset()` explicitly clears counters and events in memory and in
+the durable state file. Runtime disposal does not reset durable managers, so
+quota state survives a graceful restart. A runtime with a data root passes
+`root` to the manager and its `/limits` view reports `durable:true`, `memory:false`,
+and `state` metadata.
 
 ### Host admission and job runs
 
@@ -640,9 +655,10 @@ reserves `maxConcurrentRuns` at creation:
 ### Routes and panel
 
 - `GET /api/v2/limits?instance=<id>&scope=<selector>&workspace=&agent=&session=`
-  returns `{ instance, memory: true, resolved: { context, limits, scopes },
+  returns `{ instance, memory, durable, state, resolved: { context, limits, scopes },
   configured: [{ level, id, auditId, pattern, limits, usage }], tracked:
-  [{ key, activeRequests, runs, requests, window }], recent }`. `configured`
+  [{ key, activeRequests, runs, requests, window }], recent }` with
+  `memory:false`/`durable:true` for root-backed managers. `configured`
   lists scope entries that define limits (usage is populated for exact ids;
   wildcard entries rely on `tracked` actual keys).
 - `GET /api/v2/requests?scope=<filter>&cursor=<seq>&limit=<n>` returns
@@ -670,13 +686,21 @@ data migration is needed.
 
 `lib/events.js` provides an instance-scoped `EventBus` (`createEventBus`,
 `new EventBus`). Each bus keeps the last `limit` (default 500) events in a
-bounded ring with a monotonically increasing `seq`; events are process-memory
-only. The envelope fields are `schema` (`wings-event/v1`), `seq`, `id`,
+bounded ring with a monotonically increasing `seq`. With a `root` option (and
+`durable !== false`) the bus is durable: events append to
+`state/events/<instance>.events.jsonl` under a state lock, `seq` survives
+restart and is shared across buses/processes, and snapshots write to
+`.snapshot.json` every `snapshotEvery` events, on `flush()`, and on `dispose()`.
+Without `root` the bus stays memory-only. The envelope fields are `schema`
+(`wings-event/v2`), `seq`, `id`,
 `type`, `event`, `at`, `instance`, `scope`, `scopeLevel`, `context`,
 `requestId`, `jobId`, and `data`. Options are `instance`,
 `limit`/`capacity`/`bufferSize`, `slowConsumer` (`disconnect` default or
 `drop-oldest`), `maxQueue` (default 256), `maxBufferedBytes` (default
-64 KiB), `keepaliveMs` (default 15000), and `now`. `publish`/`emit`,
+64 KiB), `keepaliveMs` (default 15000), `now`, `root`, `durable`, and `snapshotEvery`
+(default 100). `durable`, `root`, `ready`, `state`, and `flush()` are exposed;
+`history`/`replay`/`metrics` refresh from durable state when needed.
+`publish`/`emit`,
 `history`, `replay`, `metrics`, `subscribe`, `unsubscribe`, `clear`,
 `recordDropped`, and `dispose` are exported along with
 `publishEvent(bus, type, data, meta)`, `formatEventSse(event)`, and
@@ -687,8 +711,11 @@ overflow `disconnect` closes the subscription and calls
 `onClose("slow-consumer")`, while `drop-oldest` drops the oldest queued
 events. `dispose()` closes subscribers and clears the ring.
 
-The runtime handle exposes the bus as `events` (aliases `eventBus`, `bus`),
-plus `metrics()` and `eventHistory(options)`. `attachLiveTransport` and
+The runtime handle passes its data root into the bus and exposes it as `events`
+(aliases `eventBus`, `bus`), plus `metrics()` and `eventHistory(options)`; metrics
+use `wings-metrics/v2` and carry `durable`/`state` metadata. The runtime instance
+presence is written to `state/instances/<id>.json` and renewed by a heartbeat
+timer (disabled with `stateHeartbeatMs: 0`). `attachLiveTransport` and
 `createJobManager` accept an `events` bus; the panel route hub shares the
 runtime bus, and routes-only hosts create a fallback bus. Hub and route
 instances are isolated by `?instance=` / `x-wings-instance`.
@@ -727,7 +754,8 @@ received `seq`), `scope` (`level:id`, a bare level, or an audit scope id),
 `Last-Event-ID` takes precedence over `cursor`. When the cursor has fallen
 behind the ring, the available range is replayed and the response includes
 `x-wings-events-truncated: true`; `x-wings-cursor`, `x-wings-instance`,
-and `x-wings-slow-consumer` describe the stream. A slow consumer is
+`x-wings-durable`, `x-wings-state-schema`, `x-wings-event-schema`, and
+`x-wings-slow-consumer` describe the stream. A slow consumer is
 disconnected by default (queue overflow or buffered bytes above
 `maxBufferedBytes`); `drop-oldest` drops the oldest queued frames instead.
 Disconnecting or ending the response unsubscribes the bus listener; a
@@ -752,10 +780,16 @@ buffer/subscriber/drop counters. Prometheus names include
 
 `GET /api/v2/audit` still accepts `offset` and now also accepts a numeric
 `cursor` (count of matching rows skipped; `cursor` takes precedence over
-`offset`). Responses keep the existing fields and add `cursor` and
-`nextCursor` (`offset + items.length`), so existing offset callers are
-unchanged. The audit writer invokes the bus hook only after a successful
-append, preserving existing files and rotation.
+`offset`). Responses keep the existing fields and add `cursor`,
+`nextCursor` (`offset + items.length`), and `ledger` metadata
+(`schema`, `verified`, `chainId`, `headHash`, `legacyRows`). Audit files use
+`wings-audit/v2` records (`schema`, flattened existing fields, `chainId`, `seq`,
+`prevHash`, `recordHash`), and per-log/scope head checkpoints live under
+`audit/ledger/`. `verifyAuditLedger(root, { log, scope })` verifies the chain,
+heads, gaps, and tails; `migrateAuditLedger(root)` imports raw legacy JSONL with
+`legacy:true` and is idempotent. Reads exclude raw legacy rows by default; pass
+`includeLegacy:true` for diagnostic inspection. The audit writer invokes the bus
+hook only after a successful append and keeps rotation.
 
 Host and proxy responses include an `x-wings-request-id` header. A valid
 incoming `x-wings-request-id` (letters, digits, `.`, `_`, `-`, up to 128
@@ -765,11 +799,12 @@ and events. `wings-kernel transform` prints `requestId` (override with
 `--request-id VALUE`). Existing audit/request records and `/wings/status`
 events remain unchanged.
 
-Events, metrics, replay history, and SSE queues are process-memory only and
-are cleared when the runtime is disposed; job event journals keep using the
-1.2 files. No data migration is needed. 1.6 ignores the new routes, headers,
-and response fields; rollback by returning to the previous package version
-(existing polling clients keep working).
+Events, metrics, durable cursors, limits, reservations, instance presence, and
+job lease/fencing state now persist under `store/v2/state/` and across runtime
+restarts; SSE subscriber queues remain per-connection. Legacy audit JSONL must
+be imported with `dsh-wings migrate --to v3 --state` before it is visible to v2
+reads. Rollback to 1.9.0 requires restoring a pre-upgrade backup; `export
+--legacy` summarizes durable state for that rollback.
 
 ## Operator console client
 
@@ -860,8 +895,13 @@ run/profile/job/audit data lives in the active Store v2 generation.
 `wings-store/v2`, generation number/id, parent generation, entry sha256/bytes,
 history, and the config revision/hash, while `store/v2/current` is a stable
 pointer to the active generation. A generation contains `runs/`, `profiles/`,
-`jobs/`, `extensions/`, `packs/`, and `audit/` plus the root-level config,
-prompt, and lock files overlaid from the data root.
+`jobs/`, `extensions/`, `packs/`, and `audit/` (v2 hash-chained records and
+ledger heads) plus the root-level config, prompt, and lock files overlaid from
+the data root. Durable state lives beside generations under
+`store/v2/state/` with a `wings-state/v2` manifest: event logs/snapshots/seq,
+limits, instance presence, and job leases. `migrate --to v3 --store --state`
+imports legacy audit and initializes the state manifest; `verify-store`,
+preflight, and doctor verify the state manifest and JSON/JSONL files.
 
 `transactStore(root, async (baseRoot) => { ... })` stages a copy of the active
 generation, runs the callback against `baseRoot`, hashes every file, writes the
@@ -874,7 +914,8 @@ lock file serializes writers. Runtime modules (`store.js`, `profile.js`,
 `jobs.js`, `extension-lifecycle.js`, `packs.js`, `audit.js`, `corpus.js`,
 `policy-pack.js`) resolve data through this layer. Legacy root `runs/`,
 `profiles/`, `jobs/`, `extensions/`, and `packs/` are not read; only
-`dsh-wings migrate --to v3 --store` imports them, preserving the old root.
+`dsh-wings migrate --to v3 --store --state` imports legacy domains and audit
+and initializes durable state, preserving the old root.
 
 `dsh-wings verify-store` verifies the manifest, current pointer, entry format,
 and every file hash. `dsh-wings backup` creates backup v3 from a generation
@@ -898,7 +939,7 @@ A pack is an offline, versioned bundle of existing components. The manifest is
   "schema": "wings-pack/v2",
   "id": "team-pack",
   "version": "1.0.0",
-  "engines": { "node": ">=20", "wings": ">=1.4.0 <2.0.0" },
+  "engines": { "node": ">=20", "wings": ">=1.9.0 <3.0.0" },
   "extensions": [{ "path": "extensions/example", "config": { "label": "team" } }],
   "policyPacks": ["policy/team.json"],
   "corpora": ["corpora/goals.json"],
@@ -1014,14 +1055,18 @@ API v2, the capability object, the `stream()` requirement, and (with
 
 ## Persistent jobs and resume
 
-`createJobManager({ root, instance, concurrency, logger })` owns a per-instance
-queue and writes one directory per job under the active Store v2 generation's
-`jobs/<jobId>/`:
+`createJobManager({ root, instance, concurrency, leaseMs, logger })` owns a
+per-instance queue and writes one directory per job under the active Store v2
+generation's `jobs/<jobId>/`. Jobs carry a `lease`
+(`{owner,pid,token,acquiredAt,expiresAt,heartbeatAt}`) and a monotonically
+increasing `fencingToken`; a running job renews its lease with an unref
+heartbeat timer (default `leaseMs` 30000), and `dispose()` clears timers.
 
 - `job.json` uses schema `wings-job/v2` with `schemaVersion: 2` and `id`, `runId`, `instance`, `scope`,
   `status`, `lane`, `source`, `goal`, `budget`, timestamps, `pid`, and live
-  progress fields. Status is `queued`, `running`, `done`, `stopped`, or `error`;
-  `cancelled` and `interrupted` flags disambiguate stops and crash recovery.
+  progress fields, `lease`, and `fencingToken`. Status is `queued`, `running`,
+  `done`, `stopped`, or `error`; `cancelled` and `interrupted` flags disambiguate
+  stops and crash recovery.
 - `events.jsonl` stores one JSON line per event using the same `{ts, ...event}`
   format as `runs/<id>/events.jsonl`. Lifecycle events (`job-queued`,
   `job-started`, `job-finished`, `job-interrupted`) wrap the evolution events.
@@ -1035,8 +1080,9 @@ arguments), `lane: 'job' | 'legacy'`, `signal`, `goal`, `runId`, `instance`,
 `legacy` lane keeps one active run for `POST /run`, `/progress`, and `/stop`.
 `cancelJob(id)` aborts a running controller or marks a queued job stopped, and
 `listJobs({ limit, offset, status })` paginates persisted metadata. Jobs left in
-`queued`/`running` by a dead process are reconciled as `error` with
-`interrupted: true`.
+`queued`/`running` by a dead process or with an expired lease are reconciled as
+`error` with `interrupted: true`; reclaim increments `fencingToken`, and writes
+from a stale owner whose token is behind the stored job are fenced out.
 
 Passing an optional `events` bus to `createJobManager` (the route hub does
 this) publishes `job.queued`, `job.running`, `job.progress`, `job.done`,
@@ -1097,8 +1143,9 @@ test suite runs the same kit against the example extension in
   advances the integer and is called out in `CHANGES.md`.
 - In 2.x the supported versions are extension API v2 (`wings-extension/v2`
   manifests and `wings-extension-install/v3` install records), adapter API v3,
-  backend API v2, Store v2 (`wings-store/v2`), backup v3, run/profile/job
-  schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
+  backend API v2, Store v2 (`wings-store/v2`), durable state (`wings-state/v2`),
+  event/metrics v2, limits v2, instance presence v2, audit ledger v2, backup v3,
+  run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
   adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
   and v1/v2 backups are rejected at runtime; there is no compatibility adapter
   (the migration command upgrades stored records).
@@ -1125,7 +1172,8 @@ test suite runs the same kit against the example extension in
 | Extension manifest | `wings-extension/v1`; `capabilities` optional; manifest-less modules synthesized | `wings-extension/v2`; `capabilities` required (may be `[]`), adds `stream-hook`; manifest-less installs rejected |
 | Extension install record | `wings-extension-install/v1` (later v2) | `wings-extension-install/v3`; v1/v2 records rejected with `EXTENSION_MIGRATION_REQUIRED` unless migrated by `migrate --to v3 --store` (v2) or reinstalled (v1) |
 | Store and schemas | root `runs/`, `profiles/`, `jobs/`, `extensions/`, `packs/`; run/profile/job schema v1, indexes v1, pack/config/lock/install v1 | Store v2 generations under `store/v2/`; run/profile/job schema v2, indexes v2, `wings-run-checkpoint/v2`, `wings-pack/v2`, config/lock/install v2, audit under `audit/` |
-| Backup | v2 (v1/v2 restorable) | v3 only; one generation snapshot including jobs/extensions/packs/audit/locks; atomic restore; v1/v2 converted offline |
+| Backup | v2 (v1/v2 restorable) | v3 only; generation + durable state snapshot including jobs/extensions/packs/audit/locks; atomic restore; v1/v2 converted offline |
+| Events/metrics/state | `wings-event/v1`, `wings-metrics/v1`, memory-only limits/instances, plain JSONL audit | `wings-event/v2`, `wings-metrics/v2`, durable `wings-limits/v2` state, `wings-instance/v2` presence, `wings-audit/v2` hash chain with heads; `migrate --to v3 --state` imports legacy audit and initializes `wings-state/v2` |
 | Module lifecycle | `activate(extensions, config)` optional for side-effect modules; no validate/deactivate | `activate(extensions, config, meta)` required; optional `validate(manifest, config, meta)` and awaited `deactivate(context)` on remove/replace/disable/rollback |
 | Capability gating | none | registration requires the matching declared capability; undeclared throws `EXTENSION_CAPABILITY_UNDECLARED`; module-level/default-host calls outside activation stay allowed |
 | Protocol adapter API | `PROTOCOL_ADAPTER_API_VERSION = 2`; `apiVersion` optional; hooks optional | `3`; `apiVersion: 3` required (`PROTOCOL_ADAPTER_API_VERSION_UNSUPPORTED`); explicit `usageOf`, `isRefusal`, `parseStreamEvent` |

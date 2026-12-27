@@ -16,6 +16,7 @@ import { listRuns } from '../lib/store.js';
 import { listProfiles } from '../lib/profile.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { loadPreset } from '../lib/presets.js';
+import { appendStateLineSync, initState, statePath, writeStateJsonSync } from '../lib/state/core.js';
 
 const BIN = path.join(import.meta.dirname, '..', 'bin', 'wings.js');
 
@@ -518,4 +519,100 @@ test('panel API exports and restores a v3 backup', async (t) => {
   const bad = await callRoute(targetRoutes, 'POST', '/restore', {});
   assert.equal(bad.status, 400);
   assert.equal(bad.wire.ok, false);
+});
+
+test('backup v3 snapshots durable state and restore replaces the state directory', async (t) => {
+  const source = await tmp('wings-backup-state-src-');
+  const target = await tmp('wings-backup-state-dst-');
+  const safetyDir = await tmp('wings-backup-state-safety-');
+  t.after(async () => {
+    for (const dir of [source, target, safetyDir]) await fs.rm(dir, { recursive: true, force: true });
+  });
+  await seedStore(source, { 'scope.txt': 'source.scope\n' });
+  await initState(source);
+  await writeStateJsonSync(source, 'events/default.snapshot.json', { schema: 'wings-event/v2', seq: 2, cursor: 2 });
+  await appendStateLineSync(source, 'events/default.events.jsonl', { schema: 'wings-event/v2', seq: 1 });
+  await appendStateLineSync(source, 'events/default.events.jsonl', { schema: 'wings-event/v2', seq: 2 });
+  await writeStateJsonSync(source, 'limits/default.json', { schema: 'wings-limits/v2', instance: 'default' });
+  await writeStateJsonSync(source, 'instances/inst-a.json', { schema: 'wings-instance/v2', id: 'inst-a', active: true });
+  await fs.writeFile(statePath(source, 'locks/stale.lock'), 'lock', 'utf8');
+  await writeStateJsonSync(source, 'scratch.tmp', 'temp');
+
+  const { bundle } = await createBackup({ root: source });
+  assert.equal(bundle.includes.state, true);
+  const paths = bundle.manifest.map((entry) => entry.path);
+  for (const rel of [
+    'state/manifest.json', 'state/events/default.events.jsonl', 'state/events/default.snapshot.json',
+    'state/limits/default.json', 'state/instances/inst-a.json',
+  ]) assert.ok(paths.includes(rel), rel);
+  assert.equal(paths.some((rel) => rel.startsWith('state/locks/')), false);
+  assert.equal(paths.includes('state/scratch.tmp'), false);
+
+  await seedStore(target, { 'scope.txt': 'old.scope\n' });
+  await initState(target);
+  await writeStateJsonSync(target, 'limits/old.json', { schema: 'wings-limits/v2', instance: 'old' });
+  const dry = await restoreBackup({ root: target, bundle, dryRun: true });
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.requiresOverwrite, true);
+  assert.ok(dry.restored.includes('state/manifest.json'));
+  assert.ok(dry.plan.some((item) => item.path === 'state/events/default.events.jsonl' && item.action === 'restore'));
+  assert.equal(await fs.stat(statePath(target, 'limits/old.json')).then(() => true, () => false), true);
+  await assert.rejects(() => restoreBackup({ root: target, bundle }), (error) => error.code === 'RESTORE_REQUIRES_OVERWRITE');
+
+  const safetyFile = path.join(safetyDir, 'before-state-restore.json');
+  const restored = await restoreBackup({ root: target, bundle, overwrite: true, backupFile: safetyFile });
+  assert.equal(restored.safetyBackup, safetyFile);
+  assert.equal(restored.skipped.length, 0);
+  assert.equal((await verifyStore(target)).ok, true);
+  const manifest = JSON.parse(await fs.readFile(statePath(target, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.schema, 'wings-state/v2');
+  assert.equal((await fs.readFile(statePath(target, 'events/default.events.jsonl'), 'utf8')).trim().split('\n').length, 2);
+  assert.equal(JSON.parse(await fs.readFile(statePath(target, 'events/default.snapshot.json'), 'utf8')).cursor, 2);
+  assert.equal(JSON.parse(await fs.readFile(statePath(target, 'limits/default.json'), 'utf8')).instance, 'default');
+  assert.equal(JSON.parse(await fs.readFile(statePath(target, 'instances/inst-a.json'), 'utf8')).id, 'inst-a');
+  assert.equal(await fs.stat(statePath(target, 'limits/old.json')).then(() => true, () => false), false);
+  assert.equal(await fs.stat(statePath(target, 'locks/stale.lock')).then(() => true, () => false), false);
+  assert.equal(await fs.stat(statePath(target, 'scratch.tmp')).then(() => true, () => false), false);
+  const safety = await readBackup(safetyFile);
+  assert.equal(safety.bundle.includes.state, true);
+  assert.ok(safety.entries.some((entry) => entry.path === 'state/limits/old.json'));
+
+  const beforeManifest = await readStoreManifest(target);
+  const beforeState = await fs.readFile(statePath(target, 'events/default.events.jsonl'), 'utf8');
+  const tampered = structuredClone(bundle);
+  const tamperedData = Buffer.from('{"schema":"wings-state/v2","version":2,"evil":true}\n');
+  tampered.files['state/manifest.json'] = tamperedData.toString('base64');
+  await assert.rejects(() => restoreBackup({ root: target, bundle: tampered, overwrite: true }), /byte count|checksum/);
+  assert.equal((await readStoreManifest(target)).generationId, beforeManifest.generationId);
+  assert.equal(await fs.readFile(statePath(target, 'events/default.events.jsonl'), 'utf8'), beforeState);
+
+  const badSchema = structuredClone(bundle);
+  const badManifest = Buffer.from(`${JSON.stringify({ schema: 'wings-state/v1', version: 1 })}\n`);
+  badSchema.files['state/manifest.json'] = badManifest.toString('base64');
+  badSchema.manifest.find((entry) => entry.path === 'state/manifest.json').bytes = badManifest.length;
+  badSchema.manifest.find((entry) => entry.path === 'state/manifest.json').sha256 = sha256(badManifest);
+  await assert.rejects(() => restoreBackup({ root: target, bundle: badSchema, overwrite: true }), /state manifest/);
+  assert.equal((await readStoreManifest(target)).generationId, beforeManifest.generationId);
+  assert.equal(await fs.readFile(statePath(target, 'events/default.events.jsonl'), 'utf8'), beforeState);
+});
+
+test('restore v3 removes stale durable state when the backup has no state dir', async (t) => {
+  const source = await tmp('wings-backup-nostate-src-');
+  const target = await tmp('wings-backup-nostate-dst-');
+  t.after(async () => {
+    await fs.rm(source, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true });
+  });
+  await seedStore(source, { 'scope.txt': 'source.scope\n' });
+  await seedStore(target, { 'scope.txt': 'old.scope\n' });
+  await initState(target);
+  await writeStateJsonSync(target, 'limits/old.json', { schema: 'wings-limits/v2', instance: 'old' });
+  const { bundle } = await createBackup({ root: source });
+  assert.equal(bundle.includes.state, false);
+  assert.equal(bundle.manifest.some((entry) => entry.path.startsWith('state/')), false);
+  const dry = await restoreBackup({ root: target, bundle, dryRun: true });
+  assert.equal(dry.requiresOverwrite, true);
+  await restoreBackup({ root: target, bundle, overwrite: true });
+  assert.equal(await fs.stat(path.join(target, 'store', 'v2', 'state')).then(() => true, () => false), false);
+  assert.equal((await verifyStore(target)).ok, true);
 });

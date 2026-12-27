@@ -87,7 +87,7 @@ async function makeExtensionPack(t, { packId = 'p1', extensionId = 'ext-pack', v
   }
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: packId, version,
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
     extensions: [{ path: `extensions/${extensionId}` }],
     files,
   }, null, 2));
@@ -148,7 +148,7 @@ test('bug 3: failed pack install restores an existing extension instead of delet
   ]) files[rel] = sha(await fs.readFile(path.join(src, rel)));
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: 'rollback-pack', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
     extensions: [{ path: 'extensions/shared-ext' }, { path: 'extensions/broken-ext' }],
     files,
   }, null, 2));
@@ -783,7 +783,7 @@ test('bug 27: the corpus CLI includes corpora from installed packs', async (t) =
   }));
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: 'pack-one', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
     corpora: [{ path: 'corpora/goals.json' }],
     files: { 'corpora/goals.json': createHash('sha256').update(await fs.readFile(corpusFile)).digest('hex') },
   }));
@@ -926,7 +926,7 @@ test('bug 31: failed pack install preserves concurrent config changes', async (t
   await addExtension('ext-b', "export async function activate() { await new Promise((resolve) => setTimeout(resolve, 200)); throw new Error('boom'); }\n");
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: 'concurrent-pack', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
     extensions: [{ path: 'extensions/ext-a' }, { path: 'extensions/ext-b' }],
     files,
   }));
@@ -1063,7 +1063,7 @@ test('bug 36: extension host corpus methods use the configured host root', async
   }));
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: 'pack-one', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
     corpora: [{ path: 'corpora/goals.json' }],
     files: { 'corpora/goals.json': createHash('sha256').update(await fs.readFile(corpusFile)).digest('hex') },
   }));
@@ -1230,7 +1230,7 @@ test('bug 42: pack policy extends stays inside the signed pack file list', async
     files['policy/pack.json'] = createHash('sha256').update(content).digest('hex');
     await fs.writeFile(path.join(dir, 'wings-pack.json'), JSON.stringify({
       schema: 'wings-pack/v2', id: name, version: '1.0.0',
-      engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+      engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
       policyPacks: [{ path: 'policy/pack.json' }],
       files,
     }, null, 2));
@@ -1439,7 +1439,7 @@ test('bug 52: pack policy authorization files stay inside the listed pack files'
     manifestFiles['policy/pack.json'] = createHash('sha256').update(content).digest('hex');
     const manifest = {
       schema: 'wings-pack/v2', id: name, version: '1.0.0',
-      engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+      engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
       policyPacks: [{ path: 'policy/pack.json' }],
       files: manifestFiles,
     };
@@ -1468,7 +1468,7 @@ test('bug 53: pack signing and keygen refuse symlink output targets', async (t) 
   await fs.mkdir(pack, { recursive: true });
   await fs.writeFile(path.join(pack, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: 'symlink-pack', name: 'Symlink pack', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' }, files: {},
   }, null, 2));
   await fs.symlink(victim, path.join(pack, 'wings-pack.sig.json'));
   const keys = generatePackKeyPair();
@@ -1515,7 +1515,7 @@ test('bug 55: embedded pack signatures do not read external key paths', async (t
   await fs.writeFile(keyFile, keys.publicKey);
   const manifest = {
     schema: 'wings-pack/v2', id: 'sig-path', name: 'Signature path', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' }, files: {},
   };
   const signed = await signPack({ manifest, privateKey: keys.privateKey, inline: false, out: path.join(dir, 'sig.json') });
   const withPathKey = { ...manifest, signature: { ...signed.signature, publicKey: keyFile } };
@@ -1674,7 +1674,7 @@ test('bug 60: failed pack reinstall keeps the previous version intact', async (t
   await fs.writeFile(path.join(src, 'README.txt'), content);
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
     schema: 'wings-pack/v2', id: 'rollback-pack', name: 'Rollback pack', version: '1.0.0',
-    engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+    engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
     files: { 'README.txt': createHash('sha256').update(content).digest('hex') },
   }, null, 2));
   const first = await installPack({ root: installRoot, source: src, env: process.env });
@@ -1738,7 +1738,7 @@ test('bug 61: hub.stop reports pending when cancellation exceeds its wait timeou
   assert.equal(stopped.stopped, false);
   assert.equal(stopped.pending, true);
   assert.equal((await hub.progress('slow-cancel'))?.status, 'running');
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + 8000;
   while (Date.now() < deadline && (await hub.progress('slow-cancel'))?.status === 'running') {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

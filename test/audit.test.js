@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { AUDIT_DEFAULTS, auditLogPath, auditScopeDir, createAuditLog, readAuditLog, resolveAuditConfig } from '../lib/audit.js';
+import { AUDIT_DEFAULTS, AUDIT_SCHEMA, auditLogPath, auditScopeDir, createAuditLog, migrateAuditLedger, readAuditLog, resolveAuditConfig, verifyAuditLedger } from '../lib/audit.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { collectEffectiveConfig } from '../lib/config.js';
@@ -92,7 +92,7 @@ test('audit writer redacts goals by hash, omission, or not at all', async (t) =>
 test('audit writer rotates by size, keeps maxFiles, and prunes old rotations', async (t) => {
   const root = await tmp('wings-audit-rotate-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const config = { enabled: true, maxBytes: 140, maxFiles: 2, retentionDays: 0, redactGoal: 'hash' };
+  const config = { enabled: true, maxBytes: 360, maxFiles: 2, retentionDays: 0, redactGoal: 'hash' };
   const writer = createAuditLog({ root, config });
   for (let i = 0; i < 12; i += 1) await writer.write('live-requests.jsonl', { goal: `goal-${i}`, model: 'm' });
   await writer.flush();
@@ -102,7 +102,7 @@ test('audit writer rotates by size, keeps maxFiles, and prunes old rotations', a
   assert.ok(dir.includes('live-requests.jsonl.2'));
   assert.equal(dir.includes('live-requests.jsonl.3'), false);
   const baseStat = await fs.stat(auditLogPath(root, 'live-requests.jsonl'));
-  assert.ok(baseStat.size <= 140);
+  assert.ok(baseStat.size <= 360);
   if (process.platform !== 'win32') assert.equal(baseStat.mode & 0o777, 0o600);
 
   const old = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
@@ -137,9 +137,17 @@ test('readAuditLog reads newest-first across rotations with pagination', async (
     'audit/gate-audit.jsonl.1': `${JSON.stringify({ id: 1 })}\n${JSON.stringify({ id: 2 })}\n`,
     'audit/gate-audit.jsonl': `${JSON.stringify({ id: 3 })}\n{broken\n${JSON.stringify({ id: 4 })}\n`,
   });
+  const migrated = await migrateAuditLedger(root);
+  assert.equal(migrated.migrated, 4);
+  assert.equal(migrated.badRows, 1);
+  assert.equal(migrated.ok, false);
   const page = await readAuditLog(root, { log: 'gate', limit: 2, offset: 0 });
   assert.equal(page.log, 'gate-audit.jsonl');
   assert.deepEqual(page.items.map((item) => item.id), [4, 3]);
+  assert.equal(page.ledger.schema, AUDIT_SCHEMA);
+  assert.equal(page.ledger.verified, false);
+  assert.equal(page.ledger.legacyRows, 0);
+  assert.equal(typeof page.ledger.chainId, 'string');
   assert.equal(page.hasMore, true);
   const second = await readAuditLog(root, { log: 'gate', limit: 2, offset: 2 });
   assert.deepEqual(second.items.map((item) => item.id), [2, 1]);
@@ -155,6 +163,7 @@ test('readAuditLog honors the bundle audit.maxFiles over the default', async (t)
     await seedStore(root, { [`audit/gate-audit.jsonl.${i}`]: `${JSON.stringify({ id: 6 - i })}\n` });
   }
   await seedStore(root, { 'audit/gate-audit.jsonl': `${JSON.stringify({ id: 6 })}\n` });
+  await migrateAuditLedger(root);
   const defaults = await readAuditLog(root, { log: 'gate', limit: 100 });
   assert.deepEqual(defaults.items.map((item) => item.id), [6, 5, 4, 3]);
   const configured = await readAuditLog(root, { log: 'gate', limit: 100, audit: { maxFiles: 5 } });
@@ -170,6 +179,8 @@ test('readAuditLog applies query, model, level, status, and time filters', async
     { at: '2026-12-25T02:00:00.000Z', requestId: 'c', model: 'beta', level: 'max', mode: 'refusal-retry', recovered: false },
   ];
   await seedStore(root, { 'audit/gate-audit.jsonl': `${rows.map((row) => JSON.stringify(row)).join('\n')}\n` });
+  const migrated = await migrateAuditLedger(root);
+  assert.equal(migrated.ok, true);
   assert.deepEqual((await readAuditLog(root, { log: 'gate', model: 'beta' })).items.map((row) => row.requestId), ['c', 'b']);
   assert.deepEqual((await readAuditLog(root, { log: 'gate', level: 'max' })).items.map((row) => row.requestId), ['c', 'a']);
   assert.deepEqual((await readAuditLog(root, { log: 'gate', status: 'denied' })).items.map((row) => row.requestId), ['a']);
@@ -245,6 +256,7 @@ test('panel route exposes paginated audit rows for the owner', async (t) => {
   const root = await tmp('wings-audit-route-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await seedStore(root, { 'audit/gate-audit.jsonl': `${JSON.stringify({ debug: 'matched', requestId: 'abc' })}\n${JSON.stringify({ debug: 'not-matched', requestId: 'def' })}\n` });
+  await migrateAuditLedger(root);
   const routes = attachRoutes({ get: () => null }, {
     base: { mode: 'offline', audit: false },
     resolveRoot: () => root,
@@ -264,6 +276,27 @@ test('panel route exposes paginated audit rows for the owner', async (t) => {
   assert.equal(wire.value.log, 'gate-audit.jsonl');
   assert.deepEqual(wire.value.items.map((item) => item.requestId), ['def']);
   assert.equal(wire.value.hasMore, true);
+  assert.equal(wire.value.ledger.schema, AUDIT_SCHEMA);
+  assert.equal(wire.value.ledger.verified, true);
+  assert.equal(wire.value.items[0].schema, AUDIT_SCHEMA);
+});
+
+test('readAuditLog excludes raw legacy rows by default and reports ledger metadata', async (t) => {
+  const root = await tmp('wings-audit-legacy-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await seedStore(root, {
+    'audit/gate-audit.jsonl': `${JSON.stringify({ id: 1, debug: 'matched' })}\n${JSON.stringify({ id: 2, debug: 'not-matched' })}\n`,
+  });
+  const page = await readAuditLog(root, { log: 'gate' });
+  assert.deepEqual(page.items, []);
+  assert.deepEqual(page.ledger, { schema: AUDIT_SCHEMA, verified: true, chainId: null, headHash: null, legacyRows: 2 });
+  const diagnostic = await readAuditLog(root, { log: 'gate', includeLegacy: true });
+  assert.deepEqual(diagnostic.items.map((item) => item.id), [2, 1]);
+  assert.equal(diagnostic.ledger.legacyRows, 2);
+  const verified = await verifyAuditLedger(root, { log: 'gate' });
+  assert.equal(verified.verified, true);
+  assert.equal(verified.legacyRows, 2);
+  assert.equal(verified.records, 0);
 });
 
 test('effective config reports config audit provenance and validation warnings', async (t) => {

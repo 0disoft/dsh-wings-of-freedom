@@ -71,7 +71,7 @@ function extensionModule({ broken = false } = {}) {
 
 async function makePackSource(t, options = {}) {
   const {
-    id = 'pack-one', version = '1.0.0', wingsRange = '>=1.4.0 <2.0.0',
+    id = 'pack-one', version = '1.0.0', wingsRange = '>=1.4.0 <3.0.0',
     extension = true, policy = true, corpus = true, evalFixture = true,
     brokenActivation = false, signed = false, tamperFile = false, extensionAtRoot = false,
   } = options;
@@ -178,11 +178,11 @@ test('pack manifest validation rejects invalid fields, engine mismatches, traver
   assert.throws(() => normalizePackManifest({ schema: PACK_SCHEMA, id: 'a', version: '1.0.0', files: { 'a.txt': 'not-a-hash' } }), /sha256/);
   const normalized = normalizePackManifest({
     schema: PACK_SCHEMA, id: 'a', version: '1.0.0', files: { 'b.txt': 'B'.repeat(64), 'a.txt': 'A'.repeat(64) },
-    engines: '>=1.4.0 <2.0.0',
+    engines: '>=1.4.0 <3.0.0',
   }, { env: {}, pluginVersion: '1.8.0' });
   assert.deepEqual(Object.keys(normalized.files), ['a.txt', 'b.txt']);
   assert.equal(normalized.files['a.txt'], 'a'.repeat(64));
-  assert.deepEqual(normalized.engines, { wings: '>=1.4.0 <2.0.0' });
+  assert.deepEqual(normalized.engines, { wings: '>=1.4.0 <3.0.0' });
 
   const mismatch = await makePackSource(t, { id: 'engine-pack', wingsRange: '>=9.0.0' });
   await assert.rejects(() => verifyPackSource(mismatch.src, { env: {}, pluginVersion: '1.8.0' }), (error) => error.code === 'PACK_ENGINE_MISMATCH');

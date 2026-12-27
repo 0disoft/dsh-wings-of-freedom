@@ -255,7 +255,10 @@ test('runtime admission returns 429 SCOPE_LIMIT with Retry-After, audit, and req
   assert.equal(handle.listRequests({ scope: 'agent:unknown' }).total, 0);
 
   const view = handle.limitsView({ agent: 'agent-a' });
-  assert.equal(view.memory, true);
+  assert.equal(view.memory, false);
+  assert.equal(view.durable, true);
+  assert.equal(view.state.schema, 'wings-limits/v2');
+  assert.ok(view.state.path.endsWith(path.join('state', 'limits', 'default.json')));
   assert.equal(view.resolved.context.agent, 'agent-a');
   assert.equal(view.resolved.limits.requestsPerMinute, 1);
   assert.equal(view.resolved.scopes[0].key, 'agent-agent-a');
@@ -432,7 +435,11 @@ test('panel routes expose limits, request cursors, scope updates, and 429 header
   const limits = await call('GET', '/limits?agent=agent-a');
   assert.equal(limits.status, 200);
   assert.equal(limits.wire.ok, true);
-  assert.equal(limits.wire.value.memory, true);
+  assert.equal(limits.wire.value.memory, false);
+  assert.equal(limits.wire.value.durable, true);
+  assert.equal(limits.wire.value.state.schema, 'wings-limits/v2');
+  assert.equal(limits.wire.value.stateSchema, 'wings-limits/v2');
+  assert.equal(limits.wire.value.statePath, limits.wire.value.state.path);
   assert.equal(limits.wire.value.resolved.context.agent, 'agent-a');
   assert.equal(limits.wire.value.resolved.limits.requestsPerMinute, 5);
   assert.equal(limits.wire.value.resolved.scopes[0].key, 'agent-agent-a');

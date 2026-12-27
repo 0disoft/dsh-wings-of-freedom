@@ -16,6 +16,8 @@ import { INDEX_VERSION } from '../lib/index-file.js';
 import { JOB_SCHEMA, JOB_SCHEMA_VERSION } from '../lib/jobs.js';
 import { EXTENSION_INSTALL_SCHEMA } from '../lib/extension-lifecycle.js';
 import { PACK_SCHEMA, PACK_INSTALL_SCHEMA, PACK_LOCK_SCHEMA } from '../lib/packs.js';
+import { appendStateLineSync, readStateJsonSync, statePath, writeStateJsonSync } from '../lib/state/core.js';
+import { writeInstancePresence } from '../lib/state/instances.js';
 
 const BIN = path.join(import.meta.dirname, '..', 'bin', 'wings.js');
 const REPO = path.dirname(path.dirname(BIN));
@@ -32,7 +34,7 @@ const OLD_HASH = 'a'.repeat(64);
 
 const PACK_V1_MANIFEST = {
   schema: 'wings-pack/v1', id: 'pack-a', version: '1.0.0', name: 'Pack A',
-  engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
+  engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' },
   files: {}, extensions: [], policyPacks: [], corpora: [], evalFixtures: [],
 };
 
@@ -356,4 +358,183 @@ test('legacy v2 backup bundles convert offline to v3 and restore into Store v2',
   assert.equal((await verifyStore(target)).ok, true);
   assert.equal(await readStoreFile(target, 'legacy-scope.txt'), 'legacy.example\n');
   assert.equal(JSON.parse(await readStoreFile(target, 'runs/run-a/meta.json')).goal, 'legacy backup goal');
+});
+
+test('migrateRoot --state imports legacy audit into the v2 ledger and initializes state manifest', async (t) => {
+  const root = await tmp('wings-migrate-state-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await seedLegacyRoot(root);
+  const fullPreview = await migrateRoot({ root, env: {}, dryRun: true, store: true, state: true, to: 'v3' });
+  assert.equal(fullPreview.ok, true);
+  assert.equal(fullPreview.dryRun, true);
+  assert.equal(fullPreview.already, false);
+  assert.equal(fullPreview.store.dryRun, true);
+  assert.equal(fullPreview.state.pending, true);
+  assert.equal(fullPreview.state.manifest, null);
+  assert.equal(await fs.stat(path.join(root, 'store')).then(() => true, () => false), false);
+  const storeOnly = await migrateRoot({ root, env: {}, store: true, to: 'v3' });
+  assert.equal(storeOnly.ok, true, storeOnly.error);
+  assert.equal(storeOnly.state, undefined);
+  assert.equal(await readStoreFile(root, 'audit/live-requests.jsonl'), '{"event":"live","seq":1}\n');
+  assert.equal(await fs.stat(statePath(root, 'manifest.json')).then(() => true, () => false), false);
+  const beforeManifest = await readStoreManifest(root);
+
+  const preview = await migrateRoot({ root, env: {}, state: true, dryRun: true });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.already, false);
+  assert.equal(preview.state.requested, true);
+  assert.equal(preview.state.already, false);
+  assert.equal(preview.state.pending, true);
+  assert.equal(preview.state.auditPending, true);
+  assert.equal(preview.state.manifest, null);
+  assert.equal(preview.state.audit.dryRun, true);
+  assert.equal(preview.state.audit.migrated, 0);
+  const planned = preview.state.audit.logs.reduce((sum, log) => sum + (log.planned ?? 0), 0);
+  assert.equal(planned, 3);
+  assert.equal((await readStoreManifest(root)).generationId, beforeManifest.generationId);
+  assert.equal(await fs.stat(statePath(root, 'manifest.json')).then(() => true, () => false), false);
+  assert.equal(await readStoreFile(root, 'audit/live-requests.jsonl'), '{"event":"live","seq":1}\n');
+
+  const result = await migrateRoot({ root, env: {}, state: true });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.already, false);
+  assert.equal(result.state.requested, true);
+  assert.equal(result.state.ok, true);
+  assert.equal(result.state.changed, true);
+  assert.equal(result.state.initialized, true);
+  assert.equal(result.state.manifest.schema, 'wings-state/v2');
+  assert.equal(result.state.manifest.version, 2);
+  assert.equal(result.state.missingDirs.length, 0);
+  assert.equal(result.state.audit.migrated, 3);
+  assert.equal(result.state.audit.legacyRows, 3);
+  assert.equal(result.state.audit.badRows, 0);
+  const manifestFile = statePath(root, 'manifest.json');
+  const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
+  assert.equal(manifest.schema, 'wings-state/v2');
+  assert.equal(manifest.version, 2);
+  assert.equal(manifest.root, path.join(root, 'store', 'v2', 'state'));
+  for (const dir of ['events', 'instances', 'jobs', 'limits', 'locks', 'metrics']) {
+    assert.equal(await fs.stat(path.join(root, 'store', 'v2', 'state', dir)).then((stat) => stat.isDirectory(), () => false), true, dir);
+  }
+  for (const rel of ['audit/live-requests.jsonl', 'audit/gate-audit.jsonl', 'audit/scopes/s1/events.jsonl']) {
+    const rows = (await readStoreFile(root, rel)).trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(rows.length, 1, rel);
+    assert.equal(rows[0].schema, 'wings-audit/v2', rel);
+    assert.equal(rows[0].legacy, true, rel);
+    assert.equal(rows[0].seq, 1, rel);
+    assert.match(rows[0].recordHash, /^[0-9a-f]{64}$/, rel);
+  }
+  const liveHead = JSON.parse(await readStoreFile(root, 'audit/ledger/live-requests.jsonl.head.json'));
+  assert.equal(liveHead.kind, 'audit-ledger-head');
+  assert.equal(liveHead.seq, 1);
+  assert.match(liveHead.headHash, /^[0-9a-f]{64}$/);
+  const scopeHead = JSON.parse(await readStoreFile(root, 'audit/ledger/scopes/s1/events.jsonl.head.json'));
+  assert.equal(scopeHead.scope, 's1');
+  assert.match(scopeHead.headHash, /^[0-9a-f]{64}$/);
+  assert.equal((await verifyStore(root)).ok, true);
+  const backup = await createBackup({ root });
+  assert.equal(backup.bundle.includes.state, true);
+  assert.ok(backup.bundle.manifest.some((entry) => entry.path === 'state/manifest.json'));
+
+  const afterManifest = await readStoreManifest(root);
+  const again = await migrateRoot({ root, env: {}, state: true });
+  assert.equal(again.ok, true, again.error);
+  assert.equal(again.already, true);
+  assert.equal(again.state.already, true);
+  assert.equal(again.state.changed, false);
+  assert.equal(again.state.initialized, false);
+  assert.equal(again.state.pending, false);
+  assert.equal(again.state.audit.migrated, 0);
+  assert.equal(JSON.parse(await fs.readFile(manifestFile, 'utf8')).createdAt, manifest.createdAt);
+  assert.equal((await readStoreManifest(root)).generationId, afterManifest.generationId);
+  const previewAgain = await migrateRoot({ root, env: {}, state: true, dryRun: true });
+  assert.equal(previewAgain.ok, true);
+  assert.equal(previewAgain.already, true);
+  assert.equal(previewAgain.state.already, true);
+  assert.equal(previewAgain.state.pending, false);
+});
+
+test('CLI migrate --to v3 --store --state and export --legacy summarize durable state', async (t) => {
+  const root = await tmp('wings-migrate-state-cli-');
+  const outDir = await tmp('wings-legacy-export-');
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  await seedLegacyRoot(root);
+  const migrated = spawnCli(['migrate', '--root', root, '--to', 'v3', '--store', '--state']);
+  assert.equal(migrated.status, 0, migrated.stderr);
+  const result = JSON.parse(migrated.stdout);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.state.ok, true);
+  assert.equal(result.state.manifest.schema, 'wings-state/v2');
+  assert.equal(result.state.audit.migrated, 3);
+  assert.equal(readStateJsonSync(root, 'manifest.json').schema, 'wings-state/v2');
+  assert.equal(JSON.parse((await readStoreFile(root, 'audit/live-requests.jsonl')).trim()).schema, 'wings-audit/v2');
+
+  await appendStateLineSync(root, 'events/default.events.jsonl', { schema: 'wings-event/v2', seq: 1, cursor: 1, type: 'one', at: '2026-01-01T00:00:00.000Z' });
+  await appendStateLineSync(root, 'events/default.events.jsonl', { schema: 'wings-event/v2', seq: 2, cursor: 2, type: 'two', at: '2026-01-01T00:00:01.000Z' });
+  await writeStateJsonSync(root, 'events/default.snapshot.json', { schema: 'wings-event/v2', seq: 2, cursor: 2, metrics: {} });
+  await writeStateJsonSync(root, 'events/default.seq', 2);
+  await writeStateJsonSync(root, 'limits/default.json', {
+    schema: 'wings-limits/v2', version: 2, instance: 'default',
+    states: { 'scope:a': { activeRequests: [{ id: 'r1' }], runs: [{ token: 't1' }], bucket: null, window: null } },
+    recent: [],
+  });
+  writeInstancePresence(root, { id: 'inst-a', instanceId: 'inst-a', pid: process.pid, active: true, root });
+
+  const exported = spawnCli(['export', '--legacy', '--root', root]);
+  assert.equal(exported.status, 0, exported.stderr);
+  const payload = JSON.parse(exported.stdout);
+  assert.equal(payload.schema, 'wings-legacy-export/v1');
+  assert.equal(payload.root, root);
+  assert.equal(payload.state.manifest.schema, 'wings-state/v2');
+  assert.ok(payload.state.files.some((file) => file.path === 'manifest.json'));
+  const eventsLog = payload.events.files.find((file) => file.path === 'events/default.events.jsonl');
+  assert.equal(eventsLog.lines, 2);
+  assert.equal(eventsLog.valid, 2);
+  assert.equal(eventsLog.seq, 2);
+  assert.equal(eventsLog.cursor, 2);
+  assert.equal(eventsLog.schema, 'wings-event/v2');
+  const eventsSnapshot = payload.events.files.find((file) => file.path === 'events/default.snapshot.json');
+  assert.equal(eventsSnapshot.seq, 2);
+  assert.equal(eventsSnapshot.cursor, 2);
+  const eventsSeq = payload.events.files.find((file) => file.path === 'events/default.seq');
+  assert.equal(eventsSeq.kind, 'seq');
+  assert.equal(eventsSeq.seq, 2);
+  assert.equal(payload.events.cursors.default.seq, 2);
+  assert.equal(payload.events.cursors.default.cursor, 2);
+  const limitsFile = payload.limits.files.find((file) => file.path === 'limits/default.json');
+  assert.equal(limitsFile.schema, 'wings-limits/v2');
+  assert.equal(limitsFile.instance, 'default');
+  assert.equal(limitsFile.states, 1);
+  assert.equal(limitsFile.activeRequests, 1);
+  assert.equal(limitsFile.runs, 1);
+  assert.equal(payload.instances.schema, 'wings-instance/v2');
+  assert.equal(payload.instances.count, 1);
+  assert.equal(payload.instances.active, 1);
+  assert.equal(payload.instances.records[0].id, 'inst-a');
+  const auditLive = payload.audit.files.find((file) => file.path === 'audit/live-requests.jsonl');
+  assert.equal(auditLive.kind, 'jsonl');
+  assert.equal(auditLive.lines, 1);
+  assert.equal(auditLive.valid, 1);
+  assert.ok(payload.audit.files.some((file) => file.path === 'audit/ledger/live-requests.jsonl.head.json' && file.ledger === true));
+  assert.ok(payload.audit.legacyRootFiles.includes('live-requests.jsonl'));
+  assert.ok(payload.audit.legacyRootFiles.includes('scopes/s1/events.jsonl'));
+
+  const outFile = path.join(outDir, 'legacy-state.json');
+  const written = spawnCli(['export', '--legacy', '--root', root, '--out', outFile]);
+  assert.equal(written.status, 0, written.stderr);
+  const summary = JSON.parse(written.stdout);
+  assert.equal(summary.wrote, outFile);
+  assert.ok(summary.bytes > 0);
+  assert.equal(JSON.parse(await fs.readFile(outFile, 'utf8')).schema, 'wings-legacy-export/v1');
+
+  const missing = spawnCli(['export', '--root', root]);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /missing --run/);
+  const mixed = spawnCli(['export', '--root', root, '--legacy', '--run', 'run-a']);
+  assert.notEqual(mixed.status, 0);
+  assert.match(mixed.stderr, /--legacy cannot be combined with --run/);
 });

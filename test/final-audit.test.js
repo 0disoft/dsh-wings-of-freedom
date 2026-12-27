@@ -45,7 +45,7 @@ async function writeV2(root, extra = {}) {
 async function makePack(t, id = 'audit-pack') {
   const src = await tmp(t, 'wings-audit-pack-');
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v2', id, version: '1.0.0', engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
+    schema: 'wings-pack/v2', id, version: '1.0.0', engines: { node: '>=20', wings: '>=1.4.0 <3.0.0' }, files: {},
   }, null, 2));
   return src;
 }

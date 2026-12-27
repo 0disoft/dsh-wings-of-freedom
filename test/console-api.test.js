@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { seedStore } from '../scripts/test-store-fixture.mjs';
+import { migrateAuditLedger } from '../lib/audit-ledger.js';
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
@@ -52,6 +53,7 @@ test('console API: run comparison, pagination, audit filters, and doctor', async
       { at: '2026-12-25T01:00:00.000Z', requestId: 'b', model: 'beta', allow: true, code: 'allow-no-target' },
     ].map((row) => JSON.stringify(row)).join('\n')}\n`,
   });
+  await migrateAuditLedger(root);
   const routes = attachRoutes({ get: () => null }, {
     base: { mode: 'offline', audit: false }, resolveRoot: () => root, logger: quietLogger,
   });

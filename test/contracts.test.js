@@ -78,6 +78,14 @@ test('API v2 serves only the versioned prefix and returns the v2 envelope', asyn
   assert.equal(meta.wire.value.versions.storeSchema, 'wings-store/v2');
   assert.equal(meta.wire.value.versions.packSchema, 'wings-pack/v2');
   assert.equal(meta.wire.value.versions.extensionInstallSchema, 'wings-extension-install/v3');
+  assert.equal(meta.wire.value.versions.stateSchema, 'wings-state/v2');
+  assert.equal(meta.wire.value.versions.eventSchema, 'wings-event/v2');
+  assert.equal(meta.wire.value.versions.metricsSchema, 'wings-metrics/v2');
+  assert.equal(meta.wire.value.versions.eventBus, 2);
+  assert.equal(meta.wire.value.versions.instanceSchema, 'wings-instance/v2');
+  assert.equal(meta.wire.value.versions.limitsSchema, 'wings-limits/v2');
+  assert.equal(meta.wire.value.versions.auditSchema, 'wings-audit/v2');
+  assert.equal(meta.wire.value.versions.auditLedgerSchema, 'wings-audit-ledger/v2');
   assert.ok(Array.isArray(meta.wire.value.routes));
   assert.ok(meta.wire.value.routes.some((route) => route.method === 'GET' && route.path === '/meta' && route.capability === 'owner'));
 
@@ -166,4 +174,12 @@ test('doctor reports API v2, extension host v2, adapter v3, and backend v2 contr
   assert.equal(report.contracts.versions.storeSchema, 'wings-store/v2');
   assert.equal(report.contracts.versions.packSchema, 'wings-pack/v2');
   assert.equal(report.contracts.versions.extensionInstallSchema, 'wings-extension-install/v3');
+  assert.equal(report.contracts.versions.stateSchema, 'wings-state/v2');
+  assert.equal(report.contracts.versions.eventSchema, 'wings-event/v2');
+  assert.equal(report.contracts.versions.metricsSchema, 'wings-metrics/v2');
+  assert.equal(report.contracts.versions.eventBus, 2);
+  assert.equal(report.contracts.versions.instanceSchema, 'wings-instance/v2');
+  assert.equal(report.contracts.versions.limitsSchema, 'wings-limits/v2');
+  assert.equal(report.contracts.versions.auditSchema, 'wings-audit/v2');
+  assert.equal(report.contracts.versions.auditLedgerSchema, 'wings-audit-ledger/v2');
 });
