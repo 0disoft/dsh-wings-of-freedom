@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import {
+  acquireSnapshotLock,
   createSnapshot,
   diffSnapshots,
   getSnapshot,
@@ -412,4 +413,28 @@ test('snapshot prune enforces maxBytes against unique object ownership', async (
   assert.equal(remaining.includes(one.id), false);
   assert.ok(real.removed.includes(one.id));
   assert.equal((await verifySnapshotStore(root)).ok, true);
+});
+
+test('snapshot lock protects a live owner and releases only its own token', async (t) => {
+  const root = await tmp('wings-snapshot-lock-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dir = snapshotsRoot(root);
+  await fs.mkdir(dir, { recursive: true });
+  const lock = path.join(dir, 'lock');
+  const release = await acquireSnapshotLock(root);
+  const mine = JSON.parse(await fs.readFile(lock, 'utf8'));
+  assert.equal(mine.pid, process.pid);
+  assert.match(mine.token, /^[a-f0-9]{16}$/);
+  await fs.writeFile(lock, JSON.stringify({ pid: process.pid, token: 'another-owner', at: new Date().toISOString() }) + '\n');
+  await release();
+  assert.equal(JSON.parse(await fs.readFile(lock, 'utf8')).token, 'another-owner');
+
+  const old = new Date(Date.now() - 10 * 60 * 1000);
+  await fs.utimes(lock, old, old);
+  await assert.rejects(() => acquireSnapshotLock(root, { timeoutMs: 60 }), (error) => error.code === 'SNAPSHOT_LOCKED');
+  await fs.writeFile(lock, JSON.stringify({ pid: 99999999, token: 'dead', at: new Date().toISOString() }) + '\n');
+  await fs.utimes(lock, old, old);
+  const recovered = await acquireSnapshotLock(root, { timeoutMs: 500 });
+  await recovered();
+  assert.equal(existsSync(lock), false);
 });
