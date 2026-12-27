@@ -207,6 +207,42 @@ test('job manager cancels queued and running jobs and records cancellation event
   await assert.rejects(() => manager.cancelJob('missing-job'), (error) => error.status === 404 && error.code === 'JOB_NOT_FOUND');
 });
 
+test('cross-manager queued local cancellation fences the owning runtime', async (t) => {
+  const root = await tmp('wings-jobs-local-cancel-race-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const owner = createJobManager({ root, concurrency: 1, logger: quietLogger });
+  let releaseBlocker;
+  const blocker = new Promise((resolve) => { releaseBlocker = resolve; });
+  const blockerStarted = deferred();
+  let queuedRan = false;
+  t.after(async () => {
+    releaseBlocker();
+    owner.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await owner.submitJob({
+    id: 'blocker', goal: 'block slot',
+    runner: async () => { blockerStarted.resolve(); await blocker; return { result: { stopped: null, calls: { target: 0 } }, output: {} }; },
+  });
+  await blockerStarted.promise;
+  await owner.submitJob({
+    id: 'queue-target', goal: 'cancel from another manager',
+    runner: async ({ job }) => { queuedRan = true; return { result: { stopped: null, calls: { target: 0 } }, output: { id: job.id } }; },
+  });
+  const other = createJobManager({ root, concurrency: 1, logger: quietLogger });
+  const cancelled = await other.cancelJob('queue-target');
+  other.dispose();
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(cancelled.job.status, 'stopped');
+  assert.ok(cancelled.job.fencingToken > 1);
+  releaseBlocker();
+  await waitFor(async () => (await owner.getJob('queue-target')).status === 'stopped');
+  await waitFor(async () => (await owner.getJob('blocker')).status === 'done');
+  assert.equal(queuedRan, false);
+  const events = await owner.getJobEvents('queue-target');
+  assert.equal(events.events.some((event) => event.type === 'job-started'), false);
+});
+
 test('stale job metadata reconciles as interrupted and pruneJobs protects live jobs', async (t) => {
   const root = await tmp('wings-jobs-stale-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
