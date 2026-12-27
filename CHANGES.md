@@ -1,3 +1,58 @@
+# 2.5.0 — Stage 10 performance, capacity, and client optimization
+
+Optimization release on the v2.0.0–v2.4.0 contracts; no migration is required
+and the release is untagged until you cut one. Configuration schema, API v2,
+Store v2, durable state layout, eval, and worker contracts are unchanged. The
+file durable state backend remains the default and Node 20/22 compatible.
+
+- Request-path snapshot compilation: policy, gate config, endpoints, and base
+  limits are resolved at attach/reload; runtime caches the base policy/scope
+  object and `lib/scopes.js` caches resolved scope states per base/context with
+  invalidation on scope, arm, or config changes. Gate decisions use the
+  already-normalized config (`decidePrepared`), endpoint matching skips
+  re-normalization, `Request` objects are reused instead of rebuilt, session
+  HMAC hashes are cached (bounded), and admission skips limit state/async
+  context when no limit rule applies. Existing gate/audit/event decisions are
+  preserved.
+- Streaming: `lib/stream.js` uses linear SSE framing; `lib/refusal-scan.js` adds
+  `createRefusalScanner` for incremental refusal checks over the fixed head
+  window plus an overlap tail, and the collector skips rescans after a refusal.
+  Existing signal ids, CRLF/multi-line framing, caps, and retry behavior are
+  unchanged.
+- Backends: OpenAI-compatible and Ollama JSON requests share one timeout/error
+  wrapper (`postJsonWithTimeout`), preserving response parsing, HTTP error
+  text, network causes, and timeout behavior; harness route resolution
+  formatting is cleaned up.
+- Optional SQLite durable state backend (Node 24+): new `lib/state/sqlite.js`
+  and `lib/state/transfer.js` plus `setStateBackend`/`stateBackendInfo`/
+  `stateEntryExistsSync` in `lib/state/core.js`. `dsh-wings state status|
+  export|import` inspects logical state, exports base64 archives, and imports
+  with `--backend file|sqlite` (switching backends when needed). The backend
+  marker is `store/v2/state/backend.json`; the SQLite store is
+  `store/v2/state/sqlite/state.db` (`wings-state-backend/v1`). Events, limits,
+  instances, workers, and the state manifest work through the same core API.
+  Backup v3 and snapshots read the active logical state and restore it as
+  files; restart the runtime after switching backends.
+- Benchmarks: new `lib/bench.js` and `dsh-wings bench [--requests N]
+  [--rounds N] [--stream] [--state] [--all] [--state-backend file|sqlite]`.
+  The default request scenario keeps the legacy bench keys and adds medians,
+  direct-mock overhead, and samples; stream and state scenarios report
+  throughput. CI runs request/stream/file-state benchmarks and a Node 24+
+  SQLite state benchmark.
+- Client bundle: `scripts/build-client.mjs` compacts the generated STR tables
+  and generated code (comments, indentation, safe spacing, CSS) while source
+  modules remain readable. `client.js` is 118,461 bytes (was 159,219; target
+  <=120,000); `test/client-build.test.js` enforces the size and build check.
+- Verification/documentation: `test/stage10.test.js` covers compiled/cached
+  decisions, admission fast path, incremental refusal/SSE preservation, client
+  size/i18n, SQLite runtime+backup/snapshot, file↔SQLite export/import (CLI
+  included), and benchmarks. `docs/performance.md` records the baseline,
+  targets, and measured results; README, support matrix, upgrading, extending,
+  and package metadata updated. Measured v2.4.0→v2.5.0 request overhead is
+  0.0996→0.0423 ms/request (-57.5%), stream 400-event throughput is +25.1%,
+  and SQLite durable state is 194.5 ms vs 401.0 ms for 100 events on Node
+  26.15.1.
+
 # 2.4.0 — Stage 9 policy simulation, budget forecasting, and observability
 
 Additive release on the v2.0.0–v2.3.0 contracts; no migration is required and
@@ -58,6 +113,7 @@ are unchanged.
   observability exports/OTLP failures and periodic export, and config/client
   paths. README, support matrix, upgrading guide, and extension docs updated;
   package version is 2.4.0.
+
 # 2.3.0 — Stage 8 multi-process worker pool and remote proxy fleet
 
 Additive release on the v2.0.0/v2.1.0/v2.2.0 contracts; no migration is

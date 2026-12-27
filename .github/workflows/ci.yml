@@ -18,6 +18,10 @@ jobs:
       - run: npm run doctor
       - run: npm run eval:offline
       - run: npm run eval:stream
+      - run: node bin/wings.js bench --all --requests 500 --rounds 2
+      - name: SQLite state benchmark (Node 24+)
+        if: matrix.node >= 24
+        run: node bin/wings.js bench --state --state-backend sqlite --rounds 2
       - run: npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline --no-resume
       - run: node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
       - run: npm run eval:regression -- --current eval/results/matrix-offline/summary.json --baseline eval/baseline/offline.json --out eval/results/matrix-offline/regression.json

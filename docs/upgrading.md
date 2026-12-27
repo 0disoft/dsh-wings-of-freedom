@@ -1,5 +1,65 @@
 # Upgrading
 
+## v2.5.0 Stage 10 — performance, capacity, and client optimization
+
+Stage 10 is additive and needs no migration. The v3 config schema, API v2,
+Store v2 generations, durable state layout (`wings-state/v2`), eval contracts,
+and worker contracts are unchanged, and the package version moves to 2.5.0.
+The file durable state backend stays the default and Node 20/22 compatible.
+
+- Request path: policy, gate config, endpoints, and base limits are compiled
+  at attach/reload into the cached request scope base. `createScopeStore`
+  caches resolved scope states per base/context and invalidates them on
+  `set`/`clear`/`load`; arm and config changes invalidate the runtime policy
+  and scope caches. `createGate().decide` uses prepared gate configs;
+  `matchEndpoint(..., {normalized:true})` reuses normalized endpoint config;
+  runtime reuses an incoming Web `Request` and avoids rebuilding an identical
+  request; session HMAC hashes are cached up to 256 entries; admission with no
+  limit rules skips durable state and async limit context. Existing responses,
+  audit/event fields, and limit semantics are unchanged.
+- Streaming: SSE line framing is linear and refusal detection is incremental
+  (`createRefusalScanner` in `lib/refusal-scan.js`); the collector skips
+  rescans after a refusal. Signal ids, head-window/full checks, CRLF and
+  multi-line framing, byte/text caps, and retry decisions are unchanged.
+- Backends: OpenAI-compatible and Ollama JSON calls use the shared
+  `postJsonWithTimeout` helper; public backend behavior stays the same.
+- SQLite durable state backend (opt-in, Node 24+):
+  `dsh-wings state status [--root DIR]` reports the active backend.
+  Export logical state with `dsh-wings state export --out FILE [--root DIR]`,
+  then switch with `dsh-wings state import --file FILE --backend sqlite
+  [--replace] [--root DIR]`. Switch back with `--backend file`. Importing with a
+  different backend replaces the target entries; `--replace` also clears
+  entries for a same-backend import. `wings-state-export/v1` archives contain
+  base64 logical entries and preserve events, limits, instances, workers, and
+  the manifest. The backend marker is `store/v2/state/backend.json`; the
+  database is `store/v2/state/sqlite/state.db` (`wings-state-backend/v1`).
+  Enabling SQLite on a root with existing data does not migrate it by itself:
+  export first, then import with `--backend sqlite`.
+- Backup/snapshots: backup v3 and snapshots read logical state through the
+  active backend. Restoring them writes logical files and therefore returns
+  the root to the file backend; re-import into SQLite to use it again. Restart
+  a running host after switching backends. `verify-store`, `doctor`, and
+  `preflight` continue to validate state through the core API.
+- Benchmarks: `dsh-wings bench [--requests N] [--rounds N] [--stream]
+  [--state] [--all] [--state-backend file|sqlite]` keeps the legacy default
+  request output keys and adds `request`, `stream`, and `state` blocks with
+  medians and samples. `docs/performance.md` records the method, baseline
+  (commit `29e66e8`), targets, and measurements: request hot-path overhead
+  0.0996→0.0423 ms/request (-57.5%), stream 400-event throughput +25.1%,
+  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→118,461
+  bytes (target <=120,000). CI runs the benchmark scenarios plus a Node 24+
+  SQLite state run.
+- Client: `npm run build:client` compacts the generated i18n key/value tables
+  and generated code (comments, indentation, safe punctuation spacing, CSS)
+  while `lib/client-*.js` stays readable. The build check and
+  `test/client-build.test.js` enforce the 120,000-byte target; panel behavior,
+  i18n keys, markers, and accessible labels are preserved.
+- Rollback: no Store/schema migration. Disable the optimizations by
+  reinstalling 2.4.0; if SQLite was enabled, run
+  `dsh-wings state export --out FILE` first and import that archive with
+  `--backend file` (or use 2.4.0 after restoring the logical files). The
+  generated client bundle is regenerated from source by the build script.
+
 ## v2.4.0 Stage 9 — policy simulation, budget forecasting, and observability
 
 Stage 9 is additive. v2.0.0–v2.3.0 configuration, API, engine, Store, durable

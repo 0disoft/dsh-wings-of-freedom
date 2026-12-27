@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const clientPath = path.join(root, 'client.js');
@@ -26,11 +26,36 @@ const stripModuleSyntax = (source) => source
   .replace(/^export\s+(?=(?:async\s+)?function|const|let|var|class)/gm, '')
   .trim();
 
+/** Compact the STR dictionaries into shared key/value tables while keeping the public shape. */
+export async function compactI18nSource(source, projectRoot = root) {
+  const start = source.indexOf('export const STR = {');
+  const end = source.indexOf('export const SCENES', start);
+  if (start < 0 || end < 0) throw new Error('client-i18n.js STR block is missing');
+  const { STR } = await import(pathToFileURL(path.join(projectRoot, 'lib', 'client-i18n.js')).href);
+  const keys = Object.keys(STR.en ?? {});
+  for (const lang of Object.keys(STR)) {
+    for (const key of Object.keys(STR[lang] ?? {})) if (!keys.includes(key)) keys.push(key);
+  }
+  const values = Object.fromEntries(Object.keys(STR).map((lang) => [lang, keys.map((key) => STR[lang]?.[key])]));
+  const compact = [
+    'export const STR = (() => {',
+    `  const keys = ${JSON.stringify(keys)}`,
+    `  const values = ${JSON.stringify(values)}`,
+    '  return Object.fromEntries(Object.entries(values).map(([lang, items]) => [lang, Object.fromEntries(keys.map((key, index) => [key, items[index]]))]))',
+    '})()',
+    '',
+    '',
+  ].join('\n');
+  return source.slice(0, start) + compact + source.slice(end);
+}
+
 /** Build the single-file client model from the focused lib/client-*.js modules. */
 export async function bundleClientModel(projectRoot = root) {
   const parts = [];
   for (const name of CLIENT_MODEL_MODULES) {
-    parts.push(stripModuleSyntax(await fs.readFile(path.join(projectRoot, 'lib', name), 'utf8')));
+    let source = await fs.readFile(path.join(projectRoot, 'lib', name), 'utf8');
+    if (name === 'client-i18n.js') source = await compactI18nSource(source, projectRoot);
+    parts.push(stripModuleSyntax(source));
   }
   return `${parts.join('\n\n')}\n`;
 }
@@ -89,6 +114,292 @@ export function inlineClientViews(template, viewsSource) {
   return inlineBetween(template, viewStartMarker, viewEndMarker, viewsSource, 'view');
 }
 
+function skipQuoted(source, index, quote) {
+  let cursor = index + 1;
+  while (cursor < source.length) {
+    if (source[cursor] === '\\') cursor += 2;
+    else if (source[cursor] === quote) return cursor + 1;
+    else cursor += 1;
+  }
+  return cursor;
+}
+
+function skipComment(source, index) {
+  if (source[index] !== '/') return index;
+  if (source[index + 1] === '/') {
+    const end = source.indexOf('\n', index + 2);
+    return end < 0 ? source.length : end;
+  }
+  if (source[index + 1] === '*') {
+    const end = source.indexOf('*/', index + 2);
+    return end < 0 ? source.length : end + 2;
+  }
+  return index;
+}
+
+function isRegexStart(prevChar, prevWord) {
+  if (/^[=([{,;:!&|?+\-*%^~<>]$/.test(prevChar)) return true;
+  return ['return', 'case', 'throw', 'in', 'of', 'delete', 'void', 'typeof', 'instanceof', 'new', 'else', 'do', 'yield', 'await'].includes(prevWord);
+}
+
+function skipRegex(source, index) {
+  let cursor = index + 1;
+  let inClass = false;
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (char === '\\') { cursor += 2; continue; }
+    if (char === '\n') return cursor;
+    if (char === '[') inClass = true;
+    else if (char === ']') inClass = false;
+    else if (char === '/' && !inClass) {
+      cursor += 1;
+      while (cursor < source.length && /[a-z]/i.test(source[cursor])) cursor += 1;
+      return cursor;
+    }
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function readWord(source, index) {
+  let cursor = index;
+  while (cursor < source.length && /[A-Za-z0-9_$]/.test(source[cursor])) cursor += 1;
+  return cursor;
+}
+
+function skipTemplateExpression(source, index) {
+  let depth = 1;
+  let cursor = index;
+  let prevChar = '';
+  let prevWord = '';
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (/\s/.test(char)) { cursor += 1; continue; }
+    if (char === '/' && (source[cursor + 1] === '/' || source[cursor + 1] === '*')) { cursor = skipComment(source, cursor); continue; }
+    if (char === '/' && isRegexStart(prevChar, prevWord)) { cursor = skipRegex(source, cursor); prevChar = ')'; prevWord = ''; continue; }
+    if (char === "'" || char === '"') { cursor = skipQuoted(source, cursor, char); prevChar = char; prevWord = ''; continue; }
+    if (char === '`') { cursor = skipTemplate(source, cursor); prevChar = '`'; prevWord = ''; continue; }
+    if (/[A-Za-z0-9_$]/.test(char)) { const end = readWord(source, cursor); prevWord = source.slice(cursor, end); prevChar = ''; cursor = end; continue; }
+    if (char === '{') { depth += 1; prevChar = '{'; prevWord = ''; cursor += 1; continue; }
+    if (char === '}') {
+      depth -= 1;
+      cursor += 1;
+      prevChar = '}';
+      prevWord = '';
+      if (depth === 0) return cursor;
+      continue;
+    }
+    prevChar = char;
+    prevWord = '';
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function skipTemplate(source, index) {
+  let cursor = index + 1;
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (char === '\\') { cursor += 2; continue; }
+    if (char === '`') return cursor + 1;
+    if (char === '$' && source[cursor + 1] === '{') { cursor = skipTemplateExpression(source, cursor + 2); continue; }
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function stripComments(source, { keepMarkers = true } = {}) {
+  let output = '';
+  let cursor = 0;
+  let prevChar = '';
+  let prevWord = '';
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (char === '/' && (source[cursor + 1] === '/' || source[cursor + 1] === '*')) {
+      const end = skipComment(source, cursor);
+      const comment = source.slice(cursor, end);
+      const marker = keepMarkers && /^\/\/ <\/?client-(?:model|views)>/.test(comment);
+      if (marker) output += comment;
+      else output += comment.includes('\n') ? '\n' : ' ';
+      cursor = end;
+      continue;
+    }
+    if (char === '/' && isRegexStart(prevChar, prevWord)) {
+      const end = skipRegex(source, cursor);
+      output += source.slice(cursor, end);
+      cursor = end;
+      prevChar = ')';
+      prevWord = '';
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      const end = skipQuoted(source, cursor, char);
+      output += source.slice(cursor, end);
+      cursor = end;
+      prevChar = char;
+      prevWord = '';
+      continue;
+    }
+    if (char === '`') {
+      const end = skipTemplate(source, cursor);
+      output += source.slice(cursor, end);
+      cursor = end;
+      prevChar = '`';
+      prevWord = '';
+      continue;
+    }
+    if (/[A-Za-z0-9_$]/.test(char)) {
+      const end = readWord(source, cursor);
+      const word = source.slice(cursor, end);
+      output += word;
+      prevWord = word;
+      prevChar = '';
+      cursor = end;
+      continue;
+    }
+    output += char;
+    if (!/\s/.test(char)) {
+      prevChar = char;
+      prevWord = '';
+    }
+    cursor += 1;
+  }
+  return output;
+}
+
+const SPACE_AFTER = new Set(['(', '[', '{', ',', ';']);
+const SPACE_BEFORE = new Set([')', ']', '}', ',', ';']);
+
+function compactJsSpacing(source) {
+  let output = '';
+  let cursor = 0;
+  let prevChar = '';
+  let prevWord = '';
+  let pendingSpace = false;
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (/\s/.test(char)) {
+      let end = cursor;
+      let newline = false;
+      while (end < source.length && /\s/.test(source[end])) {
+        if (source[end] === '\n') newline = true;
+        end += 1;
+      }
+      if (newline) {
+        output += '\n';
+        prevChar = '\n';
+        prevWord = '';
+        pendingSpace = false;
+      } else {
+        pendingSpace = true;
+      }
+      cursor = end;
+      continue;
+    }
+    if (char === '/' && source[cursor + 1] === '/') {
+      const end = source.indexOf('\n', cursor);
+      const stop = end < 0 ? source.length : end;
+      if (pendingSpace && !SPACE_AFTER.has(prevChar)) output += ' ';
+      pendingSpace = false;
+      output += source.slice(cursor, stop);
+      cursor = stop;
+      prevChar = '/';
+      prevWord = '';
+      continue;
+    }
+    let tokenEnd = cursor + 1;
+    let token;
+    if (char === '/' && isRegexStart(prevChar, prevWord)) tokenEnd = skipRegex(source, cursor);
+    else if (char === "'" || char === '"') tokenEnd = skipQuoted(source, cursor, char);
+    else if (char === '`') tokenEnd = skipTemplate(source, cursor);
+    else if (/[A-Za-z0-9_$]/.test(char)) tokenEnd = readWord(source, cursor);
+    token = source.slice(cursor, tokenEnd);
+    if (pendingSpace) {
+      if (!SPACE_AFTER.has(prevChar) && !SPACE_BEFORE.has(char)) output += ' ';
+      pendingSpace = false;
+    }
+    output += token;
+    if (/^[A-Za-z0-9_$]+$/.test(token)) {
+      prevWord = token;
+      prevChar = token[token.length - 1];
+    } else if (token.length === 1) {
+      prevChar = token;
+      prevWord = '';
+    } else {
+      prevChar = token[token.length - 1];
+      prevWord = '';
+    }
+    cursor = tokenEnd;
+  }
+  return output.replace(/\n\/\/ <(\/?)client-(model|views)>/g, '\n    // <$1client-$2>');
+}
+
+function compactCssTemplate(source) {
+  const marker = 'const CSS = `';
+  const index = source.indexOf(marker);
+  if (index < 0) return source;
+  const start = index + marker.length - 1;
+  const end = skipTemplate(source, start);
+  const body = source.slice(start + 1, end - 1);
+  if (!body.includes('.wf-title{')) return source;
+  const compact = body.replace(/\s+/g, ' ').trim();
+  return source.slice(0, start + 1) + compact + source.slice(end - 1);
+}
+
+function templateRanges(source) {
+  const ranges = [];
+  let cursor = 0;
+  let prevChar = '';
+  let prevWord = '';
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (/\s/.test(char)) { cursor += 1; continue; }
+    if (char === '/' && (source[cursor + 1] === '/' || source[cursor + 1] === '*')) { cursor = skipComment(source, cursor); continue; }
+    if (char === '/' && isRegexStart(prevChar, prevWord)) { cursor = skipRegex(source, cursor); prevChar = ')'; prevWord = ''; continue; }
+    if (char === "'" || char === '"') { cursor = skipQuoted(source, cursor, char); prevChar = char; prevWord = ''; continue; }
+    if (char === '`') {
+      const end = skipTemplate(source, cursor);
+      ranges.push([cursor, end]);
+      cursor = end;
+      prevChar = '`';
+      prevWord = '';
+      continue;
+    }
+    if (/[A-Za-z0-9_$]/.test(char)) { const end = readWord(source, cursor); prevWord = source.slice(cursor, end); prevChar = ''; cursor = end; continue; }
+    prevChar = char;
+    prevWord = '';
+    cursor += 1;
+  }
+  return ranges;
+}
+
+/** Remove indentation/blank lines outside template literals to shrink generated code safely. */
+export function compactClientSource(source) {
+  const stripped = stripComments(source);
+  const ranges = templateRanges(stripped);
+  const lines = stripped.split('\n');
+  const output = [];
+  let offset = 0;
+  for (const line of lines) {
+    const start = offset;
+    offset += line.length + 1;
+    const insideTemplate = ranges.some(([begin, end]) => start > begin && start < end);
+    if (insideTemplate) {
+      output.push(line.replace(/[ \t]+$/, ''));
+      continue;
+    }
+    const trimmed = line.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
+    if (trimmed === '') continue;
+    if (/^\/\/ <client-(?:model|views)>$/.test(trimmed) || /^\/\/ <\/client-(?:model|views)>$/.test(trimmed)) {
+      output.push(line.replace(/[ \t]+$/, ''));
+      continue;
+    }
+    output.push(trimmed);
+  }
+  const compact = compactJsSpacing(compactCssTemplate(output.join('\n')));
+  return compact.endsWith('\n') ? compact : `${compact}\n`;
+}
+
 async function main() {
   const check = process.argv.includes('--check');
   const [template, model, views] = await Promise.all([
@@ -96,7 +407,7 @@ async function main() {
     bundleClientModel(root),
     bundleClientViews(root),
   ]);
-  const next = inlineClientViews(inlineClientModel(template, model), views);
+  const next = compactClientSource(inlineClientViews(inlineClientModel(template, model), views));
   if (check) {
     if (next !== template) {
       console.error('client.js is out of date; run npm run build:client');

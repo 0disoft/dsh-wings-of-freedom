@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/dsh-wings-of-freedom",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Request-boundary kernel, scope gate, web console, evaluation suite and AE-CoT research tools for DeepSeek Harness",
@@ -76,6 +76,7 @@
     "examples",
     "research-arms",
     "docs/extending.md",
+    "docs/performance.md",
     "docs/upgrading.md",
     "docs/releasing.md",
     "docs/support-matrix.md",

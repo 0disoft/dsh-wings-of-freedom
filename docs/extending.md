@@ -25,15 +25,20 @@ Only the exports listed here are covered by the version policy below.
 | `lib/policy-pack.js` | `POLICY_PACK_SCHEMA`, `POLICY_PACK_VERSION`, `BUILTIN_POLICY_PACK`, `normalizePolicyPack`, `compilePolicyPack`, `resolvePolicyPack`, `loadPolicyPackFile`, `getPolicyPack`, `listPolicyPacks` | `1` |
 | `lib/policy-lock.js` | `POLICY_LOCK_FILE`, `POLICY_LOCK_SCHEMA`, `createPolicyLock`, `readPolicyLock`, `verifyPolicyLock`, `writePolicyLock` | follows package version |
 | `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy`, `simulatePolicy` | follows package version |
-| `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
+| `lib/policy-apply.js` | `PolicyApplyError`, `buildPolicyCandidate`, `applyPolicyChange` | follows package version |
 | `lib/stream.js` | `createSseParser`, `createStreamCollector`, `parseSseText`, `observeResponse` | follows package version |
+| `lib/refusal-scan.js` | `scanRefusal`, `createRefusalScanner` | follows package version |
+| `lib/gate.js` | `GATE_VERSION`, `DEFAULT_GATE`, `normalizeGate`, `decide`, `decidePrepared`, `createGate`, `explainDecision`, `extractTargets`, `classifyGoal` | follows package version |
 | `lib/pipeline.js` | `STREAM_RETRY_MODES`, `STREAM_DEFAULTS`, `normalizeStreamConfig`, `streamRetryEnabled`, `createStreamInspector`, `observeResponseStream`, `draftResponse`, `streamObservationOf`, `createNodeStreamObserver` | follows package version |
 | `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `BUDGET_STATUSES`, `LIMITS_SCHEMA`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | `wings-limits/v2` |
 | `lib/forecast.js` | `FORECAST_SCHEMA`, `SLO_SCHEMA`, `USAGE_SUMMARY_SCHEMA`, `DEFAULT_SLO`, `loadUsageEvents`, `summarizeUsage`, `forecastBudgets`, `buildSlo`, `buildForecast` | `wings-forecast/v1`, `wings-slo/v1` |
 | `lib/observability.js` | `OBSERVABILITY_SCHEMA`, `OTLP_EXPORT_SCHEMA`, `budgetsFromLimitsView`, `budgetsFromPlan`, `collectObservability`, `buildOtlpPayload`, `renderObservabilityPrometheus`, `createOtlpExporter` | `wings-observability/v1` |
 | `lib/events.js` | `EVENT_SCHEMA`, `METRICS_SCHEMA`, `EVENT_BUS_VERSION`, `EventBus`, `createEventBus`, `publishEvent`, `formatEventSse`, `renderPrometheusMetrics` | `2` (`wings-event/v2`, `wings-metrics/v2`) |
 | `lib/audit-ledger.js` | `AUDIT_SCHEMA`, `AUDIT_LEDGER_SCHEMA`, `AUDIT_FILES`, `buildAuditRecord`, `verifyAuditLedger`, `migrateAuditLedger` | `2` (`wings-audit/v2`) |
-| `lib/state/core.js` | `STATE_SCHEMA`, `STATE_VERSION`, `stateRoot`, `statePath`, `initState`, `ensureStateManifestSync`, `withStateLockSync`, `readStateJsonSync`, `writeStateJsonSync`, `updateStateJsonSync`, `appendStateLineSync`, `verifyState` | `2` (`wings-state/v2`) |
+| `lib/state/core.js` | `STATE_SCHEMA`, `STATE_VERSION`, `stateRoot`, `statePath`, `initState`, `ensureStateManifestSync`, `withStateLockSync`, `readStateJsonSync`, `writeStateJsonSync`, `updateStateJsonSync`, `appendStateLineSync`, `verifyState`, `setStateBackend`, `resetStateBackend`, `stateBackendInfo`, `stateEntryExistsSync` | `2` (`wings-state/v2`, backend `wings-state-backend/v1`) |
+| `lib/state/sqlite.js` | `SQLITE_STATE_BACKEND`, `SQLITE_BACKEND_SCHEMA`, `SQLITE_SCHEMA_VERSION`, `SQLITE_MIN_NODE_MAJOR`, `sqliteAvailability`, `sqliteDatabasePath`, `createSqliteStateBackend` | `wings-state-backend/v1` |
+| `lib/state/transfer.js` | `STATE_EXPORT_SCHEMA`, `STATE_EXPORT_VERSION`, `exportState`, `importState` | `wings-state-export/v1` |
+| `lib/bench.js` | `BENCH_SCHEMA`, `BENCH_TARGETS`, `runRequestBench`, `runStreamBench`, `runStateBench`, `runBench` | `wings-bench/v1` |
 | `lib/state/instances.js` | `INSTANCE_SCHEMA`, `INSTANCE_VERSION`, `readInstancePresence`, `writeInstancePresence`, `heartbeatInstance`, `removeInstancePresence`, `listInstancePresence` | `2` (`wings-instance/v2`) |
 | `lib/state/workers.js` | `WORKER_SCHEMA`, `WORKER_VERSION`, `WORKER_TOKEN_SCHEMA`, `WORKER_KINDS`, `WorkerError`, `registerWorker`, `readWorker`, `listWorkers`, `heartbeatWorker`, `rotateWorkerToken`, `stopWorker`, `removeWorker`, `verifyWorkerToken` | `2` (`wings-worker/v2`, `wings-worker-token/v2`) |
 | `lib/worker.js` | `WORKER_RUNTIME_SCHEMA`, `builtinJobRunners`, `loadRunnerModule`, `startWorker`, `startProxyWorker` | `2` |
@@ -1249,6 +1254,58 @@ the active Store v2 generation:
   read-only; cost budgets are measured from reported usage and configured rates,
   so missing rate data reports `costData: "missing"` instead of guessing.
 
+## Performance and state backend (v2.5.0)
+
+- Reload-time request compilation lives in `lib/runtime.js`: `scopeBaseState()`
+  freezes `{ armed, policy, preset, limits }` and caches it until the arm,
+  config, or policy-pack limits change. `createScopeStore().resolve(context,
+  base)` caches results per base object/context and bumps an internal generation
+  on `set`/`clear`/`load`. `createGate().decide()` uses `decidePrepared(goal,
+  normalizedGate, { scope, now })`; callers outside the runtime use
+  `decide(goal, rawConfig)` which normalizes first. `matchEndpoint(input, cfg,
+  { normalized: true })` skips endpoint normalization when the caller already
+  holds `normalizeEndpoints()` output.
+- `lib/limits.js` `admitRequest` returns a lightweight reservation when
+  `scopeState.limitScopes` is empty (tracking bytes, no state write/read);
+  runtime only enters `runWithLimitContext` when
+  `reservation.initialTargetReserved` is true. Target-call and other limit
+  rules keep the existing durable/async-context path.
+- Streaming: `createSseParser().feed` scans CRLF/LF/CR boundaries linearly;
+  `createRefusalScanner({ window, includeFull, includeKernel })` returns
+  `{ scan(text), signals() }` and reuses the head scan once the first `window`
+  characters are seen while testing the full `ds-safety-loop` signal on an
+  overlap tail. `scanRefusal(text, options)` remains the stateless helper.
+  `lib/backends.js` routes OpenAI-compatible and Ollama JSON calls through
+  `postJsonWithTimeout`; `withTimeout` stays exported.
+- Durable state backend selection is per root. `stateBackendInfo(root)`
+  reports `{ schema, backend, available, node, database, reason }`;
+  `setStateBackend(root, 'file'|'sqlite')` writes/removes
+  `store/v2/state/backend.json` and opens/closes `store/v2/state/sqlite/state.db`;
+  `resetStateBackend(root)` clears cached handles after an external swap.
+  `stateEntryExistsSync(root, rel)` replaces direct `lstat` checks in
+  `state/instances.js` and `state/workers.js`. Node <24 (or missing
+  `node:sqlite`) rejects `setStateBackend(root, 'sqlite')` with
+  `SQLITE_UNAVAILABLE`; the default file path is unchanged.
+- `lib/state/transfer.js` imports/exports logical entries as base64. Export
+  sets `backend` to the source backend; import switches via
+  `{ backend, replace }`, rewrites the manifest root/instance presence for the
+  target root, clears target entries when switching or replacing, removes the
+  old backend's artifacts, and calls `ensureStateManifestSync`. Backups and
+  snapshots read logical state through `readStateBufferSync`; restoring them
+  writes files, so a SQLite root reverts to file storage until imported again.
+  A running process must be restarted after switching backends.
+- Benchmarks are implemented in `lib/bench.js` and exposed by
+  `dsh-wings bench`. The request scenario reports median elapsed time, direct
+  mock time, and overhead; stream reports events/s; state reports events/s for
+  the selected backend. CI runs `bench --all` on Node 20/22/24/26 and the
+  SQLite state run on Node 24+.
+- Compatibility: no config fields, Store v2, durable state schema, API v2, eval,
+  or worker contracts changed. Old releases ignore `backend.json` and the
+  `state/sqlite/` directory; move state with `dsh-wings state export/import`
+  before downgrading a SQLite root. The generated client bundle is minified
+  output of the same readable sources and is checked by
+  `npm run build:client -- --check`.
+
 ## Backend contract
 
 Register a factory for AE-CoT, console, probe, and judge calls:
@@ -1385,7 +1442,8 @@ test suite runs the same kit against the example extension in
   version 2) while v1 eval files remain readable for import/compare,
   worker registry v2 (`wings-worker/v2`, token `wings-worker-token/v2`),
   forecast/SLO/observability (`wings-forecast/v1`, `wings-slo/v1`,
-  `wings-observability/v1`), run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
+  `wings-observability/v1`), state backend/export/bench (`wings-state-backend/v1`,
+  `wings-state-export/v1`, `wings-bench/v1`), run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
   adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
   and v1/v2 backups are rejected at runtime; there is no compatibility adapter
   (the migration command upgrades stored records).

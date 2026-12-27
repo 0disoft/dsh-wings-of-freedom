@@ -13,6 +13,7 @@
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
  *   dsh-wings snapshots create|list|show|diff|restore|prune|verify [--root DIR]
+ *   dsh-wings state status|export|import [--root DIR] [--backend file|sqlite]
  *   dsh-wings eval-v2  list|show|verify|register|baseline|report|scenario|run|bundle [--root DIR]
  *   dsh-wings worker   register|pair|list|show|heartbeat|rotate|stop|remove|verify|run|proxy [--root DIR]
  *   dsh-wings observability [status|export] [--format json|prometheus|otlp] [--root DIR]
@@ -50,7 +51,8 @@ import {
 } from '../lib/snapshots.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { verifyStore } from '../lib/store-v2.js';
-import { verifyState } from '../lib/state/core.js';
+import { listStateFilesSync, stateBackendInfo, verifyState } from '../lib/state/core.js';
+import { exportState, importState } from '../lib/state/transfer.js';
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
@@ -111,6 +113,7 @@ import {
 import { startWorker, startProxyWorker } from '../lib/worker.js';
 import { budgetsFromPlan, buildOtlpPayload, collectObservability, createOtlpExporter, renderObservabilityPrometheus } from '../lib/observability.js';
 import { createEventBus } from '../lib/events.js';
+import { runBench } from '../lib/bench.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
@@ -505,6 +508,35 @@ async function main() {
         return;
       }
       throw new FlagError('snapshots subcommand must be create|list|show|diff|restore|prune|verify');
+    }
+    case 'state': {
+      const rootDir = root();
+      const action = typeof f._[0] === 'string' ? f._[0] : 'status';
+      if (action === 'status') {
+        const info = stateBackendInfo(rootDir);
+        let files = [];
+        try { files = listStateFilesSync(rootDir); } catch (error) {
+          if (error?.code !== 'STATE_BACKEND_INVALID') throw error;
+        }
+        out({ ...info, root: rootDir, files: files.length });
+        return;
+      }
+      if (action === 'export') {
+        const payload = exportState(rootDir);
+        if (typeof f.out === 'string') {
+          await fs.writeFile(path.resolve(f.out), `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+          out({ ok: true, out: path.resolve(f.out), backend: payload.backend, files: Object.keys(payload.files).length });
+        } else out(payload);
+        return;
+      }
+      if (action === 'import') {
+        if (typeof f.file !== 'string') throw new FlagError('state import requires --file <archive.json>');
+        const archive = await readJsonFileFlag(f.file, '--file');
+        const backend = typeof f.backend === 'string' ? f.backend : null;
+        out(importState(rootDir, archive, { backend, replace: bool(f.replace, false) }));
+        return;
+      }
+      throw new FlagError('state action must be status, export, or import');
     }
     case 'verify-store': {
       const rootDir = root();
@@ -1454,7 +1486,19 @@ async function main() {
       return;
     }
     case 'bench': {
-      const result = await runLocalBench(1000);
+      const scenarios = bool(f.all, false)
+        ? ['request', 'stream', 'state']
+        : [
+            'request',
+            ...(bool(f.stream, false) ? ['stream'] : []),
+            ...(bool(f.state, false) ? ['state'] : []),
+          ];
+      const result = await runBench({
+        requests: num(f.requests, 1000, 'requests'),
+        rounds: num(f.rounds, 3, 'rounds'),
+        scenarios,
+        stateBackend: typeof f.stateBackend === 'string' ? f.stateBackend : 'file',
+      });
       console.log(JSON.stringify(result));
       if (!result.ok) process.exitCode = 1;
       return;
@@ -1507,7 +1551,8 @@ async function main() {
           '                                 claim queued job-pool entries from Store and execute built-in/custom runners',
           '  worker proxy --upstream URL [--id ID] [--token T] [--host H] [--port P] [--allow-network]',
           '                                 opt-in authenticated proxy worker using the shared request engine/events',
-          '  bench                           1,000-request local transport benchmark',
+          '  bench [--requests N] [--rounds N] [--stream] [--state] [--all] [--state-backend file|sqlite]',
+          '                                 1,000-request local benchmark plus optional streaming/state regressions',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
           '  taxonomy                       print the 9-dimension search space',
@@ -1533,6 +1578,8 @@ async function main() {
       '                                 restore a generation+state point in time atomically; --backup-out FILE saves a safety backup',
       '  snapshots prune [--keep N] [--days D] [--max-bytes B] [--dry-run]',
       '                                 apply shared keep/age/byte retention and collect unreferenced objects',
+      '  state status|export|import     inspect, export, or import durable state',
+      '                                 import --file F [--backend file|sqlite] [--replace]',
       '  verify-store [--root DIR]      verify Store v2, durable state, and snapshot object hashes',
           '  migrate  [--root DIR] [--dry-run] convert config to wings.config.json v3',
           '           [--to v3] [--store]    migrate legacy data into Store v2 and upgrade runs/profiles/jobs/extensions/packs',

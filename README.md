@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability + v2.5.0 performance/state (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -46,9 +46,15 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > (periodic OTLP is opt-in and failures are non-blocking durable events).
 > Existing configs without `rates`, `observability`, or cost-budget fields keep
 > the prior behavior. No migration is needed.
+> v2.5.0 adds reload-time compiled request state, incremental stream/refusal
+> scanning, an opt-in Node 24+ SQLite durable state backend (`dsh-wings state`
+> export/import), a compact generated client bundle (118,461 bytes; target
+> <=120 KB), and expanded `dsh-wings bench` scenarios. Defaults and the config
+> schema are unchanged; the file state backend remains the default. No
+> migration is needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.4.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.5.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -573,6 +579,56 @@ dsh-wings observability export --format otlp --endpoint URL [--root DIR]
   `otlp.export.failed` event types and older releases ignore unknown event
   types.
 
+### Performance, durable state backend, and client size (v2.5.0)
+
+v2.5.0 is an optimization release. v2.0.0–v2.4.0 contracts, the config schema,
+and default behavior are unchanged; the file state backend remains the default
+and Node 20/22 compatible.
+
+```sh
+dsh-wings bench [--requests N] [--rounds N] [--stream] [--state] [--all] [--state-backend file|sqlite]
+dsh-wings state status [--root DIR]
+dsh-wings state export --out FILE [--root DIR]
+dsh-wings state import --file FILE --backend sqlite [--replace] [--root DIR]
+dsh-wings state import --file FILE --backend file [--replace] [--root DIR]
+```
+
+- **Compiled request state** — policy, gate, endpoints, and base limits are
+  resolved at attach/reload into a frozen scope base; scope resolutions are
+  cached per base/context and invalidated on scope, arm, or config changes.
+  The request path reuses `Request` objects, skips endpoint/gate re-validation,
+  skips limit state and async context when no rule applies, bounds the session
+  HMAC cache, and keeps existing gate/audit/event decisions.
+- **Streaming and backends** — SSE framing uses linear scanning and refusal
+  scanning is incremental over the fixed head window plus an overlap tail, with
+  the same signals, CRLF/multi-line framing, caps, and retries. OpenAI-compatible
+  and Ollama JSON calls share one timeout/error wrapper with unchanged behavior.
+- **Opt-in SQLite state backend (Node 24+)** — file state remains the default.
+  `state import --backend sqlite` (after `state export`) switches a root to
+  `node:sqlite` under `store/v2/state/sqlite/state.db` with a `backend.json`
+  marker; `state import --file archive --backend file` switches the logical
+  state back to files. Both backends expose the same events, limits, instances,
+  workers, and manifest through `lib/state/core.js`. Backup v3 and snapshots
+  capture the active logical state and restore it as files (file backend);
+  import into SQLite again to re-enable it. Restart the runtime after switching
+  backends. Node 20/22 cannot enable SQLite and keep the file path.
+- **Client bundle** — `npm run build:client` compacts the generated i18n tables
+  and generated code (comments, indentation, safe punctuation spacing) while
+  leaving source modules readable. Current size is 118,461 bytes (was 159,219;
+  target <=120,000); `test/client-build.test.js` enforces the target.
+- **Benchmarks** — `dsh-wings bench` keeps the existing 1,000-request output and
+  adds `--stream`, `--state`, and `--all`; `lib/bench.js` reports medians plus a
+  direct mock baseline. CI runs request + stream + file state and, on Node 24+,
+  the SQLite state scenario. Measured v2.4.0 to v2.5.0 request overhead: 0.0996
+  to 0.0423 ms/request (-57.5%); stream 400 events: 1.586 to 1.268 ms (+25.1%
+  throughput); SQLite state 100 events: 194.5 ms versus file 401.0 ms. See
+  [docs/performance.md](docs/performance.md).
+- **Rollback** — no schema/config migration. Compiled request state and the
+  client bundle regenerate from the same sources; state switches are explicit,
+  and `state import --backend file` restores a file-backed root. Export/import
+  logical state before removing a SQLite marker/database or using 2.4.0's
+  file-only state path.
+
 ## Evaluation
 
 Run the deterministic offline suite (no credentials or network):
@@ -1008,6 +1064,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.4.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.5.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

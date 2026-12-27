@@ -96,6 +96,8 @@ test('API v2 serves only the versioned prefix and returns the v2 envelope', asyn
   assert.equal(meta.wire.value.versions.forecastSchema, 'wings-forecast/v1');
   assert.equal(meta.wire.value.versions.sloSchema, 'wings-slo/v1');
   assert.equal(meta.wire.value.versions.observabilitySchema, 'wings-observability/v1');
+  assert.equal(meta.wire.value.versions.stateBackendSchema, 'wings-state-backend/v1');
+  assert.equal(meta.wire.value.versions.stateExportSchema, 'wings-state-export/v1');
   assert.ok(Array.isArray(meta.wire.value.routes));
   assert.ok(meta.wire.value.routes.some((route) => route.method === 'GET' && route.path === '/meta' && route.capability === 'owner'));
 

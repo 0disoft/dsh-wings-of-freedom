@@ -9,6 +9,7 @@ import {
   CLIENT_VIEW_MODULES,
   bundleClientModel,
   bundleClientViews,
+  compactClientSource,
   inlineClientModel,
   inlineClientViews,
 } from '../scripts/build-client.mjs';
@@ -20,7 +21,7 @@ test('client.js embeds the current lib/client-model.js bundle', async () => {
     fs.readFile(path.join(root, 'client.js'), 'utf8'),
     bundleClientModel(root),
   ]);
-  assert.equal(inlineClientModel(template, model), template, 'run npm run build:client');
+  assert.equal(compactClientSource(inlineClientModel(template, model)), template, 'run npm run build:client');
   assert.match(template, /\/\/ <client-model>/);
   assert.match(template, /\/\/ <\/client-model>/);
   assert.doesNotMatch(template, /\bfrom\s+['"]/);
@@ -32,7 +33,7 @@ test('client.js embeds the statically resolved lib/client-views bundle', async (
     fs.readFile(path.join(root, 'client.js'), 'utf8'),
     bundleClientViews(root),
   ]);
-  assert.equal(inlineClientViews(template, views), template, 'run npm run build:client');
+  assert.equal(compactClientSource(inlineClientViews(template, views)), template, 'run npm run build:client');
   assert.deepEqual(CLIENT_MODEL_MODULES, ['client-i18n.js', 'client-api.js', 'client-selectors.js', 'client-actions.js']);
   assert.deepEqual(CLIENT_VIEW_MODULES, ['client-views/shared.js', 'client-views/requests.js', 'client-views/control.js', 'client-views/research.js']);
   assert.match(template, /\/\/ <client-views>/);
@@ -53,4 +54,5 @@ test('client.js retains accessible labels and toast alerts', async () => {
   assert.match(source, /aria-pressed/);
   assert.match(source, /role: 'alert'/);
   assert.match(source, /role: 'status'/);
+  assert.ok(Buffer.byteLength(source) <= 120_000, `client bundle is ${Buffer.byteLength(source)} bytes (target <= 120,000)`);
 });
