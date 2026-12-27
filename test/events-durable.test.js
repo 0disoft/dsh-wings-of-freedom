@@ -17,6 +17,7 @@ import {
   STATE_SCHEMA,
   listStateFilesSync,
   readStateJsonSync,
+  writeStateJsonSync,
 } from '../lib/state/core.js';
 import { eventRoutes } from '../lib/routes/events.js';
 
@@ -147,6 +148,31 @@ test('durable event bus persists seq, ring, replay, and metrics across restart',
   assert.equal(metrics.jobs.running, 0);
   assert.equal(metrics.jobs.active, 0);
   busC.dispose();
+});
+
+
+test('durable event bus recovers a log-ahead seq without duplicating events', async (t) => {
+  const root = await tmp('wings-events-log-ahead-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const busA = createEventBus({ root, instance: 'alpha', snapshotEvery: 0, now: fixedNow });
+  busA.publish('request.matched', scoped({ requestId: 'r1' }));
+  busA.publish('retry', scoped({ requestId: 'r1' }));
+  assert.equal(busA.seq, 2);
+
+  const busB = createEventBus({ root, instance: 'alpha', snapshotEvery: 0, now: fixedNow });
+  busB.publish('job.running', scoped({ jobId: 'j1' }));
+  assert.equal(busB.seq, 3);
+  // Simulate a crash after the log append but before the seq file update.
+  writeStateJsonSync(root, 'events/alpha.seq', 2);
+
+  const next = busA.publish('job.queued', scoped({ jobId: 'j2' }));
+  assert.equal(next.seq, 4);
+  assert.deepEqual(busA.events.map((event) => event.seq), [1, 2, 3, 4]);
+
+  const reloaded = createEventBus({ root, instance: 'alpha', snapshotEvery: 0, now: fixedNow });
+  assert.deepEqual(reloaded.events.map((event) => event.seq), [1, 2, 3, 4]);
+  assert.deepEqual(reloaded.events.map((event) => event.type), ['request.matched', 'retry', 'job.running', 'job.queued']);
+  assert.equal(readStateJsonSync(root, 'events/alpha.seq', null), 4);
 });
 
 test('two durable bus instances and a child process share sequence and refresh state', async (t) => {
