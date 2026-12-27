@@ -69,6 +69,8 @@ test('durable manager persists wings-limits/v2 state and exposes metadata while 
   assert.equal(memory.admitRequest({ scopeState: memoryScope }).ok, true);
   assert.equal(memory.admitRequest({ scopeState: memoryScope }).ok, false);
   assert.deepEqual(memory.recent(10).map((event) => event.field), ['requestsPerMinute']);
+  assert.deepEqual(memory.recent(0), []);
+  assert.equal(memory.recent().length, 1);
 
   const disabled = createLimitManager({ root, durable: false, instance: 'memory-only', now: () => now });
   assert.equal(disabled.durable, false);
