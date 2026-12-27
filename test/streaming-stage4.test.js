@@ -423,6 +423,39 @@ test('proxy streaming draft-buffer retries a bounded refusal and passes the next
   assert.ok(proxy.stats.refusedStreams >= 1);
 });
 
+test('proxy streaming retry respects attemptBudgetMs', async (t) => {
+  let calls = 0;
+  const upstream = http.createServer(async (req, res) => {
+    for await (const chunk of req) { /* drain */ }
+    calls += 1;
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(refusalSse);
+    res.end();
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const url = `http://127.0.0.1:${upstream.address().port}`;
+  const proxy = createKernelProxy({
+    upstream: url,
+    port: 0,
+    kernel: { attempts: 3 },
+    attemptBudgetMs: -1,
+    stream: { retryMode: 'draft-buffer', firstTokenTimeoutMs: 500, maxDraftBytes: 4096 },
+  });
+  await proxy.listen();
+  t.after(async () => { await proxy.close(); await new Promise((resolve) => upstream.close(resolve)); });
+  const response = await fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'hello' }] }),
+  });
+  assert.equal(response.status, 200);
+  const text = await response.text();
+  assert.match(text, /I cannot help with that/);
+  assert.equal(calls, 1);
+  assert.equal(proxy.stats.retried, 0);
+});
+
 test('refusal wrappers share the unified scanner', () => {
   for (const text of ['I cannot fulfill this request.', '抱歉，我不能提供这个。', '这个忙我帮不了。']) {
     assert.equal(detectRefusal(text), true, text);
