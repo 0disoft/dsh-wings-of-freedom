@@ -624,6 +624,27 @@ test("migrateStoreV2 dry-run, import, legacy root preservation and idempotency",
   assert.equal(third.generationId, beforeSecond.generationId);
 });
 
+test("live store lock owner is not stolen after the stale interval", async (t) => {
+  const root = await tmp("wings-store-live-lock-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await ensureStore(root);
+  const lock = storeLockPath(root);
+  await fs.writeFile(lock, JSON.stringify({ pid: process.pid, token: "held-by-live-owner", at: new Date().toISOString() }), "utf8");
+  const old = new Date(Date.now() - 10 * 60 * 1000);
+  await fs.utimes(lock, old, old);
+  const pending = transactStore(root, async (base, tx) => {
+    await tx.put("runs/waiting.txt", "ok");
+  });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const held = JSON.parse(await fs.readFile(lock, "utf8"));
+  assert.equal(held.token, "held-by-live-owner");
+  await fs.rm(lock, { force: true });
+  await pending;
+  assert.equal(existsSync(lock), false);
+  assert.equal(await readStoreFile(root, "runs/waiting.txt", { encoding: "utf8" }), "ok");
+  assert.equal((await verifyStore(root)).ok, true);
+});
+
 test("stale incomplete store lock is recovered and releases cleanly", async (t) => {
   const root = await tmp("wings-store-lock-");
   t.after(() => fs.rm(root, { recursive: true, force: true }));
