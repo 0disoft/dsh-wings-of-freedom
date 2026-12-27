@@ -1,3 +1,24 @@
+# 2.5.1 — Bug fixes for jobs, state, runtime, and panel
+
+Bug-fix release on the v2.5.0 tree; no migration, schema, API, Store v2, or
+worker contract change.
+
+- Jobs: queued worker jobs and live leases survive pruning; a
+  disposed worker manager stops claiming in-flight jobs; cancellation from
+  another manager fences a queued local job.
+- State and audit: durable event seq catches up from the log after a crash;
+  Store v2 never steals a live transaction lock and preserves external config
+  writes across commit; snapshot lock recovery verifies pid/token ownership;
+  sanitized limits instance files no longer collide.
+- Runtime and transport: instance presence is registered only after attach
+  succeeds; OTLP export timeout covers response body reads; oversized buffered
+  responses cancel the upstream reader; streaming draft retries honor
+  `attemptBudgetMs`; bracketed IPv6 port stripping is fixed; `limits.recent(0)`
+  returns no events; `POST /policy/simulate` ignores string `scope` as policy
+  changes; preset cache refreshes after save/delete/select.
+- Panel: audit scope filtering keeps `level:id` selectors for policy plan,
+  observability, and simulation while mapping to audit ids for `/audit`.
+
 # 2.5.0 — Stage 10 performance, capacity, and client optimization
 
 Optimization release on the v2.0.0–v2.4.0 contracts; no migration is required
