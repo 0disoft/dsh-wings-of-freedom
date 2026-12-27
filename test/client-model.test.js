@@ -287,6 +287,37 @@ test('action controller drives API calls and state setters', async () => {
   assert.ok(sets.Err.every((value) => value === ''));
 });
 
+test('audit scope selector maps to audit ids while policy views keep level:id', async () => {
+  const calls = [];
+  const api = async (...args) => {
+    calls.push(args);
+    if (String(args[0]).startsWith('audit?')) return { items: [] };
+    return {};
+  };
+  const sets = {};
+  const setters = {};
+  for (const name of ['Busy', 'Err', 'Audit', 'Scopes', 'PolicyPlan', 'Observability', 'PolicySimulation']) {
+    sets[name] = [];
+    setters[`set${name}`] = (value) => { sets[name].push(value); };
+  }
+  const state = {
+    scopes: { scopes: { entries: [{ level: 'agent', id: 'agent-a', auditId: 'agent-agent-a' }] } },
+    auditScope: 'agent:agent-a',
+    auditLog: 'live',
+    policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' },
+  };
+  const actions = createActions({ api, state, setters, t: STR.en, toast: () => {} });
+  await actions.loadAudit(0);
+  assert.ok(calls.some((call) => String(call[0]).includes('scope=agent-agent-a')));
+  await actions.loadPolicyPlan({ scope: state.auditScope });
+  assert.ok(calls.some((call) => String(call[0]).startsWith('policy/plan?') && String(call[0]).includes('scope=agent%3Aagent-a')));
+  await actions.loadObservability();
+  assert.ok(calls.some((call) => String(call[0]).startsWith('observability?') && String(call[0]).includes('scope=agent%3Aagent-a')));
+  await actions.simulatePolicy();
+  const sim = calls.find((call) => call[0] === 'policy/simulate');
+  assert.equal(sim[1].context.agent, 'agent-a');
+});
+
 test('action controller reports failed requests and clears busy state', async () => {
   const sets = {};
   const setters = {};

@@ -267,7 +267,7 @@ test('instance and scope selectors drive scoped API requests', async () => {
 
   const scopeSelect = walk(app.tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'Scope');
   assert.ok(scopeSelect, 'scope selector should be available for audit filters');
-  scopeSelect.props.onChange({ target: { value: 'agent-agent-a' } });
+  scopeSelect.props.onChange({ target: { value: 'agent:agent-a' } });
   app.requestRender();
   const applyButton = walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === 'Apply');
   await applyButton.props.onClick();

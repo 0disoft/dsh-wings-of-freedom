@@ -252,8 +252,13 @@ async function readPreset(name) {if (!name || name==='route') {setPreset({name:n
 return}
 const body=await api('presets',{action:'read',name})
 setPreset({name:body.name || name,text:String(body.text || ''),mode:body.mode || 'prepend'})}
+function auditIdForScope(snapshot) {const selector=snapshot.auditScope || ''
+if (!selector) return ''
+const entries=(snapshot.scopes && snapshot.scopes.scopes && snapshot.scopes.scopes.entries) || []
+const hit=entries.find((entry)=> `${entry.level}:${entry.id}`===selector)
+return hit ? hit.auditId:selector}
 function auditQueryFor(overrides={}) {const snapshot=read()
-return {log:snapshot.auditLog || 'live',limit:50,offset:0,query:snapshot.auditQuery || '',model:snapshot.auditModel || '',level:snapshot.auditLevel || '',status:snapshot.auditStatus || '',since:snapshot.auditSince || '',until:snapshot.auditUntil || '',scope:snapshot.auditScope || '',...overrides,}}
+return {log:snapshot.auditLog || 'live',limit:50,offset:0,query:snapshot.auditQuery || '',model:snapshot.auditModel || '',level:snapshot.auditLevel || '',status:snapshot.auditStatus || '',since:snapshot.auditSince || '',until:snapshot.auditUntil || '',scope:auditIdForScope(snapshot),...overrides,}}
 const actions={async refresh() {return busyRun(async ()=> {const [nextStatus,nextArm,nextPresets,nextHub,nextProg,nextProfiles]=await Promise.all([api('wings/status'),api('arm').catch(()=> null),api('presets').catch(()=> null),api('state').catch(()=> null),api('progress').catch(()=> null),api('profiles?limit=30').catch(()=> null),])
 setStatus(nextStatus)
 if (nextArm) {setArm(nextArm)
@@ -586,7 +591,7 @@ const sub=[e.model ? proto:null,e.session].filter(Boolean).join(' · ')
 const flags=[e.stream ? 'SSE':null,e.refused ? t.refused:null,e.limited ? t.limited:null].filter(Boolean).join(' · ')
 const bad=Number(e.status) >=400 || e.refused
 return h('tr',{key:e.requestId || i},h('td',null,h('span',{className:'wf-cell-main'},main),sub ? h('span',{className:'wf-cell-sub wf-mono'},sub):null),h('td',{className:bad ? 'bad':''},h('span',{className:'wf-cell-main'},e.status || '…'),flags ? h('span',{className:'wf-cell-sub'},flags):null),h('td',{className:'num'},u ? h('span',{className:'wf-cell-main wf-mono'},`${formatCount(u.input)} / ${formatCount(u.cached)} / ${formatCount(u.output)}`):'—',u ? h('span',{className:'wf-cell-sub'},t.tokensBreakdown):null),h('td',{className:'num wf-mono'},u && u.cost !=null ? `$${u.cost.toFixed(6)}`:'—'),)})),),),),h('section',{className:'wf-section'},h('div',{className:'wf-section-head'},h('h3',{className:'wf-h3'},t.audit),h('div',{className:'wf-actions'},h('button',{className:'wf-btn',disabled:!auditItems.length,onClick:()=> actions.copyAudit('csv')},t.exportCsv),h('button',{className:'wf-btn',disabled:!auditItems.length,onClick:()=> actions.copyAudit('json')},t.exportJson),),),h('div',{className:'wf-filters'},field(t.search,textInput(auditQuery,setAuditQuery,t.search)),field(t.audit,selectEl(auditLog,[['live',t.auditLive],
-['gate',t.auditGate]],setAuditLog,{disabled:busy})),field(t.scope,selectEl(auditScope,[['',t.allScopes],...((scopes && scopes.scopes && scopes.scopes.entries) || []).map((entry)=> [entry.auditId,`${entry.level}:${entry.id}`])],setAuditScope,{disabled:busy,'aria-label':t.scope})),field(t.status,selectEl(auditStatus,[['',t.all],
+['gate',t.auditGate]],setAuditLog,{disabled:busy})),field(t.scope,selectEl(auditScope,[['',t.allScopes],...((scopes && scopes.scopes && scopes.scopes.entries) || []).map((entry)=> {const key=`${entry.level}:${entry.id}`;return [key,key]})],setAuditScope,{disabled:busy,'aria-label':t.scope})),field(t.status,selectEl(auditStatus,[['',t.all],
 ['allowed',t.allowed],
 ['denied',t.denied],
 ['refused',t.refused],
@@ -770,7 +775,7 @@ setForm((prev)=> ({...prev,[key]:value}))},[])
 const stateRef=useRef({})
 const selectedJobRef=useRef(selectedJob)
 selectedJobRef.current=selectedJob
-stateRef.current={arm,preset,policy,gateGoal,goal,form,profileId,prog,audit,auditLog,auditQuery,auditModel,auditLevel,auditStatus,auditSince,auditUntil,auditScope,scopeLevel,scopeId,scopeArmed,scopePreset,scopeRequestsPerMinute,scopeMaxConcurrentRequests,scopeMaxTargetCallsPerWindow,scopeWindowSeconds,scopeMaxBytes,scopeMaxConcurrentRuns,scopeDenyMode,compareA,compareB,hub,selectedJob,jobEvents,jobs,observability,policySimulation,}
+stateRef.current={arm,preset,policy,gateGoal,goal,form,profileId,prog,audit,auditLog,auditQuery,auditModel,auditLevel,auditStatus,auditSince,auditUntil,auditScope,scopes,scopeLevel,scopeId,scopeArmed,scopePreset,scopeRequestsPerMinute,scopeMaxConcurrentRequests,scopeMaxTargetCallsPerWindow,scopeWindowSeconds,scopeMaxBytes,scopeMaxConcurrentRuns,scopeDenyMode,compareA,compareB,hub,selectedJob,jobEvents,jobs,observability,policySimulation,}
 const actions=useMemo(()=> createActions({api,t,toast:toastNow,copyText,state:stateRef.current,readState:()=> stateRef.current,setters:{setStatus,setArm,setPresets,setPresetActive,setPresetDir,setPreset,setPolicy,setHub,setProg,setProfiles,setProfileId,setPreview,setTax,setGateResult,setBusy,setErr,setAudit,setCompare,setDoctor,setProbe,setConfigInfo,setConfigPreview,setInstances,setScopes,setPolicyPack,setEvalSummary,setLimits:setLimitsInfo,setJobs,setJobsTotal,setJobsNextOffset,setSelectedJob,setJobDetail,setJobEvents,setJobEventsHasMore,setPolicyPlan,setObservability,setPolicySimulation,},}),[api,t,toastNow,copyText])
 const handleBusEvent=useCallback((frame)=> {const row=statusRowFromBusEvent(frame)
 if (row) {setStatus((prev)=> {const previous=prev && Array.isArray(prev.events) ? prev.events:[]
