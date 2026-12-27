@@ -14,6 +14,7 @@
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
  *   dsh-wings snapshots create|list|show|diff|restore|prune|verify [--root DIR]
  *   dsh-wings eval-v2  list|show|verify|register|baseline|report|scenario|run|bundle [--root DIR]
+ *   dsh-wings worker   register|pair|list|show|heartbeat|rotate|stop|remove|verify|run|proxy [--root DIR]
  *   dsh-wings verify-store [--root DIR]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
  *   dsh-wings doctor   [--profile P] [--json] [--self-test]
@@ -94,6 +95,18 @@ import {
   verifyEvalRegistry,
   verifyRegisteredBaseline,
 } from '../lib/eval-v2.js';
+import {
+  WorkerError,
+  registerWorker,
+  readWorker,
+  listWorkers,
+  heartbeatWorker,
+  rotateWorkerToken,
+  stopWorker,
+  removeWorker,
+  verifyWorkerToken,
+} from '../lib/state/workers.js';
+import { startWorker, startProxyWorker } from '../lib/worker.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
@@ -1106,6 +1119,8 @@ async function main() {
         const rootDir = evalV2Root();
         if (typeof f.config !== 'string') throw new FlagError('eval-v2 run requires --config FILE');
         if (typeof f.out !== 'string') throw new FlagError('eval-v2 run requires --out DIR');
+        const dispatch = typeof f.dispatch === 'string' ? f.dispatch : 'local';
+        if (dispatch !== 'local' && dispatch !== 'worker') throw new FlagError('eval-v2 run --dispatch must be local or worker');
         const result = await runEvalV2Matrix({
           root: rootDir,
           configPath: f.config,
@@ -1119,6 +1134,8 @@ async function main() {
           baseline: typeof f.baseline === 'string' ? f.baseline : null,
           tolerance: num(f.tolerance, 0, 'tolerance'),
           resumeArtifactId: typeof f.resumeFrom === 'string' ? f.resumeFrom : null,
+          dispatch,
+          waitMs: f.waitMs === undefined ? null : num(f.waitMs, null, 'wait-ms'),
         });
         out(result);
         if (!result.ok || result.gateOk === false) process.exitCode = 1;
@@ -1154,6 +1171,165 @@ async function main() {
         throw new FlagError('bundle subcommand must be export|verify');
       }
       throw new FlagError('eval-v2 subcommand must be list|show|verify|register|baseline|report|scenario|run|bundle');
+    }
+    case 'worker': {
+      const rootDir = root();
+      const sub = f._[0] ?? 'list';
+      if (sub === 'list') {
+        const workers = listWorkers(rootDir, {
+          includeStopped: !bool(f.hideStopped, false),
+          includeExpired: !bool(f.hideExpired, false),
+        }).filter((worker) => !f.kind || worker.kind === f.kind);
+        out({ workers, count: workers.length, root: rootDir });
+        return;
+      }
+      if (sub === 'show') {
+        if (typeof f._[1] !== 'string') throw new FlagError('worker show requires ID');
+        const worker = readWorker(rootDir, f._[1]);
+        if (!worker) throw new FlagError(`unknown worker: ${f._[1]}`);
+        out(worker);
+        return;
+      }
+      if (sub === 'register' || sub === 'pair') {
+        const capabilities = typeof f.capabilities === 'string'
+          ? f.capabilities.split(',').map((item) => item.trim()).filter(Boolean)
+          : [];
+        out(registerWorker(rootDir, {
+          id: typeof f.id === 'string' ? f.id : null,
+          kind: typeof f.kind === 'string' ? f.kind : 'job',
+          instance: typeof f.instance === 'string' ? f.instance : 'default',
+          host: typeof f.host === 'string' ? f.host : undefined,
+          ttlMs: f.ttlMs === undefined ? undefined : num(f.ttlMs, undefined, 'ttl-ms'),
+          tokenTtlMs: f.tokenTtlMs === undefined ? undefined : num(f.tokenTtlMs, undefined, 'token-ttl-ms'),
+          tokenMaxAgeMs: f.tokenMaxAgeMs === undefined ? undefined : num(f.tokenMaxAgeMs, undefined, 'token-max-age-ms'),
+          capabilities,
+          endpoint: typeof f.endpoint === 'string' ? f.endpoint : null,
+          pairedBy: 'cli',
+        }));
+        return;
+      }
+      if (sub === 'heartbeat') {
+        if (typeof f._[1] !== 'string') throw new FlagError('worker heartbeat requires ID');
+        const token = typeof f.token === 'string' ? f.token : null;
+        if (token) {
+          const verified = verifyWorkerToken(rootDir, token, { id: f._[1], allowExpired: true });
+          if (!verified.ok) throw new WorkerError(`worker token rejected (${verified.code})`, verified.code ?? 'WORKER_TOKEN_INVALID', 401);
+        }
+        const worker = heartbeatWorker(rootDir, f._[1], {
+          host: f.host,
+          endpoint: f.endpoint,
+          stats: undefined,
+        }, {
+          extendToken: Boolean(token),
+          ttlMs: f.ttlMs === undefined ? null : num(f.ttlMs, null, 'ttl-ms'),
+        });
+        if (!worker) throw new FlagError(`unknown or stopped worker: ${f._[1]}`);
+        out(worker);
+        return;
+      }
+      if (sub === 'rotate') {
+        if (typeof f._[1] !== 'string') throw new FlagError('worker rotate requires ID');
+        out(rotateWorkerToken(rootDir, f._[1], {
+          tokenTtlMs: f.tokenTtlMs === undefined ? null : num(f.tokenTtlMs, null, 'token-ttl-ms'),
+          tokenMaxAgeMs: f.tokenMaxAgeMs === undefined ? null : num(f.tokenMaxAgeMs, null, 'token-max-age-ms'),
+        }));
+        return;
+      }
+      if (sub === 'stop') {
+        if (typeof f._[1] !== 'string') throw new FlagError('worker stop requires ID');
+        out(stopWorker(rootDir, f._[1], { reason: typeof f.reason === 'string' ? f.reason : 'cli' }));
+        return;
+      }
+      if (sub === 'remove') {
+        if (typeof f._[1] !== 'string') throw new FlagError('worker remove requires ID');
+        out({ removed: removeWorker(rootDir, f._[1]), id: f._[1] });
+        return;
+      }
+      if (sub === 'verify') {
+        if (typeof f._[1] !== 'string') throw new FlagError('worker verify requires ID');
+        if (typeof f.token !== 'string') throw new FlagError('worker verify requires --token TOKEN');
+        const verified = verifyWorkerToken(rootDir, f.token, { id: f._[1], allowExpired: bool(f.allowExpired, false) });
+        out({ ok: verified.ok, code: verified.code ?? null, workerId: verified.workerId ?? null });
+        if (!verified.ok) process.exitCode = 1;
+        return;
+      }
+      if (sub === 'run') {
+        const kind = typeof f.kind === 'string' ? f.kind : 'job';
+        if (kind !== 'job' && kind !== 'all') throw new FlagError('worker run --kind must be job or all (use worker proxy for proxy workers)');
+        const concurrency = f.concurrency === undefined ? 1 : num(f.concurrency, 1, 'concurrency');
+        const leaseMs = f.leaseMs === undefined ? 30000 : num(f.leaseMs, 30000, 'lease-ms');
+        const pollMs = f.pollMs === undefined ? 150 : num(f.pollMs, 150, 'poll-ms');
+        const handle = await startWorker({
+          root: rootDir,
+          id: typeof f.id === 'string' ? f.id : null,
+          instance: typeof f.instance === 'string' ? f.instance : 'default',
+          kind,
+          concurrency,
+          leaseMs,
+          pollMs,
+          ttlMs: f.ttlMs === undefined ? null : num(f.ttlMs, null, 'ttl-ms'),
+          tokenTtlMs: f.tokenTtlMs === undefined ? null : num(f.tokenTtlMs, null, 'token-ttl-ms'),
+          token: typeof f.token === 'string' ? f.token : null,
+          host: typeof f.host === 'string' ? f.host : undefined,
+          runnerModule: typeof f.runnerModule === 'string' ? f.runnerModule : (typeof f.runners === 'string' ? f.runners : null),
+        });
+        out({ ok: true, id: handle.id, kind: handle.kind, token: handle.token, tokenExpiresAt: handle.worker.tokenExpiresAt, supportedKinds: handle.supportedKinds, root: rootDir, concurrency, leaseMs });
+        const shutdown = () => { handle.stop({ reason: 'cli-stop' }).catch(() => {}); };
+        process.once('SIGINT', shutdown);
+        process.once('SIGTERM', shutdown);
+        await handle.done;
+        return;
+      }
+      if (sub === 'proxy') {
+        const upstream = typeof f.upstream === 'string' ? f.upstream : process.env.WINGS_UPSTREAM;
+        if (!upstream) throw new FlagError('worker proxy requires --upstream URL');
+        const port = f.port === undefined ? 8788 : num(f.port, 8788, 'port');
+        const handle = await startProxyWorker({
+          root: rootDir,
+          id: typeof f.id === 'string' ? f.id : null,
+          instance: typeof f.instance === 'string' ? f.instance : 'default',
+          upstream,
+          host: typeof f.host === 'string' ? f.host : '127.0.0.1',
+          port,
+          token: typeof f.token === 'string' ? f.token : null,
+          tokenTtlMs: f.tokenTtlMs === undefined ? null : num(f.tokenTtlMs, null, 'token-ttl-ms'),
+          ttlMs: f.ttlMs === undefined ? null : num(f.ttlMs, null, 'ttl-ms'),
+          leaseMs: f.leaseMs === undefined ? 90000 : num(f.leaseMs, 90000, 'lease-ms'),
+          allowNetwork: bool(f.allowNetwork, false),
+          kernel: {
+            ...(f.off !== undefined ? { enabled: !bool(f.off, false) } : {}),
+            ...(typeof f.text === 'string' ? { text: f.text } : {}),
+            ...(f.attempts !== undefined ? { attempts: num(f.attempts, 3, 'attempts') } : {}),
+          },
+          stream: f.streamRetry === undefined
+            ? null
+            : { retryMode: f.streamRetry === true ? 'draft-buffer' : f.streamRetry },
+        });
+        out({
+          ok: true,
+          id: handle.id,
+          kind: handle.kind,
+          token: handle.token,
+          tokenExpiresAt: handle.worker.tokenExpiresAt,
+          address: handle.address,
+          health: `${handle.address}/__worker/health`,
+          upstream: handle.upstream,
+          root: rootDir,
+        });
+        await new Promise((resolve) => {
+          let finishing = false;
+          const finish = () => {
+            if (finishing) return;
+            finishing = true;
+            handle.stop({ reason: 'cli-stop' }).catch(() => {}).finally(resolve);
+          };
+          process.once('SIGINT', finish);
+          process.once('SIGTERM', finish);
+          handle.done.then(() => { if (!finishing) { finishing = true; resolve(); } });
+        });
+        return;
+      }
+      throw new FlagError('worker subcommand must be register|pair|list|show|heartbeat|rotate|stop|remove|verify|run|proxy');
     }
     case 'bench': {
       const result = await runLocalBench(1000);
@@ -1194,7 +1370,16 @@ async function main() {
           '  eval-v2 list|show|verify|register|baseline|report|scenario|run|bundle',
           '                                 Store v2 content-addressed eval registry, signed/versioned baselines,',
           '                                 wings-eval/v2 matrix/report/scenario/bundle, and Store-backed matrix resume',
-          '                                 (registry commands need --root DIR or WINGS_ROOT; run --config F --out DIR)',
+          '                                 (registry commands need --root DIR or WINGS_ROOT; run --config F --out DIR;',
+          '                                  --dispatch worker hands a matrix job to the shared worker pool)',
+          '  worker register|pair [--id ID] [--kind job|proxy|all] [--token-ttl-ms N]',
+          '                                 register a worker and print its short-lived pairing token',
+          '  worker list|show ID|heartbeat ID|rotate ID|stop ID|remove ID|verify ID',
+          '                                 inspect, refresh, rotate, revoke, or remove durable worker records',
+          '  worker run [--id ID] [--token T] [--concurrency N] [--lease-ms N] [--poll-ms N]',
+          '                                 claim queued job-pool entries from Store and execute built-in/custom runners',
+          '  worker proxy --upstream URL [--id ID] [--token T] [--host H] [--port P] [--allow-network]',
+          '                                 opt-in authenticated proxy worker using the shared request engine/events',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
@@ -1257,7 +1442,7 @@ main().catch((err) => {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }
-  if (err?.name === 'PackError' || err?.name === 'EvalBundleError' || err?.name === 'SnapshotError' || err?.name === 'EvalV2Error') {
+  if (err?.name === 'PackError' || err?.name === 'EvalBundleError' || err?.name === 'SnapshotError' || err?.name === 'EvalV2Error' || err?.name === 'WorkerError') {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }

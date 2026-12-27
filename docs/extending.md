@@ -33,8 +33,10 @@ Only the exports listed here are covered by the version policy below.
 | `lib/audit-ledger.js` | `AUDIT_SCHEMA`, `AUDIT_LEDGER_SCHEMA`, `AUDIT_FILES`, `buildAuditRecord`, `verifyAuditLedger`, `migrateAuditLedger` | `2` (`wings-audit/v2`) |
 | `lib/state/core.js` | `STATE_SCHEMA`, `STATE_VERSION`, `stateRoot`, `statePath`, `initState`, `ensureStateManifestSync`, `withStateLockSync`, `readStateJsonSync`, `writeStateJsonSync`, `updateStateJsonSync`, `appendStateLineSync`, `verifyState` | `2` (`wings-state/v2`) |
 | `lib/state/instances.js` | `INSTANCE_SCHEMA`, `INSTANCE_VERSION`, `readInstancePresence`, `writeInstancePresence`, `heartbeatInstance`, `removeInstancePresence`, `listInstancePresence` | `2` (`wings-instance/v2`) |
+| `lib/state/workers.js` | `WORKER_SCHEMA`, `WORKER_VERSION`, `WORKER_TOKEN_SCHEMA`, `WORKER_KINDS`, `WorkerError`, `registerWorker`, `readWorker`, `listWorkers`, `heartbeatWorker`, `rotateWorkerToken`, `stopWorker`, `removeWorker`, `verifyWorkerToken` | `2` (`wings-worker/v2`, `wings-worker-token/v2`) |
+| `lib/worker.js` | `WORKER_RUNTIME_SCHEMA`, `builtinJobRunners`, `loadRunnerModule`, `startWorker`, `startProxyWorker` | `2` |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
-| `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
+| `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager` (including `claimNextJob`/`activeCount`), `JobError`, `pruneJobs` | follows package version |
 | `lib/eval-v2.js` | `EVAL_V2_SCHEMA`, `EVAL_V2_VERSION`, `EVAL_REGISTRY_SCHEMA`, `EVAL_SIGNATURE_SCHEMA`, `EvalV2Error`, `registerEvalTask`, `registerEvalCorpus`, `registerEvalBaseline`, `registerEvalArtifact`, `getEvalRegistryDocument`, `listEvalRegistry`, `verifyEvalRegistry`, `getRegisteredBaseline`, `verifyRegisteredBaseline`, `diffRegisteredBaselines`, `compareEvalMatrixToBaseline`, `signEvalV2Payload`, `verifyEvalV2Signature`, `toEvalV2Matrix`, `toEvalV2Report`, `toEvalV2Scenario`, `toEvalV2Baseline`, `runEvalV2Matrix` | `2` (`wings-eval/v2`, `wings-eval-registry/v2`) |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend`, `activate` | example |
 
@@ -1140,6 +1142,60 @@ the active Store v2 generation:
   ignore the registry) to return to v1 behavior. Backup v3 includes `eval/`
   because it snapshots the whole generation.
 
+## Worker pool and remote proxy workers (v2.3.0)
+
+- `lib/state/workers.js` stores durable worker records under
+  `store/v2/state/workers/<id>.json` (`wings-worker/v2`) with heartbeat,
+  expiry, capabilities, stats, endpoint, and a SHA-256-hashed short-lived
+  pairing token (`wings-worker-token/v2`). `registerWorker` and
+  `rotateWorkerToken` return the plaintext token once; `readWorker`,
+  `listWorkers`, and `heartbeatWorker` return sanitized views. `stopWorker`
+  revokes the token; `verifyWorkerToken` checks token hash, expiry, online
+  state, and optional id. Heartbeat renewal is capped at `tokenMaxAgeMs`
+  (12 h default) from `tokenIssuedAt`; rotate issues a new lifetime.
+- `lib/worker.js` starts job workers and proxy workers. A job worker uses
+  `createJobManager({ runners, workerId, kinds, limits, events })` and
+  `claimNextJob({ kinds })` to claim queued `dispatch: "worker"` jobs; built-in
+  kind `eval-v2` runs the matrix/baseline pipeline, and
+  `--runner-module FILE` (module exports `runners` or default kind -> async
+  function) adds owner runners. Runner inputs are `{ job, signal, emit,
+  onStore, root }`; return `{ result, output }` where `output` is persisted on
+  the job. The built-in eval runner uses the worker root and remaps absolute
+  payload paths under the submitter root. A proxy worker wraps
+  `createKernelProxy` with bearer `authorize`/`control` hooks, the durable
+  event bus, `/__worker/health`, and authenticated `/__worker/heartbeat` and
+  `/__kernel/health`; binding beyond loopback requires explicit opt-in.
+- `lib/jobs.js` adds optional job fields `kind`, `dispatch`,
+  `payload`, `maxAttempts`, `workerId`, `attempts`, `cancelRequested`, and
+  `output`, plus transactional `claimNextJob`. Worker-dispatched jobs carry a
+  lease with a fencing token; stale leases requeue until `maxAttempts`, fenced
+  writers are rejected, and cancel sets `cancelRequested` for cross-process
+  abort. Leases carry `host` so remote-host leases are judged by expiry instead
+  of local pid liveness. Local jobs (no `dispatch: "worker"`) keep their
+  existing runner and lease behavior; a `kind` with no local runner defaults to
+  worker dispatch.
+- Shared quotas come from durable `wings-limits/v2`: `reserveRun` refreshes
+  the pid/at fields when the same run token is renewed by a claiming worker and
+  treats an already-held token as admitted even at `maxConcurrentRuns`.
+  Reservation entries record `host`; remote-host entries skip local pid
+  pruning while keeping their TTL.
+- Optional `workers` settings in `wings.config.json` are normalized by
+  `normalizeWorkersConfig` (`lib/config.js`) and exposed on effective config
+  snapshots with safe defaults; `attach` starts configured job/proxy workers
+  and exposes `workersReady`/`workers()`. Omitted or `enabled: false` keeps
+  the single-process runtime; `kinds` omitted is `["eval-v2"]` for a job-only
+  pool and empty for a proxy-only configuration.
+- API v2 adds owner-auth `GET/POST /api/v2/workers`,
+  `POST /api/v2/workers/pair`, `GET /api/v2/workers/:id`,
+  `POST /api/v2/workers/:id/heartbeat|rotate|stop|verify`, and
+  `DELETE /api/v2/workers/:id`; list/show/heartbeat return sanitized views and
+  tokens appear only in register/rotate responses. Pairing tokens are separate
+  from the owner session and cannot authorize owner API routes.
+- Compatibility: worker records and worker-dispatched job fields are additive;
+  jobs without `dispatch: "worker"` are unchanged, and 2.2.0 ignores
+  `state/workers/` while keeping job history. Stop workers before rolling back;
+  unclaimed worker jobs remain queued in Store.
+
 ## Backend contract
 
 Register a factory for AE-CoT, console, probe, and judge calls:
@@ -1274,6 +1330,7 @@ test suite runs the same kit against the example extension in
   snapshot schema v2 (`wings-snapshot/v2`, store `wings-snapshots/v2`),
   evaluation v2 (`wings-eval/v2`, registry `wings-eval-registry/v2`, bundle
   version 2) while v1 eval files remain readable for import/compare,
+  worker registry v2 (`wings-worker/v2`, token `wings-worker-token/v2`),
   run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
   adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
   and v1/v2 backups are rejected at runtime; there is no compatibility adapter

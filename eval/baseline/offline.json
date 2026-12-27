@@ -29,7 +29,7 @@
     "root": null,
     "package": {
       "name": "@0disoft/dsh-wings-of-freedom",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "dshTarget": "0.4.0-alpha.1",
       "kernelVersion": "2.1.1",
       "node": "26.15.1"

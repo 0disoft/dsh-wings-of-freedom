@@ -1,5 +1,79 @@
 # Upgrading
 
+## v2.3.0 Stage 8 — multi-process worker pool and remote proxy fleet
+
+Stage 8 is additive. v2.0.0/v2.1.0/v2.2.0 configuration, API, engine, Store,
+durable state, snapshot, and eval contracts are unchanged, and the package
+version moves to 2.3.0. No migration is required. Without starting a worker or
+setting `workers.enabled: true`, the runtime stays single-process and existing
+job/eval behavior is unchanged.
+
+- Worker records live under `store/v2/state/workers/<id>.json`
+  (`wings-worker/v2`). They are durable state, so they are included in backups
+  and snapshots that include state; the standard state manifest does not add a
+  required directory, so existing roots verify without re-running
+  `migrate --state`. Stop workers before backups/restores for a consistent
+  registry; restore also marks stale worker heartbeats expired as time passes.
+- Pair and run a job worker:
+  `dsh-wings worker register --root DIR --kind job` prints a short-lived
+  pairing token once; pass `--id ID --token TOKEN` to
+  `dsh-wings worker run --root DIR --concurrency 2 --lease-ms 30000` when
+  reusing that record, or omit both to self-register. Workers share the Store
+  root; they claim only jobs submitted with `dispatch: "worker"` (for example
+  `eval-v2 run --root DIR --config FILE --out DIR --dispatch worker` or
+  `POST /api/v2/jobs` with `{dispatch: "worker", kind: "eval-v2", payload}`).
+  The job API preserves `dispatch`, `kind`, `payload`, and `maxAttempts`; job
+  views expose `payload`. `--wait-ms N` bounds `eval-v2 run --dispatch worker`.
+- Built-in job kinds are `eval-v2`; add owner-supplied runners with
+  `--runner-module FILE` exporting `runners` (kind -> async function). Workers
+  heartbeats renew both the job lease and the registry liveness. Stale leases
+  are requeued up to `maxAttempts` (default 3), and fencing tokens prevent the
+  old owner from committing metadata, journal, or completion writes. Cancel
+  from another process sets `cancelRequested` and aborts the worker signal.
+- Shared limits: worker claims reuse durable `wings-limits/v2` run
+  reservations (`maxConcurrentRuns` across processes). Ensure workers and
+  runtimes use the same root and instance; reservations are scoped by
+  instance/scope keys, not by process. Leases and reservations record the
+  owner hostname; remote-host entries are judged by expiry instead of local
+  pid liveness, while local-host entries still prune dead pids.
+- Remote proxy worker: `dsh-wings worker register --root DIR --kind proxy`
+  issues a token; `dsh-wings worker proxy --root DIR --id ID --token TOKEN
+  --upstream URL [--host 127.0.0.1] [--port 8788]` serves the same v2 request
+  engine behind bearer pairing-token authentication. Binding a non-loopback
+  host requires `--allow-network`; plain HTTP exposes bearer tokens to the
+  network, so use loopback, TLS termination, or a trusted tunnel. The worker
+  logs retry/stream events to the durable event log and exposes
+  `/__worker/health` (minimal public health); `/__worker/heartbeat` and
+  `/__kernel/health` require the token. Pairing tokens default to 15 minutes;
+  heartbeats renew them only up to a 12 h absolute cap from issue/rotation,
+  after which the worker shuts down until re-paired. Rotate or stop a worker
+  from CLI/API to revoke access; a stopped/expired worker closes its proxy
+  server after the next heartbeat.
+- Runtime setting: add `workers` to `wings.config.json` (schemaVersion 3),
+  for example `{"enabled": true, "concurrency": 2, "kinds": ["eval-v2"],
+  "leaseMs": 30000, "pollMs": 150}`. `workers.proxy` accepts
+  `{enabled, upstream, id, token, host, port, allowNetwork, attempts}`. Invalid
+  values warn and fall back to defaults. Restart the runtime/profile after
+  changing this setting; `workers` is omitted from default config and does not
+  affect existing roots. `handle.workersReady`/`handle.workers()` report
+  runtime-started workers and their pairing tokens (when created in-process).
+  Omitted `kinds` defaults to `["eval-v2"]` for a job-only pool and to no job
+  worker when `workers.proxy.enabled` is the only worker requested; list kinds
+  explicitly when enabling both.
+- API: owner-auth `GET/POST /api/v2/workers` (with `POST /api/v2/workers/pair`
+  and `POST /api/v2/workers/register`), `GET /api/v2/workers/:id`,
+  `POST /api/v2/workers/:id/heartbeat|rotate|stop|verify` (rotate also accepts
+  `POST /api/v2/workers/:id/token`),
+  and `DELETE /api/v2/workers/:id`. Tokens are returned only by register/rotate;
+  list/show/heartbeat return sanitized views. Worker bearer tokens cannot call
+  owner API routes.
+- Rollback: stop all workers; pending `dispatch: "worker"` jobs stay queued in
+  Store and can be claimed after re-enabling workers, or canceled. Rolling back
+  to v2.2.0 leaves worker records under `state/workers/` untouched and ignored,
+  and job history/leases in Store remain readable. A worker that is killed
+  mid-job leaves an expired lease; the next worker requeues the job (or marks it
+  `error` after `maxAttempts`).
+
 ## v2.2.0 Stage 7 — Evaluation v2 and reproducible benchmark registry
 
 Stage 7 is additive. v2.0.0/v2.1.0 configuration, API, Store, durable state,

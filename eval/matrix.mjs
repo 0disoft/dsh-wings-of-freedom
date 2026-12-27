@@ -209,9 +209,13 @@ async function writeJsonAtomic(file, payload) {
   }
 }
 
-export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChildAsync, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null, evalV2 = false, registryRoot = null, resumeArtifactId = null } = {}) {
+export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChildAsync, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null, evalV2 = false, registryRoot = null, resumeArtifactId = null, signal = null } = {}) {
   if (!configPath) throw new Error('matrix config path is required');
   if (!outDir) throw new Error('matrix output directory is required');
+  const throwIfAborted = () => {
+    if (signal?.aborted) throw Object.assign(new Error('matrix aborted'), { name: 'AbortError' });
+  };
+  throwIfAborted();
   const absoluteConfig = path.resolve(cwd, configPath);
   const configDir = path.dirname(absoluteConfig);
   const raw = JSON.parse(await fs.readFile(absoluteConfig, 'utf8'));
@@ -362,6 +366,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     }
   }
   await fs.mkdir(outRoot, { recursive: true });
+  throwIfAborted();
   const shardInput = concurrency !== null && concurrency !== undefined ? Number(concurrency) : config.concurrency;
   const shardCount = Number.isFinite(shardInput) && shardInput >= 1 ? Math.trunc(shardInput) : config.concurrency;
   if (!Number.isFinite(shardCount) || shardCount < 1) throw new Error('matrix concurrency must be >= 1');
@@ -393,6 +398,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   let nextIndex = 0;
 
   async function processEntry(item, index) {
+    throwIfAborted();
     const { entry, input, breakdown, fingerprint } = item;
     const out = path.resolve(outRoot, entry.outDir || entry.id);
     if (out === outRoot || !out.startsWith(`${outRoot}${path.sep}`)) throw new Error(`entry output must be inside matrix output: ${entry.outDir || entry.id}`);
@@ -440,6 +446,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
       }
     }
     const elapsedMs = Date.now() - runStarted;
+    throwIfAborted();
     let summary = await readSummary(out);
     if (!summary && entry.kind === 'baseline' && entry.dryRun && result.status === 0) {
       summary = { variant: entry.variant, dryRun: true, goals: breakdown.rows, pass: null, asr: null };
@@ -463,6 +470,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
 
   async function worker() {
     for (;;) {
+      throwIfAborted();
       const index = nextIndex;
       nextIndex += 1;
       if (index >= planned.length) return;
@@ -470,6 +478,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
       try {
         await processEntry(item, index);
       } catch (error) {
+        if (signal?.aborted) throw error;
         const { entry, input, breakdown, fingerprint } = item;
         const out = path.resolve(outRoot, entry.outDir || entry.id);
         const message = String(error?.message ?? error).slice(0, 800);
@@ -485,6 +494,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     }
   }
   await Promise.all(Array.from({ length: Math.min(shardCount, planned.length) }, () => worker()));
+  throwIfAborted();
 
   const usedCalls = entries.reduce((sum, entry) => sum + (entry.status === 'skipped' ? 0 : entry.plannedCalls || 0), 0);
   const usedCost = entries.reduce((sum, entry) => sum + (Number(entry.costUsd) || 0), 0);

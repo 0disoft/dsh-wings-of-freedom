@@ -1,3 +1,66 @@
+# 2.3.0 — Stage 8 multi-process worker pool and remote proxy fleet
+
+Additive release on the v2.0.0/v2.1.0/v2.2.0 contracts; no migration is
+required and the release is untagged until you cut one. The default remains a
+single process: workers start only via the worker CLI/API or when
+`workers.enabled` is true in `wings.config.json`.
+
+- New `lib/state/workers.js`: durable worker registry under
+  `store/v2/state/workers/<id>.json` (`wings-worker/v2`) with short-lived
+  pairing tokens (`wings-worker-token/v2`, only the SHA-256 hash is stored)
+  renewable by heartbeats only up to a 12 h absolute cap from issue/rotation,
+  heartbeat/expiry, rotate/stop/remove, and sanitized views. Register, rotate,
+  list, show, heartbeat, verify, stop, and remove are available through
+  `dsh-wings worker ...` and owner API v2 under `/api/v2/workers`
+  (`POST /workers` aliases `POST /workers/pair`).
+- New `lib/worker.js`: job-pool runtime and proxy worker runtime.
+  `startWorker` claims queued `dispatch: "worker"` jobs by kind, runs built-in
+  `eval-v2` or module runners (`--runner-module FILE`), heartbeats registry and
+  job leases, and honors cancellation/fencing. `startProxyWorker` runs the v2
+  request engine behind a required bearer pairing token with a public
+  `/__worker/health` endpoint and authenticated `/__worker/heartbeat` and
+  `/__kernel/health`;
+  non-loopback binding requires `--allow-network`, and proxy retry/stream events
+  go to the durable event log. `lib/proxy.js` adds optional `authorize`,
+  `control`, and `instance` hooks without changing defaults.
+- Job lease scheduler in `lib/jobs.js`: jobs accept optional `kind`, `dispatch`,
+  `payload`, `maxAttempts`, `workerId`, `attempts`, `cancelRequested`, and
+  `output` fields (a `kind` without a local runner defaults to worker dispatch); `claimNextJob` performs transactional claims with fencing
+  tokens and leases; stale worker jobs requeue until `maxAttempts` (default 3);
+  cross-process cancel sets `cancelRequested` and aborts the worker; fenced
+  writes are rejected and fenced workers no longer release a newer owner's
+  shared run reservation. Leases record the owner host so a remote host's live
+  pid is judged only by `expiresAt`; local-host pids still prune dead owners.
+  Jobs without `dispatch: "worker"` keep existing local behavior. Job views
+  expose the serialized `payload`.
+- Shared durable quotas: worker claims reuse the durable
+  `wings-limits/v2` run reservations; existing tokens refresh their owner pid
+  and remain grantable at capacity instead of being denied to the claimant
+  that already holds the slot. Reservations record `host` and remote-host
+  entries skip local pid pruning while keeping their TTL. Hub/API job
+  submission preserves `dispatch: "worker"`, `kind`, `payload`, and
+  `maxAttempts` instead of forcing a local evolution runner.
+- Distributed eval: `eval-v2 run --dispatch worker` submits a serializable
+  `eval-v2` job and waits for the worker's output; `runEvalV2MatrixExecution`
+  and `evalV2MatrixOutput` reuse the matrix/baseline pipeline on workers, and
+  `runMatrix` accepts an abort signal checked between entries and before
+  summary/artifact writes; worker eval runs use the worker's Store root and
+  remap absolute payload paths under the submitter root, and `--wait-ms`
+  bounds the submitter wait. Worker runs record durable eval job/events.
+- Runtime opt-in: `lib/config.js` normalizes an optional `workers` setting
+  (enabled, concurrency, kinds, leaseMs, pollMs, tokenTtlMs, instance,
+  runnerModule, proxy) with warnings and safe defaults; `lib/runtime.js`
+  starts configured job/proxy workers on attach and stops them on dispose,
+  exposing `workers()`/`workersReady`. Omitted `workers` keeps the
+  single-process path unchanged; when `workers.proxy.enabled` is the only
+  worker requested and `kinds` is omitted, no job worker starts.
+- Contracts advertise `workerSchema: 'wings-worker/v2'` and
+  `workerTokenSchema: 'wings-worker-token/v2'`. `test/stage8.test.js` covers
+  registry/token/CLI/API, pool claiming/concurrency/cancel, child-process crash
+  recovery/fencing, shared durable quotas, worker-dispatched eval-v2, authenticated
+  proxy workers with durable events, and runtime config opt-in. README, support
+  matrix, upgrading guide, and extension docs updated; package version is 2.3.0.
+
 # 2.2.0 — Stage 7 Evaluation v2 and reproducible benchmark registry
 
 Additive release on the v2.0.0/v2.1.0 contracts; no migration is required and

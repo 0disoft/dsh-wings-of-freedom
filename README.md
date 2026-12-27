@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -30,9 +30,17 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > generation `eval/`, `dsh-wings eval-v2`, `/api/v2/eval/v2/...`, and v2 eval
 > bundles; v1 eval files and commands remain readable. Also no migration is
 > needed.
+> v2.3.0 adds an opt-in multi-process worker pool and remote proxy fleet:
+> durable worker records (`wings-worker/v2`) under `store/v2/state/workers/`,
+> short-lived pairing tokens (renewable only up to a 12 h cap), lease/fencing job claiming, shared durable scope
+> limits, `dsh-wings worker`, `/api/v2/workers`, `eval-v2 run --dispatch worker`,
+> and authenticated proxy workers with opt-in non-loopback binding. Workers stay
+> off unless a worker is started explicitly or `workers.enabled` is true in
+> `wings.config.json`; the single-process path is unchanged. No migration is
+> needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.2.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.3.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -55,9 +63,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.2.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.3.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.2.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.3.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -88,7 +96,7 @@ sources into the single `client.js` factory; after editing any source, run
 current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
-`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`,
+`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`,
 `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, `snapshots`, `verify-store`, and `upgrade` (read-only preflight alias:
 `preflight`).
@@ -387,6 +395,83 @@ are also passed. The panel API exposes `GET/POST /api/v2/snapshots`,
 Restart a running profile/runtime after a restore so it reloads the restored
 config and durable state.
 
+### Worker pool and remote proxy fleet (v2.3.0)
+
+v2.3.0 adds an opt-in worker pool on top of the Stage 5 durable state plane.
+Without starting a worker (or setting `workers.enabled: true` in
+`wings.config.json`), every command and runtime behaves as a single process.
+Worker records live at `store/v2/state/workers/<id>.json`
+(`wings-worker/v2`) with sanitized views, heartbeat/expiry fields, and a
+hashed short-lived pairing token (15 min default; heartbeats renew it only up
+to a 12 h absolute cap from issue/rotation); list/show/API responses never
+include the token hash or plaintext token.
+
+```sh
+dsh-wings worker register --root DIR [--id ID] [--kind job|proxy|all] [--ttl-ms N] [--token-ttl-ms N]
+dsh-wings worker list|show ID|heartbeat ID|rotate ID|stop ID|remove ID|verify ID --root DIR
+dsh-wings worker run --root DIR [--id ID --token T] [--concurrency N] [--lease-ms N] [--poll-ms N]
+dsh-wings worker proxy --root DIR --upstream URL [--id ID --token T] [--host H] [--port P] [--allow-network]
+dsh-wings eval-v2 run --root DIR --config FILE --out DIR --dispatch worker
+```
+
+- **Job leases and fencing** — `dsh-wings eval-v2 run --dispatch worker` (and
+  any `POST /api/v2/jobs` submission with `{dispatch: "worker", kind,
+  payload, maxAttempts}`, or a `kind` with no local runner) stores a
+  serializable queued job. Workers claim jobs
+  transactionally in Store, increment `fencingToken`, write a durable lease
+  with a heartbeat, and run built-in kinds (`eval-v2`) or runners loaded with
+  `--runner-module FILE` (module exports `runners` or default kind -> async
+  function). Jobs without `dispatch: "worker"` keep the local runner path.
+  Stale or crashed worker leases are requeued up to `maxAttempts` (default 3);
+  expired leases increment the fencing token, so an old worker's metadata,
+  journal, and completion writes are rejected. Leases carry the owner host;
+  a remote host's lease relies on `expiresAt` instead of local pid liveness.
+  A newer worker resumes the job after the old lease expires. Cross-process
+  cancel sets `cancelRequested` and aborts the worker signal; queued jobs stop
+  immediately. The worker's eval runner uses the worker's Store root and
+  remaps absolute job paths under the submitter root to that local root.
+- **Shared quotas** — worker job claims use the durable
+  `store/v2/state/limits/<instance>.json` (`wings-limits/v2`) manager, so
+  `maxConcurrentRuns` and other scope limits are shared across processes and
+  profiles. Existing reservations refresh their owner pid when a worker claims
+  the job; fenced workers do not release the new owner's slot. Leases and
+  reservations record the owner host, so another host's live pid is not
+  mistaken for a dead local process; remote entries are judged by expiry.
+- **Runtime setting** — add an optional `workers` object to
+  `wings.config.json` (for example `{enabled: true, concurrency: 2, kinds:
+  ["eval-v2"], leaseMs: 30000, pollMs: 150, runnerModule: null}`). When
+  enabled, runtime attach starts a job worker for the configured kinds
+  (`kinds` omitted defaults to `["eval-v2"]` for a job-only pool, and to no job
+  worker when `workers.proxy.enabled` is the only worker requested);
+  `workers.proxy` can start an authenticated proxy worker with
+  `{enabled, upstream, id, token, host, port, allowNetwork}`. Invalid values
+  produce config warnings and fall back to safe defaults; omitted `workers`
+  means disabled. Changing the setting requires a runtime/profile restart.
+- **Remote proxy workers** — `dsh-wings worker proxy` runs the same v2 request
+  engine as the standalone proxy, protects every proxied request and
+  `/__worker/heartbeat` and `/__kernel/health` with a bearer pairing token
+  (`WWW-Authenticate: Bearer`), exposes `/__worker/health` (minimal public
+  health), records proxy retry/stream events on the durable event log, and
+  heartbeats the worker record with stats. Binding
+  beyond loopback requires `--allow-network`; the default host is
+  `127.0.0.1`. A worker that misses its heartbeat/token expiry shuts down and
+  its token stops verifying; stop/rotate from the CLI or owner API revokes it.
+  Bearer tokens sent over plain HTTP are visible to the network; use loopback,
+  a trusted tunnel, or TLS termination. A token cannot be renewed past its
+  absolute cap; rotate or re-register to issue a new pairing.
+- **API** — owner routes under `/api/v2/workers`: `GET /workers`,
+  `POST /workers` (aliases `POST /workers/pair`, `POST /workers/register`),
+  `GET /workers/:id`,
+  `POST /workers/:id/heartbeat`, `POST /workers/:id/rotate` (alias `.../token`),
+  `POST /workers/:id/stop`, `DELETE /workers/:id`, and
+  `POST /workers/:id/verify`. Registration/rotate return the pairing token
+  once; other routes return sanitized worker views. Worker HTTP endpoints are
+  separate from the owner session and never grant owner API capabilities.
+- **Rollback** — stop all workers (`worker stop`); jobs keep their Store
+  history, and after leases expire queued worker jobs remain claimable or can
+  be run by re-enabling workers. Rolling back to v2.2.0 leaves Store v2 and
+  durable state readable; worker records in `state/workers/` are ignored.
+
 The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
 local overhead only. To evaluate the plugin in a separate Harness web profile
 with the owner-authenticated web API, use the GitHub package source
@@ -473,15 +558,18 @@ keeping every v1 eval file and command readable (`eval/eval-v2.mjs` and
   v2 wrapper of the committed v1 offline baseline; the v1 file is unchanged and
   remains the default CI gate.
 - **Matrix/run** — `dsh-wings eval-v2 run --root DIR --config FILE --out DIR
-  [--baseline NAME@V]` runs the matrix as a durable job, publishes durable eval
+  [--baseline NAME@V] [--dispatch local|worker] [--wait-ms N]` runs the matrix as a durable job, publishes durable eval
   events (`eval.matrix.started/completed/failed`), extends fingerprints with
   Store-registered task/corpus hashes, resumes successful entries from the
   latest Store matrix artifact (`--resume-from ID` pins one), and writes
   `summary.v2.json`, `manifest.v2.json`, `report.v2.json`, and `report.v2.md`
   alongside the v1 `summary.json`/`manifest.json` files. Registered matrix and
   report documents are stored as artifacts; a baseline gate writes
-  `regression.v2.json` and registers a regression artifact. Task/corpus
-  registration: `eval-v2 register task|corpus --file FILE --id ID [--version V]`;
+  `regression.v2.json` and registers a regression artifact. With
+  `--dispatch worker`, the job is queued with kind `eval-v2` and claimed by a
+  running worker pool (`dsh-wings worker run`); the worker records artifact
+  references in job `output`, and the submitter waits for the terminal job.
+  Task/corpus registration: `eval-v2 register task|corpus --file FILE --id ID [--version V]`;
   `eval-v2 scenario` writes `summary.v2.json` and registers a scenario artifact;
   `eval-v2 report --input FILE [--out MD] [--json-out JSON] [--register]` builds
   a v2 report from any v1/v2 matrix summary. `eval-v2 list|show|verify` inspects
@@ -548,7 +636,8 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   each generation mutation commits entry hashes. `eval/registry.json` plus
   `eval/objects/` hold the optional Evaluation v2 registry. Durable state lives
   at `store/v2/state/`: event logs/snapshots/seq under `events/`, scope limits under
-  `limits/`, instance presence under `instances/`, plus the `wings-state/v2`
+  `limits/`, instance presence under `instances/`, worker records under
+  `workers/`, plus the `wings-state/v2`
   manifest; seq/cursor, quota counters, reservations, and lease/fencing state
   survive restart and are shared across processes. Optional snapshots live under
   `store/v2/snapshots/` (metadata and content-addressed `objects/`). Tests can
@@ -826,6 +915,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.2.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.3.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.
