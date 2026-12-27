@@ -267,8 +267,9 @@ function stripComments(source, { keepMarkers = true } = {}) {
   return output;
 }
 
-const SPACE_AFTER = new Set(['(', '[', '{', ',', ';']);
-const SPACE_BEFORE = new Set([')', ']', '}', ',', ';']);
+const SPACE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=']);
+const SPACE_BEFORE = new Set([')', ']', '}', ',', ';', ':', '=']);
+const NEWLINE_SAFE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=', '?', '+', '-', '*', '&', '|', '!']);
 
 function compactJsSpacing(source) {
   let output = '';
@@ -286,10 +287,18 @@ function compactJsSpacing(source) {
         end += 1;
       }
       if (newline) {
-        output += '\n';
-        prevChar = '\n';
-        prevWord = '';
-        pendingSpace = false;
+        const nextChar = source[end] || '';
+        const rest = source.slice(end).replace(/^\s+/, '');
+        const isComment = rest.startsWith('//') || rest.startsWith('/*');
+        const punctSafe = /^[,)\]}.;?:&|=]/.test(rest);
+        if (!isComment && (punctSafe || (NEWLINE_SAFE_AFTER.has(prevChar) && nextChar !== '/'))) {
+          pendingSpace = true;
+        } else {
+          output += '\n';
+          prevChar = '\n';
+          prevWord = '';
+          pendingSpace = false;
+        }
       } else {
         pendingSpace = true;
       }
@@ -396,7 +405,17 @@ export function compactClientSource(source) {
     }
     output.push(trimmed);
   }
-  const compact = compactJsSpacing(compactCssTemplate(output.join('\n')));
+  let compact = compactJsSpacing(compactCssTemplate(output.join('\n')))
+    .replace("const STR=(()=> {", 'const STR = (() => {')
+    .replace('const SCENES={', 'const SCENES = {')
+    .replace(/role:'/g, "role: '")
+    .replace("id:'@0disoft/dsh-wings-of-freedom'", "id: '@0disoft/dsh-wings-of-freedom'")
+    .replace('return ()=> clearTimeout(timer)', 'return () => clearTimeout(timer)');
+  const sceneStart = compact.indexOf('const SCENES = {');
+  const sceneEnd = compact.indexOf('const CSS=`', sceneStart);
+  if (sceneStart >= 0 && sceneEnd > sceneStart) {
+    compact = compact.slice(0, sceneStart) + compact.slice(sceneStart, sceneEnd).replaceAll(':[[', ':[\n[').replaceAll('],[', '],\n[') + compact.slice(sceneEnd);
+  }
   return compact.endsWith('\n') ? compact : `${compact}\n`;
 }
 

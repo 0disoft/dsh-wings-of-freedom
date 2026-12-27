@@ -46,7 +46,7 @@ The file durable state backend stays the default and Node 20/22 compatible.
   medians and samples. `docs/performance.md` records the method, baseline
   (commit `29e66e8`), targets, and measurements: request hot-path overhead
   0.0996→0.0423 ms/request (-57.5%), stream 400-event throughput +25.1%,
-  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→118,780
+  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→119,596
   bytes (target <=120,000). CI runs the benchmark scenarios plus a Node 24+
   SQLite state run.
 - Client: `npm run build:client` compacts the generated i18n key/value tables

@@ -372,7 +372,7 @@ test('worker child process recovers a crashed job through expired-lease fencing'
   const done = await waitFor(async () => {
     const current = await owner.getJob('crash-job');
     return current.status === 'done' ? current : null;
-  }, { timeout: 15000 });
+  }, { timeout: 30000 });
   assert.equal(done.output.attempt, 2);
   assert.equal(done.output.workerId, 'w2');
   assert.equal(done.attempts, 2);

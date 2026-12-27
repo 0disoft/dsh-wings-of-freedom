@@ -53,8 +53,15 @@ file durable state backend remains the default and Node 20/22 compatible.
   benchmark gate.
 - Client bundle: `scripts/build-client.mjs` compacts the generated STR tables
   and generated code (comments, indentation, safe spacing, CSS) while source
-  modules remain readable. `client.js` is 118,780 bytes (was 159,219; target
+  modules remain readable. `client.js` is 119,596 bytes (was 159,219; target
   <=120,000); `test/client-build.test.js` enforces the size and build check.
+- Web panel renewal: requests lead with gate state and labeled token
+  breakdown; audit filters form a balanced 4×2 grid with compact timestamps;
+  control is ordered setup → gate/policy/presets → scopes → config/plan →
+  observability/eval; research actions sit under the goal and run rows show
+  goal + score; jobs use a master-detail layout with compact event rows.
+  Everything stays expanded (no accordions), buttons are borderless, status
+  colors map to the DSH theme, and live rows now carry the request model.
 - Verification/documentation: `test/stage10.test.js` covers compiled/cached
   decisions, admission fast path, incremental refusal/SSE preservation, client
   size/i18n, SQLite runtime+backup/snapshot, file↔SQLite export/import (CLI
