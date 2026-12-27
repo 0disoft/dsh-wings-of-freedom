@@ -25,6 +25,9 @@ const gate = (over) => normalizeGate(over ?? {});
 
 test('address helpers', () => {
   assert.equal(stripPort('Example.COM:8443'), 'example.com');
+  assert.equal(stripPort('[::1]:8080'), '::1');
+  assert.equal(stripPort('[::1]'), '::1');
+  assert.equal(stripPort('::1'), '::1');
   assert.equal(ipv4ToInt('10.0.0.1'), 167772161);
   assert.equal(ipv4ToInt('999.0.0.1'), null);
   assert.equal(inCidr('10.1.2.3', '10.0.0.0/8'), true);
