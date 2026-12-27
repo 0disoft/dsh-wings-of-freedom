@@ -23,6 +23,7 @@ import {
 import { readStateTextSync, listStateFilesSync } from '../lib/state/core.js';
 import { runEvalV2Matrix, getEvalRegistryDocument } from '../lib/eval-v2.js';
 import { seedStore } from '../scripts/test-store-fixture.mjs';
+import { storeCurrentDir, storeLockPath } from '../lib/store-v2.js';
 
 const REPO = path.dirname(path.dirname(new URL(import.meta.url).pathname));
 const BIN = path.join(REPO, 'bin', 'wings.js');
@@ -388,6 +389,40 @@ test('worker child process recovers a crashed job through expired-lease fencing'
   const exitCode = await new Promise((resolve) => second.child.once('close', resolve));
   assert.equal(exitCode, 0);
   assert.equal(readWorker(root, 'w2').status, 'stopped');
+});
+
+test('worker stop during an in-flight claim leaves the job queued', async (t) => {
+  const root = await tmp('wings-stage8-claim-stop-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const owner = createJobManager({ root, instance: 'claim-stop', leaseMs: 3000, logger: quietLogger });
+  await owner.submitJob({ id: 'claim-race', goal: 'race', instance: 'claim-stop', dispatch: 'worker', kind: 'other', payload: {} });
+  let started = 0;
+  const gate = deferred();
+  const worker = await startWorker({
+    root, kind: 'job', instance: 'claim-stop', concurrency: 1, leaseMs: 3000, tokenTtlMs: 30000, pollMs: 20,
+    runners: { demo: () => { started += 1; return gate.promise; } },
+    logger: quietLogger,
+  });
+  t.after(async () => {
+    gate.resolve();
+    await worker.stop().catch(() => {});
+    owner.dispose();
+  });
+  const lock = storeLockPath(root);
+  await fs.writeFile(lock, JSON.stringify({ pid: process.pid, token: 'claim-stop-lock', at: new Date().toISOString() }));
+  const jobFile = path.join(storeCurrentDir(root), 'jobs', 'claim-race', 'job.json');
+  const jobDoc = JSON.parse(await fs.readFile(jobFile, 'utf8'));
+  jobDoc.kind = 'demo';
+  await fs.writeFile(jobFile, JSON.stringify(jobDoc, null, 2));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const stopping = worker.stop();
+  await fs.rm(lock, { force: true });
+  await stopping;
+  assert.equal(started, 0);
+  const job = await owner.getJob('claim-race');
+  assert.equal(job.status, 'queued');
+  assert.equal(job.attempts, 0);
+  assert.equal(job.lease, null);
 });
 
 test('durable maxConcurrentRuns is shared across worker runtimes in independent managers', async (t) => {
