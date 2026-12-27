@@ -10,7 +10,9 @@ Only the exports listed here are covered by the version policy below.
 | `lib/contracts.js` | `API_VERSION`, `API_ENVELOPE_VERSION`, `API_PREFIX`, `ROUTE_PREFIX`, `CONTRACT_VERSIONS`, `contractManifest` | `v2` |
 | `lib/extension-host.js` | `EXTENSION_API_VERSION`, `createExtensionHost`, `configureExtensionHost`, `withExtensions` | `2` |
 | `lib/extension-manifest.js` | `EXTENSION_MANIFEST_SCHEMA`, `EXTENSION_MANIFEST_VERSION`, `EXTENSION_MANIFEST_FILE`, `EXTENSION_CAPABILITIES`, `ExtensionError`, `extensionSatisfiesRange`, `extensionConfigHash`, `validateExtensionManifest`, `validateExtensionConfig`, `resolveExtensionConfig`, `loadExtensionManifest`, `extensionEntryPath` | `2` |
-| `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `findLegacyExtensionInstalls`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version (install schema v2) |
+| `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `findLegacyExtensionInstalls`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version (install schema v3; `writeConfiguredExtensions` is async) |
+| `lib/store-v2.js` | `STORE_V2_SCHEMA`, `STORE_V2_VERSION`, `STORE_V2_DIR`, `createStoreV2`, `beginGeneration`, `transactStore`, `withStoreRead`, `readStoreManifest`, `readStoreFile`, `listStoreFiles`, `storeCurrentDir`, `verifyStore`, `migrateStoreV2`, `refreshStoreManifestConfig` | `2` (`wings-store/v2`) |
+| `lib/backup.js` | `BACKUP_FORMAT`, `BACKUP_VERSION` (3), `createBackup`, `exportBackup`, `writeBackup`, `readBackup`, `readLegacyBackup`, `migrateBackupBundle`, `restoreBackup` | `3` |
 | `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `3` |
 | `lib/endpoint.js` | `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
 | `lib/backends.js` | `BACKEND_API_VERSION`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `2` |
@@ -31,7 +33,10 @@ Only the exports listed here are covered by the version policy below.
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend`, `activate` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
-request pipeline, research engine, storage, and console. Internal helpers may
+request pipeline, research engine, storage, and console. Data modules such as
+`lib/store-v2.js`, `lib/backup.js`, and `lib/jobs.js` are package-internal (not
+importable through package subpaths); their listed exports document adapter
+boundaries and are exercised by the repository tests. Internal helpers may
 change without a separate deprecation window.
 
 ## Runtime extension host
@@ -44,8 +49,8 @@ descriptor so an extension can capture and wrap built-ins before overriding
 them). Methods register protocol adapters, protocol rules,
 backends, policy packs, corpora, and stream hooks for that runtime only;
 built-in descriptors, rules, the built-in policy pack, and built-in corpora
-are preinstalled. Stream hooks are stored per host for the request-engine v2
-work and are not wired into the v1.x request path. The host plugin creates one
+are preinstalled. Stream hooks are stored per host and are consumed by the request-engine v2
+path. The host plugin creates one
 host per runtime, and request/config/panel-route execution runs inside its
 context (`withExtensions`). The public `./extensions` and `./research` subpaths
 expose the host and lifecycle APIs, not the module-level `register*` helpers;
@@ -151,7 +156,7 @@ relative manifest path). The schema is `wings-extension/v2`:
   must be supplied as `{"$env":"NAME"}`; the reference is stored and hashed,
   the value is resolved from the environment at activation time, and missing
   variables fail with `EXTENSION_CONFIG_ENV_MISSING`. Non-secret values are
-  stored in `<root>/extensions/<id>/install.json`; secret values never are.
+  stored in the active Store v2 generation's `extensions/<id>/install.json`; secret values never are.
 - `dependencies` maps extension ids to version ranges; install and startup sync
   require matching enabled extensions (`EXTENSION_DEPENDENCY_MISSING` /
   `EXTENSION_DEPENDENCY_INCOMPATIBLE`), and removal is blocked while another
@@ -166,7 +171,7 @@ relative manifest path). The schema is `wings-extension/v2`:
 `installExtension({ extensions, source, config, root, env, instanceId,
 hostVersion, capabilities, enabled, dryRun, persist, createHost })` activates
 into the given host, optionally persists `manifest.json` and `install.json`
-under `<root>/extensions/<id>/`, and updates `wings.config.json`
+under the active generation's `extensions/<id>/`, and updates `wings.config.json`
 `extensions.items` with `{ id, version, configHash, enabled }`. Persistence
 requires an existing v3 config document (run `dsh-wings migrate` first);
 `persist: false` or a host without a root installs in memory only. The
@@ -175,7 +180,7 @@ any activation, conformance, or persistence failure restores the previous
 registration and stored files. `verifyExtension` runs the same checks without
 persisting and returns `{ ok, checks, manifest, configHash, conformance,
 error }`. `removeExtension` awaits `deactivate()`, disposes registrations,
-removes the config item, and deletes `<root>/extensions/<id>/` (unless
+removes the config item, and deletes the active generation's `extensions/<id>/` (unless
 `deleteFiles: false`).
 `listExtensions` merges the persisted store with live host records and
 reports `active`, `installed`, `disabled`, `failed`, or `orphan` status.
@@ -184,8 +189,9 @@ Legacy 1.x manifest-less single-file installation is removed:
 `loadExtensionManifest`/`installExtension` reject a module without a sibling
 `wings-extension/v2` manifest (or `package.json` `wingsExtension`) with
 `EXTENSION_MIGRATION_REQUIRED`, and `wings-extension/v1` manifests or
-`wings-extension-install/v1` install records are also rejected with
-`EXTENSION_MIGRATION_REQUIRED`. Add a v2 manifest and reinstall; see
+`wings-extension-install/v1`/v2 install records are also rejected with
+`EXTENSION_MIGRATION_REQUIRED`. `migrate --to v3 --store` rewrites v2 install
+records to v3; v1 records require a v2 manifest and reinstall; see
 [Removing 1.x extension installs](#migration-from-v1-to-v2). A v2 module without
 `activate()` fails with `EXTENSION_ACTIVATE_MISSING`.
 
@@ -218,9 +224,10 @@ Legacy 1.x manifest-less single-file installation is removed:
   the default host (side-effect registrations outside activation remain
   allowed). Kernel flags accept both `--stream-retry` and `--key=value` forms.
 - Preflight adds the `extension-contract` check: it scans
-  `<root>/extensions/<id>/{manifest,install}.json` and fails when any manifest
-  or install record is v1/old/mismatched, listing the ids and v2 reinstall
-  guidance; a root with no extensions or only v2 records passes.
+  the active generation's `extensions/<id>/{manifest,install}.json` and fails
+  when any manifest or install record is v1/v2/old/mismatched, listing the ids
+  and v2 manifest + v3 record migration/reinstall guidance; a root with no
+  extensions or only v3 records passes.
   `findLegacyExtensionInstalls(root, { configuredOnly })` is the synchronous
   helper; runtime `attach` fails with `EXTENSION_MIGRATION_REQUIRED` when an
   enabled configured extension has legacy stored files, while a configured id
@@ -410,7 +417,7 @@ registers the arm section under `armSectionName(id)` (`wings:armed:<id>`) and
 
 Core request transforms implement only `portable` (the default) and `off`.
 Legacy research behavior moved to `research-arms/`, which ships the
-`wings-research-arms` pack (`wings-pack/v1`, extension `wings-extension/v2`,
+`wings-research-arms` pack (`wings-pack/v2`, extension `wings-extension/v2`,
 capability `protocol-adapter`). Install it from the package without a separate
 download:
 
@@ -843,8 +850,43 @@ that runtime and returns a dispose function (the low-level module helper is
 internal); `loadCorpus(id)`
 returns `{ schema, id, version, kind, count, items }`. The panel exposes
 `GET .../corpora` and `GET .../corpus?id=...`, and `dsh-wings corpus` prints the
-registry or one fixture. The existing six AE-CoT tools and data-root layout are
-unchanged.
+registry or one fixture. The existing six AE-CoT tools keep their contracts;
+run/profile/job/audit data lives in the active Store v2 generation.
+
+## Transactional Store v2 and backup v3
+
+`lib/store-v2.js` owns the data root after migration. Generations live at
+`<root>/store/v2/generations/<id>/`; `store/v2/manifest.json` records schema
+`wings-store/v2`, generation number/id, parent generation, entry sha256/bytes,
+history, and the config revision/hash, while `store/v2/current` is a stable
+pointer to the active generation. A generation contains `runs/`, `profiles/`,
+`jobs/`, `extensions/`, `packs/`, and `audit/` plus the root-level config,
+prompt, and lock files overlaid from the data root.
+
+`transactStore(root, async (baseRoot) => { ... })` stages a copy of the active
+generation, runs the callback against `baseRoot`, hashes every file, writes the
+manifest atomically, swaps the pointer, and mirrors root-level config/prompt/lock
+files back. Nested calls reuse the active transaction; a thrown callback aborts
+without publishing. `withStoreRead(root, async (baseRoot) => ...)` reads the
+active transaction or current generation. `createStoreV2(root)` exposes the same
+interface plus `read`, `write`, `remove`, `list`, `snapshot`, and `verify`; a
+lock file serializes writers. Runtime modules (`store.js`, `profile.js`,
+`jobs.js`, `extension-lifecycle.js`, `packs.js`, `audit.js`, `corpus.js`,
+`policy-pack.js`) resolve data through this layer. Legacy root `runs/`,
+`profiles/`, `jobs/`, `extensions/`, and `packs/` are not read; only
+`dsh-wings migrate --to v3 --store` imports them, preserving the old root.
+
+`dsh-wings verify-store` verifies the manifest, current pointer, entry format,
+and every file hash. `dsh-wings backup` creates backup v3 from a generation
+snapshot plus the current root config/prompts, including jobs, extensions,
+packs, audit logs, lock files, and the source store manifest; `restore`
+validates every hash and replaces the whole generation in one transaction.
+Restore refuses existing store/root data unless `--overwrite` is passed; use
+`--dry-run` first and `--overwrite --backup-out FILE` to keep a full safety
+backup. v1/v2 bundles are rejected at runtime and converted offline with
+`readLegacyBackup`/`migrateBackupBundle`. Audit logs live under `audit/`
+(`audit/scopes/<scope>/` for scoped audit); legacy root JSONL files are imported
+by migration only.
 
 ## Ecosystem packs
 
@@ -853,7 +895,7 @@ A pack is an offline, versioned bundle of existing components. The manifest is
 
 ```json
 {
-  "schema": "wings-pack/v1",
+  "schema": "wings-pack/v2",
   "id": "team-pack",
   "version": "1.0.0",
   "engines": { "node": ">=20", "wings": ">=1.4.0 <2.0.0" },
@@ -877,12 +919,14 @@ package, and kernel versions; a mismatch aborts verification.
 Install sources are local paths (directory, manifest file), `file://` URLs,
 or local git specs (`git+./repo#ref`, `git+file:///abs/repo#ref`). Remote
 `git+https://`/`ssh` sources are rejected before any network call. Files are
-copied to `<root>/packs/<id>/<version>/` (with `pack-install.json` metadata),
+copied to `packs/<id>/<version>/` inside the active Store v2 generation
+(with `pack-install.json` metadata, schema `wings-pack-install/v2`),
 extensions are installed with the normal lifecycle, `packs.items` is written
-to `wings.config.json`, and `wings-pack-lock.json` pins the installed manifest
-hash, files, components, and signature summary when `pin` is enabled. A failed
-activation or config update restores the previous store directory, config,
-lock, and extensions.
+to `wings.config.json` (`wings-pack-config/v2`), and `wings-pack-lock.json`
+(`wings-pack-lock/v2`) pins the installed manifest hash, files, components, and
+signature summary when `pin` is enabled. Pack files, extensions, config, and
+lock commit in one Store v2 generation; a failed activation aborts the
+transaction, leaving the previous generation intact.
 
 Signing uses Node's built-in Ed25519:
 
@@ -900,11 +944,14 @@ private keys must stay outside the data root, repository, and backups.
 
 Other commands: `packs verify [PATH|--id ID]`, `packs list`, `packs pin [ID]`,
 `packs remove ID [--keep-files]`, and `packs install --dry-run|--no-pin|--no-activate`.
+Source manifests must use `wings-pack/v2`; the migration helper rewrites stored
+v1 manifests/locks/install records and keeps existing v1 signatures verifiable
+by also checking the v1-schema canonical payload.
 `GET .../api/v2/packs` returns `wings-packs/v1` with `items`/`packs`, per-file
 hashes, components, signature state, lock state, and status
 (`installed`, `store-only`, `missing`, `failed`). Policy pack and corpus
 resolution fall back to installed pack components when no registry/file entry
-matches. Pack config is `wings-pack-config/v1`; inspect `packs list`/doctor for
+matches. Pack config is `wings-pack-config/v2`; inspect `packs list`/doctor for
 tamper and lock mismatch problems.
 
 ## Evaluation bundles and provenance
@@ -968,9 +1015,10 @@ API v2, the capability object, the `stream()` requirement, and (with
 ## Persistent jobs and resume
 
 `createJobManager({ root, instance, concurrency, logger })` owns a per-instance
-queue and writes one directory per job under `<root>/jobs/<jobId>/`:
+queue and writes one directory per job under the active Store v2 generation's
+`jobs/<jobId>/`:
 
-- `job.json` uses schema `wings-job/v1` with `id`, `runId`, `instance`, `scope`,
+- `job.json` uses schema `wings-job/v2` with `schemaVersion: 2` and `id`, `runId`, `instance`, `scope`,
   `status`, `lane`, `source`, `goal`, `budget`, timestamps, `pid`, and live
   progress fields. Status is `queued`, `running`, `done`, `stopped`, or `error`;
   `cancelled` and `interrupted` flags disambiguate stops and crash recovery.
@@ -995,8 +1043,8 @@ this) publishes `job.queued`, `job.running`, `job.progress`, `job.done`,
 `job.error`, and `job.cancelled` events without changing `events.jsonl` or
 the existing job APIs.
 
-Runs write `runs/<id>/checkpoint.json` after every completed generation.
-`executeEvolutionRun({ resumeFrom })` loads that checkpoint, continues from its
+Runs write `runs/<id>/checkpoint.json` (`wings-run-checkpoint/v2`) after every
+completed generation. `executeEvolutionRun({ resumeFrom })` loads that checkpoint, continues from its
 `completedGenerations` with the saved population, history, mutation state, and
 rewritten prompt, and rejects runs without a checkpoint (legacy/interrupted 0.x
 runs remain read-only). The run artifact schema stays v1; checkpoints are
@@ -1048,9 +1096,12 @@ test suite runs the same kit against the example extension in
   `PROTOCOL_ADAPTER_API_VERSION`, and `BACKEND_API_VERSION`. A breaking change
   advances the integer and is called out in `CHANGES.md`.
 - In 2.x the supported versions are extension API v2 (`wings-extension/v2`
-  manifests and `wings-extension-install/v2` install records), adapter API v3,
-  and backend API v2. Earlier adapter/backend versions and v1 extension
-  manifests/install records are rejected; there is no compatibility adapter.
+  manifests and `wings-extension-install/v3` install records), adapter API v3,
+  backend API v2, Store v2 (`wings-store/v2`), backup v3, run/profile/job
+  schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
+  adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
+  and v1/v2 backups are rejected at runtime; there is no compatibility adapter
+  (the migration command upgrades stored records).
 - Before 1.0, a breaking public-contract change requires a minor package bump;
   after 1.0 it requires a major bump. Additive fields and new optional methods
   may ship in a patch or minor release.
@@ -1072,7 +1123,9 @@ test suite runs the same kit against the example extension in
 | --- | --- | --- |
 | Extension host API | `EXTENSION_API_VERSION = 1`, no capability or stream-hook surface | `2`; host state has non-enumerable `apiVersion: 2`, `supportedCapabilities()`, `registerStreamHook()`, `streamHooks()` |
 | Extension manifest | `wings-extension/v1`; `capabilities` optional; manifest-less modules synthesized | `wings-extension/v2`; `capabilities` required (may be `[]`), adds `stream-hook`; manifest-less installs rejected |
-| Extension install record | `wings-extension-install/v1` | `wings-extension-install/v2`; v1 records rejected with `EXTENSION_MIGRATION_REQUIRED` |
+| Extension install record | `wings-extension-install/v1` (later v2) | `wings-extension-install/v3`; v1/v2 records rejected with `EXTENSION_MIGRATION_REQUIRED` unless migrated by `migrate --to v3 --store` (v2) or reinstalled (v1) |
+| Store and schemas | root `runs/`, `profiles/`, `jobs/`, `extensions/`, `packs/`; run/profile/job schema v1, indexes v1, pack/config/lock/install v1 | Store v2 generations under `store/v2/`; run/profile/job schema v2, indexes v2, `wings-run-checkpoint/v2`, `wings-pack/v2`, config/lock/install v2, audit under `audit/` |
+| Backup | v2 (v1/v2 restorable) | v3 only; one generation snapshot including jobs/extensions/packs/audit/locks; atomic restore; v1/v2 converted offline |
 | Module lifecycle | `activate(extensions, config)` optional for side-effect modules; no validate/deactivate | `activate(extensions, config, meta)` required; optional `validate(manifest, config, meta)` and awaited `deactivate(context)` on remove/replace/disable/rollback |
 | Capability gating | none | registration requires the matching declared capability; undeclared throws `EXTENSION_CAPABILITY_UNDECLARED`; module-level/default-host calls outside activation stay allowed |
 | Protocol adapter API | `PROTOCOL_ADAPTER_API_VERSION = 2`; `apiVersion` optional; hooks optional | `3`; `apiVersion: 3` required (`PROTOCOL_ADAPTER_API_VERSION_UNSUPPORTED`); explicit `usageOf`, `isRefusal`, `parseStreamEvent` |

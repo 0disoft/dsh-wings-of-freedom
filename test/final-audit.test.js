@@ -16,6 +16,7 @@ import { migrateRoot } from '../lib/migrate.js';
 import { normalizePolicyPack } from '../lib/policy-pack.js';
 import { writePolicyLock, verifyPolicyLock, readPolicyLock } from '../lib/policy-lock.js';
 import { installPack, listPacks, verifyPack, packLockPath } from '../lib/packs.js';
+import { migrateStoreV2 } from '../lib/store-v2.js';
 import { attach } from '../lib/runtime.js';
 import { createInstance } from '../lib/instances.js';
 import { attachRoutes } from '../lib/routes.js';
@@ -44,7 +45,7 @@ async function writeV2(root, extra = {}) {
 async function makePack(t, id = 'audit-pack') {
   const src = await tmp(t, 'wings-audit-pack-');
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id, version: '1.0.0', engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
+    schema: 'wings-pack/v2', id, version: '1.0.0', engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
   }, null, 2));
   return src;
 }
@@ -108,6 +109,8 @@ test('backup v2 follows policy pack extends and inline authorization scope refer
   }));
   await fs.writeFile(path.join(root, 'child-scope.txt'), 'child.example\n');
   await fs.writeFile(path.join(root, 'base-scope.txt'), 'base.example\n');
+  const migrated = await migrateStoreV2({ root });
+  assert.equal(migrated.ok, true, migrated.problems?.join('; '));
   const { bundle } = await createBackup({ root, includeRuns: false, includeProfiles: false });
   const paths = bundle.manifest.map((entry) => entry.path);
   for (const rel of ['packs/child.json', 'packs/base.json', 'child-scope.txt', 'base-scope.txt', 'wings.config.json']) {
@@ -269,6 +272,7 @@ test('createInstance persists scopes to v3 config and attachRoutes names the ins
     const raw = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
     assert.equal(raw.scopes.levels.agent['agent-persist'].policy.preset, 'creative');
   } finally {
+    await instance.handle?.extensionsReady;
     instance.dispose();
   }
   const second = createInstance({ id: 'work', root });
@@ -276,6 +280,7 @@ test('createInstance persists scopes to v3 config and attachRoutes names the ins
     const listed = second.listScopes();
     assert.equal(listed.entries.some((entry) => entry.level === 'agent' && entry.id === 'agent-persist'), true);
   } finally {
+    await second.handle?.extensionsReady;
     second.dispose();
   }
   const routes = attachRoutes({ get: () => null }, {

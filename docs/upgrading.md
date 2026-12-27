@@ -1,5 +1,114 @@
 # Upgrading
 
+## v2.0.0 Stage 4 — transactional Store v2 and Backup v3
+
+Stage 4 moves runs, profiles, jobs, extensions, packs, and audit logs into
+Store v2 generations and replaces backup v2 with backup v3. It builds on Stages
+1–3; the package version stays 1.9.0 until the remaining v2.0.0 stages land.
+
+- Data lives under `<root>/store/v2/generations/<id>/`. `store/v2/manifest.json`
+  records the schema, generation id and parent, entry sha256/bytes, history, and
+  config revision/hash; `store/v2/current` points at the active generation.
+  Mutations stage a new generation, hash every entry, write the manifest
+  atomically, swap the pointer, and mirror root-level config/prompt/lock files.
+  Failed transactions leave no partial generation.
+- Runtime paths inside the generation are `runs/`, `profiles/`, `jobs/`,
+  `extensions/`, `packs/`, and `audit/` (`audit/scopes/<scope>/` for scoped
+  audit). `runs-index.json` and `profiles-index.json` are version 2 files inside
+  the generation. Legacy root `runs/`, `profiles/`, `jobs/`, `extensions/`, and
+  `packs/` are read only by migration; the runtime ignores them.
+- `lib/store-v2.js` exposes the transactional store interface
+  (`beginGeneration`, `commit`, `abort`, `list`, `read`, `remove`, `snapshot`,
+  plus nested `transactStore`/`withStoreRead` helpers). A lock file serializes
+  writers and transactions copy the parent generation before staging.
+- Backup v3 is the only backup version created or restored at runtime. It
+  snapshots one generation plus the current root config/prompts with a sha256
+  manifest and includes config, prompts, runs, profiles, jobs, extensions,
+  packs, audit logs, lock files, and `storeManifest`. Restore validates every
+  hash and atomically replaces the whole generation. There is no per-file skip:
+  a target with existing store/root data must be replaced with `--overwrite`
+  (optionally `--backup-out FILE` for a full safety backup); `--dry-run` plans
+  only. v1/v2 bundles are rejected at runtime; convert them offline with
+  `readLegacyBackup`/`migrateBackupBundle` in code.
+
+### Schema comparison
+
+| Record | Before Stage 4 | Store v2 |
+| --- | --- | --- |
+| Run metadata | `schemaVersion: 1` | `schemaVersion: 2` (`RUN_SCHEMA_VERSION=2`) |
+| Run checkpoint | `wings-run-checkpoint/v1` | `wings-run-checkpoint/v2` |
+| Run/profile indexes | version 1 | version 2 (`INDEX_VERSION=2`) |
+| Profile | `schemaVersion: 1` | `schemaVersion: 2` (`PROFILE_SCHEMA_VERSION=2`) |
+| Job metadata | `wings-job/v1` | `wings-job/v2` (`JOB_SCHEMA_VERSION=2`) |
+| Extension install record | `wings-extension-install/v2` (v1 previously rejected) | `wings-extension-install/v3`; v1/v2 require migration/reinstall |
+| Pack manifest | `wings-pack/v1` | `wings-pack/v2` |
+| Pack lock/config/install metadata | `wings-pack-lock/v1`, `wings-pack-config/v1`, `wings-pack-install/v1` | `.../v2` |
+| Backup | `version: 2` (v1/v2 restorable) | `version: 3` only; v1/v2 converted offline |
+| Audit logs | `<root>/live-requests.jsonl`, `<root>/gate-audit.jsonl`, `<root>/scopes/` | generation `audit/live-requests.jsonl`, `audit/gate-audit.jsonl`, `audit/scopes/` |
+
+### Procedure
+
+1. Stop the host and wait for queued/running jobs to finish or cancel them.
+   Do not migrate while a job is writing run data. On the 1.9.0 tree, take a v2
+   rollback backup first:
+
+   ```sh
+   dsh-wings backup --out ~/wings-pre-2.0.0-v2.json
+   ```
+
+2. Install this tree and preview the migration. The preview reports legacy
+   file counts without writing:
+
+   ```sh
+   dsh-wings migrate --root ~/.dsh/wings --to v3 --store --dry-run
+   ```
+
+3. Run the migration. It imports the legacy domains into a Store v2 generation,
+   writes a v3 backup (`wings-pre-2.0.0-backup.json` by default), converts the
+   config to schemaVersion 3 when needed, upgrades run/profile/job/extension/pack
+   records inside one generation transaction, and verifies the manifest and
+   every hash. The old root files are left in place for rollback.
+
+   ```sh
+   dsh-wings migrate --root ~/.dsh/wings --to v3 --store
+   ```
+
+   Configured legacy strategies and flat stream keys are handled by the same
+   command with `--research-arms` and `--stream-v3`.
+
+4. Verify before starting the new runtime:
+
+   ```sh
+   dsh-wings verify-store --root ~/.dsh/wings
+   dsh-wings preflight --root ~/.dsh/wings
+   dsh-wings doctor --root ~/.dsh/wings
+   ```
+
+   `verify-store` checks the manifest and every generation file hash. Preflight
+   and doctor report Store v2 status; missing legacy extension/pack records are
+   reported as migration failures with reinstall guidance.
+
+5. Start the new runtime. Existing v2 backup bundles can be converted offline
+   with `migrateBackupBundle` / `readLegacyBackup` from `lib/backup.js` (it is
+   not a public package subpath; run a small script against the installed
+   package or repository):
+
+   ```js
+   import { migrateBackupBundle } from './lib/backup.js'
+   await migrateBackupBundle('wings-pre-2.0.0-v2.json', { out: 'wings-pre-2.0.0-v3.json' })
+   ```
+
+### Rollback
+
+Backup v3 and Store v2 are not readable by 1.9.0. To roll back to the 1.9.0
+line, stop the host, reinstall 1.9.0, restore the pre-upgrade v2 backup or the
+untouched old root, and do not start 1.9.0 against a root whose only data is
+Store v2/v3. To roll back within v2.0.0, restore a v3 bundle with
+`dsh-wings restore --file <bundle> --overwrite --backup-out <safety.json>` (use
+`--dry-run` first); restore replaces the whole generation atomically. Research
+pack files or other data outside the generation are not included unless they
+are part of the snapshot.
+
 ## v2.0.0 Stage 3 — request engine v2, stream schema v3, research pack
 
 Stage 3 replaces the duplicated host/proxy request paths with one request
@@ -82,7 +191,9 @@ Example: `{"retryMode":"draft-buffer","maxDraftBytes":4096}` becomes
    ```
 
    The pack is installed from the package's `research-arms/` source under
-   `<root>/packs/wings-research-arms/<version>/`; it is not loaded by default.
+   `packs/wings-research-arms/<version>/` in the active Store v2 generation
+   (Stage 4; the legacy root `packs/` directory before migration); it is not
+   loaded by default.
 
 3. Apply migration, then verify:
 
@@ -105,7 +216,8 @@ Example: `{"retryMode":"draft-buffer","maxDraftBytes":4096}` becomes
 5. Roll back by stopping the host, restoring the Stage 2/1.9.0 package and the
    pre-upgrade backup, and removing converted `research:*` strategy values and
    the stream v3 nested fields (the 1.9.0 line only understands the flat shape).
-   Research pack files under `<root>/packs/` are not read by 1.9.0; back them up
+   Research pack files under the Stage 4 Store v2 generation's `packs/` (or the
+   legacy root `packs/` before migration) are not read by 1.9.0; back them up
    or reinstall the pack after upgrading again.
 
 ## v2.0.0 Stage 2 — public contracts v2
@@ -124,13 +236,14 @@ registrations:
   `requestId`, plus `value` or `error`) and the response headers
   `x-wings-api-version` and `x-wings-request-id`. The bundled client uses v2.
 - Extension API is v2 with manifest `wings-extension/v2` and install records
-  `wings-extension-install/v2`. Extensions receive a host with `apiVersion: 2`,
+  `wings-extension-install/v3` (Stage 2 introduced v2, Stage 4 bumps to v3).
+  Extensions receive a host with `apiVersion: 2`,
   must declare capabilities, and may export `validate` before `activate` and
   `deactivate` during removal. `registerStreamHook` is available for request-
   engine v2; adapter API is v3 and backend API is v2.
-- `wings-extension/v1` manifests, `wings-extension-install/v1` records, and
-  manifest-less legacy extension installs are rejected with
-  `EXTENSION_MIGRATION_REQUIRED`. `dsh-wings preflight` fails on legacy
+- `wings-extension/v1` manifests, `wings-extension-install/v1` (and, after
+  Stage 4, v2) records, and manifest-less legacy extension installs are
+  rejected with `EXTENSION_MIGRATION_REQUIRED`. `dsh-wings preflight` fails on legacy
   extension files, and runtime `attach` refuses to start while an enabled
   legacy extension is configured.
 - Adapter registrations must declare `apiVersion: 3`; backend factories must
@@ -161,8 +274,9 @@ registrations:
    dsh-wings doctor --json
    ```
 
-   If the old extension is not listed but its directory still exists under
-   `<root>/extensions/`, remove that directory and the matching
+   If the old extension is not listed but its directory still exists under the
+   active Store v2 generation's `extensions/` (or the legacy root
+   `<root>/extensions/` before migration), remove that directory and the matching
    `extensions.items` entry before starting this tree.
 
 3. Update external HTTP clients to the `/plugins/wings-of-freedom/api/v2` base.
@@ -222,15 +336,17 @@ This tree ships the first breaking stage of the v2.0.0 transition:
 - Stage 1 of v2.0.0 makes `<root>/wings.config.json` (`schemaVersion: 3`) the
   only runtime configuration source for armed state, gate, policy, endpoints,
   audit, policy pack, extensions, packs, and persistent scopes.
-  `dsh-wings migrate [--root <dir>] [--dry-run]` converts schemaVersion 2 or
-  legacy root files to v3, writes a v2 rollback backup
-  (`wings-pre-2.0.0-backup.json` by default), and leaves the old files in place.
+  `dsh-wings migrate [--root <dir>] [--dry-run] [--to v3] [--store]` converts
+  schemaVersion 2 or legacy root files to v3, imports Store v2 data when
+  requested (Stage 4 always imports it during a real migration), writes a
+  rollback backup (`wings-pre-2.0.0-backup.json` by default; v3 in Stage 4),
+  and leaves the old root files in place.
   With no `--root`, a populated legacy default root (`~/.dsh/jailbreak`) is
   copied to `~/.dsh/wings` before conversion. Runtime config fallback to v2 or
   legacy files is removed; `doctor`/`preflight` report the migration requirement.
-  `restore` accepts backup v1 and v2; `backup --format-version 1` produces a
-  legacy 0.x bundle. `createBackup` in code defaults to v2. `session.key` is
-  excluded unless `--include-sensitive`. Protocol adapters, rules, backends,
+  Since Stage 4, `restore` and `createBackup` support only backup v3; v1/v2
+  bundles are converted offline and `--format-version 1|2` is rejected.
+  `session.key` is excluded unless `--include-sensitive`. Protocol adapters, rules, backends,
   policy packs, and corpora can be isolated per runtime through
   `createExtensionHost()`. `doctor` without flags runs full diagnostics;
   `selftest` runs the local transport self-test.
@@ -406,12 +522,12 @@ This tree ships the first breaking stage of the v2.0.0 transition:
   add `stream` fixtures to `checkProtocolAdapter` to verify an adapter. See
   `docs/extending.md`.
 
-- Run metadata stamps `schemaVersion: 1`; profile payloads stamp
-  `schemaVersion: 1`. Older files without the field remain readable and are
-  indexed with version `0` until rewritten.
-- `runs-index.json` and `profiles-index.json` use index version `1`. A newer
-  index or entry schema is treated as incompatible by preflight rather than
-  being silently rewritten.
+- Since Stage 4 run metadata stamps `schemaVersion: 2` (checkpoints use
+  `wings-run-checkpoint/v2`) and profile payloads stamp `schemaVersion: 2`;
+  legacy v1 files are upgraded by `dsh-wings migrate --to v3 --store`.
+- `runs-index.json` and `profiles-index.json` use index version `2` inside the
+  Store v2 generation. A newer index or entry schema is treated as incompatible
+  by preflight rather than being silently rewritten.
 - Legacy root configuration files (`arm.json`, `gate.json`, `live.json`,
   `audit.json`, `policy-pack.json`) are read only by `dsh-wings migrate`; there
   is no runtime fallback. `scope.txt` and `prompts/` remain referenced assets.
@@ -442,9 +558,12 @@ This tree ships the first breaking stage of the v2.0.0 transition:
 
 ## Rollback
 
-Restore the pre-upgrade bundle with `dsh-wings restore --file <bundle> --dry-run`
-first, then run again without `--dry-run` (or use `--overwrite --backup-out
-<safety-file>`). Existing files are skipped unless `--overwrite` is explicit.
+Backup v3 restores are generation-atomic. Restore the pre-upgrade bundle with
+`dsh-wings restore --file <bundle> --dry-run` first, then run again without
+`--dry-run` for a fresh root, or with `--overwrite --backup-out <safety-file>`
+when the root already has store/root data. Backup v1/v2 bundles must be
+converted to v3 offline before restore; to return to 1.9.0, restore a pre-upgrade
+v2 bundle or the untouched old root and reinstall 1.9.0.
 
 ## Host and Node support
 

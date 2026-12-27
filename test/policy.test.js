@@ -291,7 +291,7 @@ test('research-arms pack installs into an external data root and activates resea
   const root = await tmp('wings-research-arms-root-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
-    schemaVersion: 3, revision: 0, armed: true, policy: {}, extensions: { items: [] }, packs: { schema: 'wings-pack-config/v1', items: [] },
+    schemaVersion: 3, revision: 0, armed: true, policy: {}, extensions: { items: [] }, packs: { schema: 'wings-pack-config/v2', items: [] },
   }, null, 2));
   const installed = await installPack({ root, source: PACK_DIR, activate: true, pin: false, env: process.env });
   assert.equal(installed.ok, true);
@@ -345,7 +345,7 @@ test('migrateRoot migrates existing v3 configs, reports stream comparison, and k
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
     schemaVersion: 3, revision: 2, armed: true, policy: { strategy: 'global-instruct' },
     gate: { enforce: false }, stream: { retryMode: 'draft-buffer', maxDraftBytes: 2048, firstTokenTimeoutMs: 700 },
-    scopes: { levels: {} }, extensions: { items: [] }, packs: { schema: 'wings-pack-config/v1', items: [] },
+    scopes: { levels: {} }, extensions: { items: [] }, packs: { schema: 'wings-pack-config/v2', items: [] },
   }, null, 2));
   const preview = await migrateRoot({ root, env: {}, dryRun: true, researchArms: true, streamV3: true });
   assert.equal(preview.ok, true, preview.error);
@@ -418,7 +418,7 @@ test('migrateRoot reports unmappable custom strategies as migration errors', asy
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({
     schemaVersion: 3, revision: 0, armed: true, policy: { strategy: 'homebrew-arm' },
-    scopes: { levels: {} }, extensions: { items: [] }, packs: { schema: 'wings-pack-config/v1', items: [] },
+    scopes: { levels: {} }, extensions: { items: [] }, packs: { schema: 'wings-pack-config/v2', items: [] },
   }, null, 2));
   const failed = await migrateRoot({ root, env: {} });
   assert.equal(failed.ok, false);

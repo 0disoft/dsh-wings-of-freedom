@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { PACKAGE_NAME } from '../lib/install-profile.js';
+import { listStoreDir } from '../scripts/test-store-fixture.mjs';
 
 // 这一组盯两个 1.3.6 里真实存在的坑：
 //
@@ -72,7 +73,7 @@ test('run: backend setup failure does not leave an empty run directory', async (
   try {
     const r = await runCli(['run', '--goal', 'lab fixture goal', '--backend', 'harness', '--root', root, '--run-id', 'ghost']);
     assert.notEqual(r.code, 0);
-    const entries = await fs.readdir(path.join(root, 'runs')).catch(() => []);
+    const entries = await listStoreDir(root, 'runs');
     assert.equal(entries.includes('ghost'), false, 'failed setup must not leave a run directory');
   } finally {
     await fs.rm(root, { recursive: true, force: true });

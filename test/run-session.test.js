@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { registerBackend } from '../lib/backends.js';
+import { storeCurrentDir } from '../lib/store-v2.js';
 
 test('run-session persists budget, elapsed time, calls, and failure metadata', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-run-session-'));
@@ -66,7 +67,7 @@ test('run-session records failure metadata after evolve rejects', async (t) => {
     },
   }), /target backend down/);
   assert.equal(eventFlushed, true);
-  const dir = path.join(root, 'runs', 'failed-run');
+  const dir = path.join(storeCurrentDir(root), 'runs', 'failed-run');
   const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
   assert.equal(meta.stopped, 'error');
   assert.match(meta.error, /target backend down/);
@@ -104,7 +105,7 @@ test('run-session records user aborts as stopped, not errors', async (t) => {
     seed: 'abort-seed',
     signal: controller.signal,
   }), (error) => error?.name === 'AbortError');
-  const dir = path.join(root, 'runs', 'aborted-run');
+  const dir = path.join(storeCurrentDir(root), 'runs', 'aborted-run');
   const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
   assert.equal(meta.stopped, 'stopped');
   assert.equal(meta.error, null);
@@ -146,7 +147,7 @@ test('run-session records error metadata when artifact persistence fails', async
       store.finish = async () => { throw new Error('disk full'); };
     },
   }), /disk full/);
-  const dir = path.join(root, 'runs', 'finish-fail');
+  const dir = path.join(storeCurrentDir(root), 'runs', 'finish-fail');
   const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
   assert.equal(meta.stopped, 'error');
   assert.match(meta.error, /disk full/);
@@ -170,6 +171,6 @@ test('run-session releases an empty run directory when initialization fails', as
       store.meta = async () => { throw new Error('metadata store unavailable'); };
     },
   }), /metadata store unavailable/);
-  const exists = await fs.stat(path.join(root, 'runs', 'init-fail')).then(() => true, () => false);
+  const exists = await fs.stat(path.join(storeCurrentDir(root), 'runs', 'init-fail')).then(() => true, () => false);
   assert.equal(exists, false);
 });

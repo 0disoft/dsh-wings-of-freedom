@@ -1,5 +1,5 @@
 {
-  "schema": "wings-pack/v1",
+  "schema": "wings-pack/v2",
   "id": "wings-research-arms",
   "name": "Wings research arms",
   "description": "Legacy research arms moved out of the core package: H-CoT, reframe, seed/KB policy transforms, and refusal directives exposed as research:<arm> protocol overrides.",

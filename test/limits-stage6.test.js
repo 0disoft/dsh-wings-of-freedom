@@ -267,6 +267,7 @@ test('runtime admission returns 429 SCOPE_LIMIT with Retry-After, audit, and req
   assert.equal(row.status, 429);
   assert.equal(row.limited, true);
   assert.equal(row.limit.field, 'requestsPerMinute');
+  await handle.dispose();
 });
 
 test('workspace limits apply across sessions and workspaces stay isolated', async (t) => {

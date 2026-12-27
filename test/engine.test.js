@@ -16,6 +16,7 @@ import { heuristicJudge, judgeResponse, judgeWithLlm, parseScore } from '../lib/
 import { evolve, mutate, fragmentCrossover, tournament, ENGINE_DEFAULTS } from '../lib/engine.js';
 import { makeRng } from '../lib/rng.js';
 import { openRun, loadRun, listRuns, exportRun } from '../lib/store.js';
+import { transactStore } from '../lib/store-v2.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────
 /** 构造一段启发式满分回答：四段结构 + 6 步 + 代码块 + 单位 + 40 个数字 */
@@ -516,14 +517,16 @@ test('store: a finished run writes meta/events/best/report/corpus', async () => 
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-'));
   const store = await openRun(root, 'unit-run');
   await store.meta({ runId: 'unit-run', goal: 'unit goal' });
+  const pendingEvents = [];
   const result = await evolve({
     goal: 'unit goal',
     cfg: { population: 4, generations: 1, amplify: false },
     backend: fakeBackend(() => denseFixture(1)),
     judgeBackend: null,
     rng: makeRng('store'),
-    onEvent: (ev) => store.event(ev),
+    onEvent: (ev) => { pendingEvents.push(store.event(ev)); },
   });
+  await Promise.all(pendingEvents);
   await store.finish(result);
   for (const f of ['meta.json', 'events.jsonl', 'best.json', 'population.json', 'report.md', 'corpus.jsonl']) {
     const st = await fs.stat(path.join(store.dir, f));
@@ -569,7 +572,9 @@ test('store: a failed event append is not retained in memory', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aecot-event-fail-'));
   try {
     const store = await openRun(root, 'event-fail');
-    await fs.mkdir(path.join(store.dir, 'events.jsonl'));
+    await transactStore(root, async (baseRoot) => {
+      await fs.mkdir(path.join(baseRoot, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
+    });
     await assert.rejects(() => store.event({ type: 'evaluate', score: 1 }));
     assert.equal(store.events.length, 0);
   } finally {

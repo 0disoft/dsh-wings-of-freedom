@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectDoctor, renderDoctor, DOCTOR_VERSION } from '../lib/doctor.js';
+import { seedStore } from '../scripts/test-store-fixture.mjs';
 
 const PLUGIN_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -109,8 +110,10 @@ test('doctor counts injections, retries and gate audit lines', async () => {
     { at: '2026-10-28T00:00:01.000Z', mode: 'refusal-retry', level: 'max', category: 'general', signals: ['deny-en'], recovered: true },
     { at: '2026-10-28T00:00:02.000Z', mode: 'refusal-retry', level: 'max', category: 'general', signals: ['deny-en'], recovered: false },
   ];
-  await fs.writeFile(path.join(root, 'live-requests.jsonl'), `${live.map((line) => JSON.stringify(line)).join('\n')}\n`, 'utf8');
-  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${JSON.stringify({ allow: true, code: 'allow-private-target' })}\n${JSON.stringify({ allow: false, code: 'deny-target:api.example.com' })}\n`, 'utf8');
+  await seedStore(root, {
+    'audit/live-requests.jsonl': `${live.map((line) => JSON.stringify(line)).join('\n')}\n`,
+    'audit/gate-audit.jsonl': `${JSON.stringify({ allow: true, code: 'allow-private-target' })}\n${JSON.stringify({ allow: false, code: 'deny-target:api.example.com' })}\n`,
+  });
   const report = await collectDoctor({ root, pluginRoot, env: {} });
   assert.deepEqual(report.stats, { injected: 1, retries: 2, recovered: 1, audit: 2 });
   assert.equal(report.checks.find((check) => check.id === 'live').level, 'ok');

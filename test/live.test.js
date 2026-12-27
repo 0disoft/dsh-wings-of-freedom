@@ -6,6 +6,7 @@ import path from 'node:path';
 import { latestGoal, transformDeepseekBody } from '../lib/transforms.js';
 import { deepseekEndpoint, attachLiveTransport } from '../lib/live.js';
 import { hostMatches, matchEndpoint, normalizeEndpoints } from '../lib/endpoint.js';
+import { auditLogPath } from '../lib/audit.js';
 
 async function waitForFile(file, predicate = (text) => text.length > 0, { timeoutMs = 3000, intervalMs = 10 } = {}) {
   const deadline = Date.now() + timeoutMs;
@@ -93,7 +94,7 @@ test('audit logs redact query-string credentials from endpoint URLs', async () =
     }));
     assert.equal(response.status, 200);
     for (const name of ['live-requests.jsonl', 'gate-audit.jsonl']) {
-      const log = await waitForFile(path.join(root, name));
+      const log = await waitForFile(auditLogPath(root, name));
       assert.ok(log.length > 0, `${name} should contain a log line`);
       assert.doesNotMatch(log, new RegExp(secret), `${name} leaked a query credential`);
     }

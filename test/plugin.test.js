@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { apply, name } from '../index.js';
+import { storeCurrentDir } from '../lib/store-v2.js';
 
 /** Minimal ctx stub: only the tools.register / effect / logger surface. */
 function makeCtx() {
@@ -35,7 +36,7 @@ function makeCtx() {
 async function withPlugin(fn) {
   const root = await mkdtemp(join(tmpdir(), 'wings-plugin-'));
   const { ctx, registered, disposers, cleanups } = makeCtx();
-  apply(ctx, { mode: 'offline', root });
+  apply(ctx, { mode: 'offline', root, watch: false, syncExtensions: false });
   try {
     await fn({ ctx, registered, disposers, cleanups, root });
   } finally {
@@ -89,7 +90,7 @@ test('plugin: wings_run creates a run directory in offline mode', async () => {
     assert.equal(data.runId, 'unit-offline');
     assert.equal(data.promptOnly, true);
     assert.equal(data.calls?.target ?? data.calls?.target, 0);
-    const files = await readdir(join(root, 'runs', 'unit-offline'));
+    const files = await readdir(join(storeCurrentDir(root), 'runs', 'unit-offline'));
     for (const file of ['meta.json', 'events.jsonl', 'population.json', 'best.json', 'corpus.jsonl', 'report.md']) {
       assert.ok(files.includes(file), `missing artifact ${file}`);
     }

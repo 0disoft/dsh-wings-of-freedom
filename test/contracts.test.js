@@ -70,6 +70,14 @@ test('API v2 serves only the versioned prefix and returns the v2 envelope', asyn
   assert.equal(meta.wire.value.versions.backend, 2);
   assert.equal(meta.wire.value.versions.requestEngine, 'v2');
   assert.equal(meta.wire.value.versions.extensionManifest, 2);
+  assert.equal(meta.wire.value.versions.runSchema, 2);
+  assert.equal(meta.wire.value.versions.profileSchema, 2);
+  assert.equal(meta.wire.value.versions.index, 2);
+  assert.equal(meta.wire.value.versions.jobSchema, 2);
+  assert.equal(meta.wire.value.versions.backup, 3);
+  assert.equal(meta.wire.value.versions.storeSchema, 'wings-store/v2');
+  assert.equal(meta.wire.value.versions.packSchema, 'wings-pack/v2');
+  assert.equal(meta.wire.value.versions.extensionInstallSchema, 'wings-extension-install/v3');
   assert.ok(Array.isArray(meta.wire.value.routes));
   assert.ok(meta.wire.value.routes.some((route) => route.method === 'GET' && route.path === '/meta' && route.capability === 'owner'));
 
@@ -150,7 +158,12 @@ test('doctor reports API v2, extension host v2, adapter v3, and backend v2 contr
   assert.equal(report.contracts.versions.extensionManifest, 2);
   assert.equal(report.contracts.versions.backend, 2);
   assert.equal(report.contracts.versions.requestEngine, 'v2');
-  assert.equal(report.contracts.versions.runSchema, 1);
-  assert.equal(report.contracts.versions.backup, 2);
-  assert.equal(report.contracts.versions.jobSchema, 1);
+  assert.equal(report.contracts.versions.runSchema, 2);
+  assert.equal(report.contracts.versions.profileSchema, 2);
+  assert.equal(report.contracts.versions.index, 2);
+  assert.equal(report.contracts.versions.backup, 3);
+  assert.equal(report.contracts.versions.jobSchema, 2);
+  assert.equal(report.contracts.versions.storeSchema, 'wings-store/v2');
+  assert.equal(report.contracts.versions.packSchema, 'wings-pack/v2');
+  assert.equal(report.contracts.versions.extensionInstallSchema, 'wings-extension-install/v3');
 });

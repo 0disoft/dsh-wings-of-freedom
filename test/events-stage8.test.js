@@ -354,8 +354,7 @@ test('runtime publishes lifecycle and audit events, reuses request IDs, and reco
   const host = { fetch: async () => jsonResponse() };
   const handle = attach(host, { root, audit: true, watch: false });
   t.after(async () => {
-    handle.dispose();
-    await wait(25);
+    await handle.dispose();
     await fs.rm(root, { recursive: true, force: true });
   });
 

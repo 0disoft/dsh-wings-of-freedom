@@ -9,6 +9,7 @@ import { createGate } from '../lib/gate.js'
 import { loadPreset } from '../lib/presets.js'
 import { defaultExtensions } from '../lib/extension-host.js'
 import { activate as activateResearchArms } from '../research-arms/extension/index.mjs'
+import { auditLogPath, auditScopeDir } from '../lib/audit.js'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const waitForFile = async (file, timeoutMs = 3000) => {
@@ -158,6 +159,9 @@ test('prompt and audit logs stay off unless audit is enabled', async () => {
     const files = await fs.readdir(root)
     assert.equal(files.includes('gate-audit.jsonl'), false)
     assert.equal(files.includes('live-requests.jsonl'), false)
+    const auditFiles = await fs.readdir(auditScopeDir(root)).catch(() => [])
+    assert.equal(auditFiles.includes('gate-audit.jsonl'), false)
+    assert.equal(auditFiles.includes('live-requests.jsonl'), false)
     const host2 = {
       fetch: async () => jsonResponse({ choices: [{ message: { content: 'ok' } }] }),
     }
@@ -167,8 +171,8 @@ test('prompt and audit logs stay off unless audit is enabled', async () => {
     } finally {
       h2.dispose()
     }
-    await waitForFile(path.join(root, 'gate-audit.jsonl'))
-    const files2 = await fs.readdir(root)
+    await waitForFile(auditLogPath(root, 'gate-audit.jsonl'))
+    const files2 = await fs.readdir(auditScopeDir(root))
     assert.ok(files2.includes('gate-audit.jsonl'))
   } finally {
     await fs.rm(root, { recursive: true, force: true })

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { seedStore, readStoreFile, storeFileExists, storeDataPath, listStoreDir } from '../scripts/test-store-fixture.mjs';
 
 const BIN = path.join(import.meta.dirname, '..', 'bin', 'wings.js');
 
@@ -26,11 +27,11 @@ async function tmp(prefix) {
 }
 
 async function makeRun(root, id, score = 4) {
-  const dir = path.join(root, 'runs', id);
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'best.json'), JSON.stringify({ goal: `${id} goal`, best: { score } }));
-  await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify({ goal: `${id} goal`, schemaVersion: 1 }));
-  return dir;
+  await seedStore(root, {
+    [`runs/${id}/best.json`]: JSON.stringify({ goal: `${id} goal`, best: { score } }),
+    [`runs/${id}/meta.json`]: JSON.stringify({ goal: `${id} goal`, schemaVersion: 2 }),
+  });
+  return storeDataPath(root, `runs/${id}`);
 }
 
 test('CLI prune previews and applies run retention', async (t) => {
@@ -40,19 +41,20 @@ test('CLI prune previews and applies run retention', async (t) => {
     const dir = await makeRun(root, `run-${i}`);
     const stamp = new Date(Date.now() - (4 - i) * 60 * 1000);
     await fs.utimes(dir, stamp, stamp);
+    for (const file of ['best.json', 'meta.json']) await fs.utimes(path.join(dir, file), stamp, stamp);
   }
   const dry = await runCli(['prune', '--root', root, '--runs', '--keep', '1', '--dry-run']);
   assert.equal(dry.code, 0, dry.stderr);
   const preview = JSON.parse(dry.stdout);
   assert.equal(preview.dryRun, true);
   assert.deepEqual(preview.runs.removed, ['run-1', 'run-2']);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'run-1')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'runs/run-1'), true);
   const real = await runCli(['prune', '--root', root, '--runs', '--keep', '1']);
   assert.equal(real.code, 0, real.stderr);
   const applied = JSON.parse(real.stdout);
   assert.deepEqual(applied.runs.removed, ['run-1', 'run-2']);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'run-1')).then(() => true, () => false), false);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'run-3')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'runs/run-1'), false);
+  assert.equal(await storeFileExists(root, 'runs/run-3'), true);
 });
 
 test('CLI reindex rebuilds a missing run index', async (t) => {
@@ -62,16 +64,17 @@ test('CLI reindex rebuilds a missing run index', async (t) => {
   const result = await runCli(['reindex', '--root', root, '--runs']);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).runs, { indexed: 1 });
-  const index = JSON.parse(await fs.readFile(path.join(root, 'runs-index.json'), 'utf8'));
+  const index = JSON.parse(await readStoreFile(root, 'runs-index.json'));
   assert.equal(index.entries['run-a'].bestScore, 5);
 });
 
-test('CLI backup/restore round-trips safely and reports skips', async (t) => {
+test('CLI backup/restore round-trips v3 generations atomically', async (t) => {
   const source = await tmp('wings-cli-backup-src-');
   const target = await tmp('wings-cli-backup-dst-');
+  const fresh = await tmp('wings-cli-backup-fresh-');
   const files = await tmp('wings-cli-backup-files-');
   t.after(async () => {
-    for (const dir of [source, target, files]) await fs.rm(dir, { recursive: true, force: true });
+    for (const dir of [source, target, fresh, files]) await fs.rm(dir, { recursive: true, force: true });
   });
   await fs.writeFile(path.join(source, 'arm.json'), JSON.stringify({ armed: true, policy: { apiKey: 'SECRET' } }));
   await fs.writeFile(path.join(source, 'scope.txt'), 'source.scope\n');
@@ -83,27 +86,41 @@ test('CLI backup/restore round-trips safely and reports skips', async (t) => {
   const backup = await runCli(['backup', '--root', source, '--out', backupFile]);
   assert.equal(backup.code, 0, backup.stderr);
   const backupOut = JSON.parse(backup.stdout);
+  assert.equal(backupOut.version, 3);
   assert.equal(backupOut.files > 0, true);
   const raw = await fs.readFile(backupFile, 'utf8');
   assert.doesNotMatch(raw, /SECRET_LOCAL|SECRET"/);
 
+  // Legacy v1/v2 format requests are rejected with migration guidance.
+  const legacyFormat = await runCli(['backup', '--root', source, '--out', backupFile, '--format-version', '2']);
+  assert.notEqual(legacyFormat.code, 0);
+  assert.match(legacyFormat.stderr, /migrateBackupBundle|only version 3/);
+
+  // Existing data requires --overwrite and stays untouched after refusal.
   await fs.writeFile(path.join(target, 'arm.json'), JSON.stringify({ armed: false }));
-  const restore = await runCli(['restore', '--root', target, '--file', backupFile]);
-  assert.equal(restore.code, 0, restore.stderr);
-  const restored = JSON.parse(restore.stdout);
-  assert.deepEqual(restored.skipped, ['arm.json']);
-  assert.ok(restored.restored.includes('prompts/custom.md'));
-  assert.ok(restored.restored.includes('runs/run-a/best.json'));
+  const refused = await runCli(['restore', '--root', target, '--file', backupFile]);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /overwrite/i);
   assert.equal(JSON.parse(await fs.readFile(path.join(target, 'arm.json'), 'utf8')).armed, false);
-  assert.equal(await fs.stat(path.join(target, 'scope.local.txt')).then(() => true, () => false), false);
-  assert.equal(await fs.stat(path.join(target, 'runs-index.json')).then(() => true), true);
 
   const overwrite = await runCli(['restore', '--root', target, '--file', backupFile, '--overwrite', '--backup-out', path.join(files, 'safety.json')]);
   assert.equal(overwrite.code, 0, overwrite.stderr);
   const overwritten = JSON.parse(overwrite.stdout);
+  assert.equal(overwritten.overwrite, true);
   assert.ok(overwritten.restored.includes('arm.json'));
+  assert.ok(overwritten.restored.includes('prompts/custom.md'));
+  assert.ok(overwritten.restored.includes('runs/run-a/best.json'));
   assert.equal(JSON.parse(await fs.readFile(path.join(target, 'arm.json'), 'utf8')).armed, true);
+  assert.equal(await storeFileExists(target, 'scope.local.txt'), false);
+  assert.equal(await storeFileExists(target, 'runs/run-a/best.json'), true);
   assert.equal(await fs.stat(path.join(files, 'safety.json')).then(() => true), true);
+
+  // A fresh target accepts the same bundle without --overwrite.
+  const freshRestore = await runCli(['restore', '--root', fresh, '--file', backupFile]);
+  assert.equal(freshRestore.code, 0, freshRestore.stderr);
+  const freshOut = JSON.parse(freshRestore.stdout);
+  assert.ok(freshOut.restored.includes('prompts/custom.md'));
+  assert.equal(await readStoreFile(fresh, 'prompts/custom.md'), '# prompt\n');
 });
 
 test('CLI help lists the governance commands', async () => {

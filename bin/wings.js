@@ -11,6 +11,7 @@
  *   dsh-wings prune    [--runs|--profiles|--jobs] [--keep N] [--days D] [--max-bytes B] [--dry-run] [--stale-claims]
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
+ *   dsh-wings verify-store [--root DIR]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
  *   dsh-wings doctor   [--profile P] [--json] [--self-test]
  *   dsh-wings selftest
@@ -31,8 +32,9 @@ import { prepareCandidate } from '../lib/candidate.js';
 import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRunIndex, recoverStaleClaims } from '../lib/store.js';
 import { pruneJobs } from '../lib/jobs.js';
 import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
-import { exportBackup, restoreBackup } from '../lib/backup.js';
+import { BACKUP_VERSION, exportBackup, restoreBackup } from '../lib/backup.js';
 import { collectPreflight } from '../lib/preflight.js';
+import { verifyStore } from '../lib/store-v2.js';
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { createGate, explainDecision, GATE_VERSION } from '../lib/gate.js';
 import { collectDoctor, renderDoctor } from '../lib/doctor.js';
@@ -328,7 +330,10 @@ async function main() {
     }
     case 'backup': {
       if (typeof f.out !== 'string') throw new Error('missing --out (backup file)');
-      const formatVersion = f.formatVersion === undefined ? 2 : num(f.formatVersion, 2, 'format-version');
+      const formatVersion = f.formatVersion === undefined ? BACKUP_VERSION : num(f.formatVersion, BACKUP_VERSION, 'format-version');
+      if (formatVersion !== BACKUP_VERSION) {
+        throw new FlagError(`--format-version ${formatVersion} is no longer supported; only version ${BACKUP_VERSION} can be created; convert legacy v1/v2 bundles offline with migrateBackupBundle()`);
+      }
       const result = await exportBackup({
         root: root(),
         out: path.resolve(f.out),
@@ -342,15 +347,27 @@ async function main() {
     }
     case 'restore': {
       if (typeof f.file !== 'string') throw new Error('missing --file (backup file)');
+      const formatVersion = f.formatVersion === undefined ? BACKUP_VERSION : num(f.formatVersion, BACKUP_VERSION, 'format-version');
+      if (formatVersion !== BACKUP_VERSION) {
+        throw new FlagError(`--format-version ${formatVersion} is no longer supported; only version ${BACKUP_VERSION} can be restored; convert legacy v1/v2 bundles offline with migrateBackupBundle()`);
+      }
       const result = await restoreBackup({
         root: root(),
         file: path.resolve(f.file),
         overwrite: bool(f.overwrite, false),
         dryRun: bool(f.dryRun, false),
         includeSensitive: bool(f.includeSensitive, false),
+        formatVersion,
         backupFile: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : undefined,
       });
       out(result);
+      return;
+    }
+    case 'verify-store': {
+      const rootDir = root();
+      const result = await verifyStore(rootDir, { deep: !bool(f.shallow, false) });
+      out({ root: rootDir, ...result });
+      if (!result.ok) process.exitCode = 1;
       return;
     }
     case 'preflight':
@@ -381,6 +398,8 @@ async function main() {
         backupOut: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : null,
         researchArms: bool(f.researchArms, false),
         streamV3: bool(f.streamV3, false),
+        to: f.to === undefined ? undefined : (f.to === true ? true : String(f.to)),
+        store: bool(f.store, false),
       });
       out(result);
       if (!result.ok) process.exitCode = 1;
@@ -842,10 +861,14 @@ async function main() {
           '  prune    [--runs|--profiles|--jobs] apply keep/day/byte retention (--dry-run previews)',
           '           [--stale-claims]       recover stale runs/<id>/.claim files (--claim-age-minutes N)',
           '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
-          '  backup   --out FILE            bundle config, runs, and profiles (checksums included)',
-          '           [--format-version 1|2]  v1 is a legacy 0.x rollback bundle',
-          '  restore  --file FILE           restore without overwriting unless --overwrite',
+          '  backup   --out FILE            snapshot the Store v2 generation (config, prompts, runs, profiles, jobs,',
+          '                                 extensions, packs, audit, locks; checksums included)',
+          '           [--format-version 3]    v3 Store v2 generation snapshot only; legacy v1/v2 bundles need migrateBackupBundle()',
+          '  restore  --file FILE           atomically replace the Store v2 generation (requires --overwrite if data exists)',
+          '           [--dry-run] [--overwrite] [--backup-out FILE] [--include-sensitive]',
+          '  verify-store [--root DIR]      verify the Store v2 manifest and generation file hashes',
           '  migrate  [--root DIR] [--dry-run] convert config to wings.config.json v3',
+          '           [--to v3] [--store]    migrate legacy data into Store v2 and upgrade runs/profiles/jobs/extensions/packs',
           '           [--research-arms] map legacy strategies to research:<arm>',
           '           [--stream-v3] convert flat gate.stream keys to the v3 nested schema',
           '  upgrade  [--profile P]         read-only upgrade preflight (--dry-run accepted; --json for schema)',

@@ -3,20 +3,23 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition — Stages 1–3 (this tree):** configuration is
+> **v2.0.0 transition — Stages 1–4 (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
 > unversioned routes are gone), responses use the v2 envelope with `apiVersion`
 > and `requestId`, and the package exports only explicit subpaths (no `./lib/*`).
-> Extensions use `wings-extension/v2`, `wings-extension-install/v2`, extension
-> API v2, adapter API v3, and backend API v2; v1 manifests block preflight and
-> startup. The request boundary is a single engine v2 shared by the host
+> Extensions use `wings-extension/v2`, `wings-extension-install/v3`, extension
+> API v2, adapter API v3, and backend API v2; v1/v2 install records and v1
+> manifests block preflight and startup. The request boundary is a single engine v2 shared by the host
 > wrapper, standalone proxy, and `wings-kernel`; core policy strategies are
 > `portable`/`off` only, legacy research arms moved to the optional
 > `wings-research-arms` extension pack under `research:<arm>` IDs, and
-> `gate.stream` uses the v3 `{ mode, retry, budget }` schema. Run
-> `dsh-wings migrate` before starting; it copies a populated
+> `gate.stream` uses the v3 `{ mode, retry, budget }` schema. Runs, profiles,
+> jobs, extensions, packs, and audit live in transactional Store v2
+> generations under `<root>/store/v2/`; backup v3 snapshots one generation and
+> includes jobs, extensions, packs, audit, and lock files. Run
+> `dsh-wings migrate --to v3 --store` before starting; it copies a populated
 > `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version stays 1.9.0 until
 > the remaining v2.0.0 breaking stages land.
 
@@ -75,7 +78,7 @@ current).
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`,
 `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
-`reindex`, `backup`, `restore`, and `upgrade` (read-only preflight alias:
+`reindex`, `backup`, `restore`, `verify-store`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
 without network access, and `dsh-wings install --profile <name|dir> --check`
@@ -97,11 +100,14 @@ config files per call.
 The root `wings.config.json` (schemaVersion 3) is the single source for armed
 state, gate, policy, endpoints, audit, the selected policy pack, and persistent
 scope definitions. Upgrading from schemaVersion 2 or legacy root files: run
-`dsh-wings migrate --root <data-root> --dry-run`, then `dsh-wings migrate --root
-<data-root>`. Migration writes a v2 backup (`wings-pre-2.0.0-backup.json` by
-default) and leaves the old files in place for rollback; legacy files are read
-only by the migration command and are not a runtime fallback. `dsh-wings doctor`
-reports the active config source and warnings.
+`dsh-wings migrate --root <data-root> --to v3 --store --dry-run`, then
+`dsh-wings migrate --root <data-root> --to v3 --store`. Migration imports the
+legacy domain files into Store v2, upgrades run/profile/job/extension/pack
+records to their v2 schemas, writes a v3 backup (`wings-pre-2.0.0-backup.json`
+by default), and leaves the old files in place for rollback; legacy files are
+read only by the migration command and are not a runtime fallback.
+`dsh-wings verify-store` checks the manifest and every generation hash;
+`dsh-wings doctor` reports the active config source and warnings.
 
 Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
 extension host. `createExtensionHost()` returns an isolated registry whose
@@ -115,13 +121,13 @@ subpaths are exported; `./lib/*` deep imports are removed. `lib/transport.js` is
 removed as well; use the `./host` entry or the explicit package surfaces.
 
 Extensions use the `wings-extension/v2` manifest (`schema: "wings-extension/v2"`,
-install records `wings-extension-install/v2`) with `id`, `version`,
+install records `wings-extension-install/v3`) with `id`, `version`,
 `engines.wings`, required `capabilities`, `entry`, `configSchema`, optional
 `dependencies`, and optional conformance fixtures. Extension API v2 adds host
 `apiVersion`, capability-gated registrations, optional `validate` before
 activation and `deactivate` during removal, and `registerStreamHook` for the
 request engine; adapter API v3 and backend API v2 are required for custom
-registrations. v1 manifests, v1 install records, and manifest-less legacy
+registrations. v1 manifests, v1/v2 install records, and manifest-less legacy
 extension installs are rejected with `EXTENSION_MIGRATION_REQUIRED`; preflight
 fails and runtime startup blocks while a legacy extension is configured. See
 `docs/extending.md` for the migration table and example diff.
@@ -130,7 +136,7 @@ fails and runtime startup blocks while a legacy extension is configured. See
 --config ...`) validates the manifest, activates `activate(extensions, config)`
 on the runtime extension host, runs the declared conformance fixtures, and rolls
 back all registrations if any check fails. Installed metadata lives in
-`<root>/extensions/<id>/`; `wings.config.json` `extensions.items` stores only
+the active store generation's `extensions/<id>/`; `wings.config.json` `extensions.items` stores only
 each active extension's `id`, `version`, `configHash`, and `enabled` flag.
 Secret config values must be supplied as `{"$env":"NAME"}` references resolved
 at activation time, so no secret value is persisted. `dsh-wings extensions
@@ -207,14 +213,15 @@ four-second toast stack, and keyboard-navigable tabs with `aria-controls` and
 `role="tabpanel"`. Slots, API paths, `{ok,value}` envelopes, three languages,
 and existing labels are unchanged.
 
-From 1.9.0 ecosystem packs (`wings-pack/v1`, `wings-pack.json`) bundle one or
+From 1.9.0 ecosystem packs (`wings-pack/v2`, `wings-pack.json`) bundle one or
 more extensions, policy packs, corpora, and evaluation fixtures with per-file
 sha256 hashes and optional Ed25519 signatures. `dsh-wings packs
 install|verify|list|remove|pin|sign|keygen` work offline from local
 directories, manifests, `file://` URLs, or local `git+` specs (remote git
-URLs are rejected); installed packs live under `<root>/packs/<id>/<version>/`,
-record `packs.items` in `wings.config.json`, and pin hashes in
-`wings-pack-lock.json`. `GET .../api/v2/packs` lists and verifies packs;
+URLs are rejected); installed packs live in the active Store v2 generation under
+`packs/<id>/<version>/`, record `packs.items` in `wings.config.json`
+(`wings-pack-config/v2`), and pin hashes in `wings-pack-lock.json`
+(`wings-pack-lock/v2`). `GET .../api/v2/packs` lists and verifies packs;
 `dsh-wings eval-bundle` (`npm run eval:bundle`) exports a
 `wings-eval-bundle/v1` reproduction bundle with config, task, corpus,
 extension, and pack hashes (`--verify` checks it). Doctor, preflight,
@@ -230,13 +237,13 @@ and a custom protocol descriptor against the same fixture; `npm run
 eval:regression -- --current <summary.json> --baseline <baseline.json>` (or
 `eval:matrix -- --baseline FILE`) fails on metric regressions.
 
-From 1.2.0 evolution runs can be submitted as persistent jobs under
-`<root>/jobs/`. The panel API exposes `POST .../api/v2/jobs`,
+From 1.2.0 evolution runs can be submitted as persistent jobs in the Store v2
+generation under `jobs/`. The panel API exposes `POST .../api/v2/jobs`,
 `GET .../api/v2/jobs`, `GET .../api/v2/jobs/:id`,
 `GET .../api/v2/jobs/:id/events?cursor=N`, and
 `POST .../api/v2/jobs/:id/cancel`. Jobs queue within `jobsConcurrency` (default
-2), record `wings-job/v1` metadata plus an `events.jsonl` journal compatible
-with run event lines, and link finished runs to the existing `runs/<id>/`
+2), record `wings-job/v2` metadata plus an `events.jsonl` journal compatible
+with run event lines, and link finished runs to the active generation's `runs/<id>/`
 artifacts and `runs-index.json`. `POST .../api/v2/run` keeps its single-lane
 contract and is backed by the same job manager. `executeEvolutionRun` and job
 submissions accept `resumeFrom: <runId>`; runs write
@@ -276,21 +283,23 @@ dsh-wings prune --runs --stale-claims --dry-run
 dsh-wings reindex --runs --profiles
 dsh-wings backup --out wings-backup.json
 dsh-wings restore --file wings-backup.json --dry-run
+dsh-wings verify-store
 dsh-wings upgrade --profile web --json   # read-only upgrade preflight
 ```
 
-Run and profile indexes (`runs-index.json`, `profiles-index.json`) are rebuilt
-lazily from existing run/profile files and can be refreshed with `reindex`.
-Backups include config, runs and profiles with a checksum manifest; existing
-files are skipped unless `restore --overwrite` is used, and
+Run and profile indexes (`runs-index.json`, `profiles-index.json`) are version 2
+files inside the store generation and can be refreshed with `reindex`. Backup
+v3 snapshots one Store v2 generation with a checksum manifest and includes
+config, prompts, runs, profiles, jobs, extensions, packs, audit logs, lock files,
+and the store manifest. Restore validates every hash and atomically replaces the
+whole generation: existing store/root data is refused unless `restore
+--overwrite` is used, and `--dry-run` previews the plan without writing.
 `scope.local.txt` plus `apiKey`-like JSON fields are excluded unless
-`--include-sensitive` is passed. Backup v2 includes `wings.config.json`,
-`policy-pack.json`, referenced authorization files, and `session.key` only with
-`--include-sensitive`; `restore` accepts v1 and v2 bundles and requires
-`--include-sensitive` to restore sensitive entries. Use
-`dsh-wings backup --format-version 1` for a legacy 0.x rollback bundle. Use
-`--backup-out FILE` with `--overwrite` to
-save the current state before replacing it.
+`--include-sensitive` is passed; `session.key` is included only with
+`--include-sensitive` and that flag is required to restore sensitive entries.
+Legacy v1/v2 bundles are rejected at runtime; convert them offline with
+`readLegacyBackup`/`migrateBackupBundle` in code. `--backup-out FILE` with
+`--overwrite` saves the current state before replacing it.
 
 The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
 local overhead only. To evaluate the plugin in a separate Harness web profile
@@ -382,10 +391,16 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   matched. `wings.config.json` endpoints or `WINGS_ENDPOINTS` can narrow hosts. The Command Code
   badge identifies /provider/v1/chat/completions.
 - Persistent state lives under ~/.dsh/wings (override with config root or
-  WINGS_ROOT): wings.config.json, prompts/<name>.md and referenced scope/authorization files;
-  from 1.2.0, persistent job metadata/journals live under jobs/ and run
-  checkpoints under runs/<id>/checkpoint.json; from 1.4.0 installed extension
-  metadata lives under extensions/<id>/.
+  WINGS_ROOT): `wings.config.json`, `prompts/<name>.md`, referenced
+  scope/authorization files, and transactional Store v2 generations at
+  `store/v2/generations/<id>/` selected by `store/v2/manifest.json` (with a
+  `current` pointer). Runs live under `runs/<id>/` (checkpoints at
+  `runs/<id>/checkpoint.json`), jobs under `jobs/<id>/`, extensions under
+  `extensions/<id>/`, packs under `packs/<id>/<version>/`, and audit logs under
+  `audit/`; each mutation commits a new generation with entry hashes. Tests can
+  place fixture files only through the migration command or Store v2 APIs; legacy
+  root `runs/`, `profiles/`, `jobs/`, `extensions/`, and `packs/` are ignored by
+  the runtime.
   Gate, endpoints, and audit settings live in `wings.config.json`; scope.local.txt
   extends the scope entries. Prompt and audit logs stay off
   unless bundle config audit is true. When audit is enabled, `wings.config.json` `audit` supplies
@@ -428,7 +443,7 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   session scope layer (`policy`/`limits`/`armed`); the former `/wings/session`
   preset endpoint and client session-preset column were removed in 1.9.0. With
   bundle config `scopedAudit: true` (or additional instances by default), audit
-  rows go to `<root>/scopes/<scope-id>/` and can be read with
+  rows go to `audit/scopes/<scope-id>/` inside the active generation and can be read with
   `GET .../audit?scope=<id>`; the panel exposes instance and audit-scope
   selectors, and doctor reports registered instances.
 - Policy packs are versioned JSON/objects compiled by `lib/policy-pack.js`;

@@ -19,6 +19,7 @@ import {
   explainDecision,
 } from '../lib/gate.js';
 import { transformDeepseekBody } from '../lib/transforms.js';
+import { auditLogPath } from '../lib/audit.js';
 
 const gate = (over) => normalizeGate(over ?? {});
 
@@ -327,7 +328,7 @@ test('portable transport gate audit accepts Responses and Gemini without a goal'
     let lines;
     for (let attempt = 0; attempt < 20; attempt += 1) {
       try {
-        lines = (await fs.readFile(path.join(root, 'gate-audit.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+        lines = (await fs.readFile(auditLogPath(root, 'gate-audit.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
         break;
       } catch (error) {
         if (error.code !== 'ENOENT' || attempt === 19) throw error;

@@ -18,11 +18,17 @@ import {
   validateExtensionManifest,
 } from '../lib/extension-manifest.js';
 import {
+  EXTENSION_INSTALL_SCHEMA,
+  findLegacyExtensionInstalls,
   installExtension,
   listExtensions,
+  readStoredExtension,
   removeExtension,
+  upgradeLegacyExtensions,
   verifyExtension,
 } from '../lib/extension-lifecycle.js';
+import { storeCurrentDir, transactStore } from '../lib/store-v2.js';
+import { readStoreFile, seedStore, storeFileExists } from '../scripts/test-store-fixture.mjs';
 import { createExtensionHost, defaultExtensions } from '../lib/extension-host.js';
 import { attach } from '../lib/runtime.js';
 import { createInstance, createInstanceRegistry } from '../lib/instances.js';
@@ -189,10 +195,12 @@ test('host install persists manifest metadata, config hash, and syncs a new inst
 
   const config = readWingsConfig(root).config;
   assert.deepEqual(config.extensions.items, [{ id: 'echo-fixture', version: '1.0.0', configHash: result.configHash, enabled: true }]);
-  const storedDir = path.join(root, 'extensions', 'echo-fixture');
+  const storedDir = path.join(storeCurrentDir(root), 'extensions', 'echo-fixture');
   const storedManifest = JSON.parse(await fs.readFile(path.join(storedDir, 'manifest.json'), 'utf8'));
   const storedInstall = JSON.parse(await fs.readFile(path.join(storedDir, 'install.json'), 'utf8'));
   assert.equal(storedManifest.schema, EXTENSION_MANIFEST_SCHEMA);
+  assert.equal(storedInstall.schema, EXTENSION_INSTALL_SCHEMA);
+  assert.equal(storedInstall.schema, 'wings-extension-install/v3');
   assert.equal(storedInstall.config.label, 'echo-fixture');
   assert.deepEqual(storedInstall.config.token, { $env: 'TOKEN' });
   const rawConfig = await fs.readFile(path.join(root, 'wings.config.json'), 'utf8');
@@ -230,6 +238,89 @@ test('host install persists manifest metadata, config hash, and syncs a new inst
   assert.equal((await listExtensions({ extensions: host2, root, env })).count, 0);
 });
 
+test('install schema v3 upgrades v2 records and rejects legacy v1/v2 at runtime', async (t) => {
+  const root = await makeConfigRoot(t);
+  assert.equal(EXTENSION_INSTALL_SCHEMA, 'wings-extension-install/v3');
+  const manifestText = (id) => JSON.stringify({
+    schema: EXTENSION_MANIFEST_SCHEMA,
+    id,
+    version: '1.0.0',
+    engines: { wings: '>=1.9.0 <3.0.0' },
+    capabilities: [],
+    entry: 'index.mjs',
+  });
+  await seedStore(root, {
+    'extensions/legacy-two/manifest.json': manifestText('legacy-two'),
+    'extensions/legacy-two/install.json': JSON.stringify({
+      schema: 'wings-extension-install/v2', id: 'legacy-two', version: '1.0.0', baseDir: '/tmp/legacy-two',
+      entry: 'index.mjs', config: {}, configHash: 'abc', enabled: true,
+    }),
+    'extensions/legacy-one/manifest.json': JSON.stringify({
+      schema: 'wings-extension/v1', id: 'legacy-one', version: '1.0.0', engines: { wings: '*' },
+      capabilities: [], entry: 'index.mjs',
+    }),
+    'extensions/legacy-one/install.json': JSON.stringify({
+      schema: 'wings-extension-install/v1', id: 'legacy-one', version: '1.0.0', configHash: 'abc',
+    }),
+  });
+  const found = findLegacyExtensionInstalls(root);
+  assert.deepEqual(found.map((item) => item.id).sort(), ['legacy-one', 'legacy-two']);
+  assert.ok(found.find((item) => item.id === 'legacy-two').reasons.some((line) => /wings-extension-install\/v3/.test(line)));
+
+  const two = await readStoredExtension(root, 'legacy-two');
+  assert.equal(two.error.code, 'EXTENSION_MIGRATION_REQUIRED');
+  assert.match(two.error.message, /wings-extension-install\/v2/);
+  assert.match(two.error.message, /wings-extension-install\/v3/);
+  const one = await readStoredExtension(root, 'legacy-one');
+  assert.equal(one.error.code, 'EXTENSION_MIGRATION_REQUIRED');
+  assert.match(one.error.message, /reinstall/);
+
+  const upgrade = await transactStore(root, async (baseRoot) => upgradeLegacyExtensions(baseRoot), { reason: 'test-upgrade' });
+  assert.equal(upgrade.ok, false);
+  assert.deepEqual(upgrade.migrated, ['legacy-two']);
+  assert.deepEqual(upgrade.unmigratable.map((item) => item.id), ['legacy-one']);
+  assert.equal(JSON.parse(await readStoreFile(root, 'extensions/legacy-two/install.json')).schema, EXTENSION_INSTALL_SCHEMA);
+  assert.equal(JSON.parse(await readStoreFile(root, 'extensions/legacy-one/install.json')).schema, 'wings-extension-install/v1');
+  assert.deepEqual(findLegacyExtensionInstalls(root).map((item) => item.id), ['legacy-one']);
+
+  const again = await transactStore(root, async (baseRoot) => upgradeLegacyExtensions(baseRoot), { reason: 'test-upgrade-2' });
+  assert.deepEqual(again.migrated, []);
+  assert.deepEqual(again.already, ['legacy-two']);
+});
+
+test('extension install and remove reuse an active store transaction', async (t) => {
+  const root = await makeConfigRoot(t);
+  const host = createExtensionHost({ root, instanceId: 'default' });
+  let outerBase = null;
+  let innerDir = null;
+  await transactStore(root, async (baseRoot) => {
+    outerBase = baseRoot;
+    const result = await installExtension({
+      extensions: host,
+      source: path.join(REPO, 'examples'),
+      config: { label: 'nested' },
+      root,
+      env: process.env,
+      createHost: createExtensionHost,
+    });
+    innerDir = result.installedDir;
+    const staged = JSON.parse(await fs.readFile(path.join(baseRoot, 'extensions', 'echo-fixture', 'install.json'), 'utf8'));
+    assert.equal(staged.schema, EXTENSION_INSTALL_SCHEMA);
+    assert.equal(result.configRevision, 1);
+  }, { reason: 'test-outer-install' });
+  assert.equal(innerDir, path.join(outerBase, 'extensions', 'echo-fixture'));
+  assert.equal(await storeFileExists(root, 'extensions/echo-fixture/install.json'), true);
+  assert.deepEqual(readWingsConfig(root).config.extensions.items.map((item) => item.id), ['echo-fixture']);
+
+  await transactStore(root, async (baseRoot) => {
+    const removed = await removeExtension({ extensions: host, id: 'echo-fixture', root, env: process.env });
+    assert.equal(removed.configUpdated, true);
+    await assert.rejects(() => fs.access(path.join(baseRoot, 'extensions', 'echo-fixture')), /ENOENT/);
+  }, { reason: 'test-outer-remove' });
+  assert.equal(await storeFileExists(root, 'extensions/echo-fixture/install.json'), false);
+  assert.deepEqual(readWingsConfig(root).config.extensions.items, []);
+});
+
 test('conformance, activation, and config failures roll back registrations and persistence', async (t) => {
   const root = await makeConfigRoot(t);
   const host = createExtensionHost({ root, instanceId: 'default' });
@@ -252,7 +343,7 @@ test('conformance, activation, and config failures roll back registrations and p
   assert.equal(host.protocolAdapterNames().includes('bad-registered'), false);
   assert.equal(host.protocolAdapterNames().includes('echo'), true);
   assert.equal(readWingsConfig(root).config.extensions.items.some((item) => item.id === 'bad-conformance'), false);
-  await assert.rejects(() => fs.access(path.join(root, 'extensions', 'bad-conformance')), /ENOENT/);
+  await assert.rejects(() => fs.access(path.join(storeCurrentDir(root), 'extensions', 'bad-conformance')), /ENOENT/);
 
   assert.equal(await codeOf(verifyExtension({ source: badConformance, createHost: createExtensionHost })), null, 'verify returns report');
   const report = await verifyExtension({ source: badConformance, createHost: createExtensionHost });
@@ -271,7 +362,7 @@ test('conformance, activation, and config failures roll back registrations and p
   assert.equal(await codeOf(host.install(throwing)), 'EXTENSION_ACTIVATION_FAILED');
   assert.equal(host.protocolAdapterNames().includes('throw-echo'), false);
   assert.equal(readWingsConfig(root).config.extensions.items.length, 1);
-  await assert.rejects(() => fs.access(path.join(root, 'extensions', 'throw-ext')), /ENOENT/);
+  await assert.rejects(() => fs.access(path.join(storeCurrentDir(root), 'extensions', 'throw-ext')), /ENOENT/);
 
   assert.equal(await codeOf(host.install(path.join(REPO, 'examples'), { config: { token: 'plain' } })), 'EXTENSION_CONFIG_INVALID');
   assert.equal(await codeOf(host.install(path.join(REPO, 'examples'), { config: { label: 9 } })), 'EXTENSION_CONFIG_INVALID');
@@ -434,7 +525,7 @@ test('syncInstalled loads configured extensions when dependents precede dependen
   await installExtension({ extensions: seed, source: child, root, env: process.env, createHost: createExtensionHost });
   const config = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
   config.extensions.items.reverse();
-  await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify(config, null, 2));
+  await seedStore(root, { 'wings.config.json': JSON.stringify(config, null, 2) });
   const host = createExtensionHost({ root, instanceId: 'default' });
   const sync = await host.syncInstalled({ root, env: process.env, createHost: createExtensionHost });
   assert.deepEqual([...sync.loaded].sort(), ['sync-base', 'sync-child']);
@@ -514,10 +605,11 @@ test('CLI extensions list/verify/install/remove, doctor, and kernel manifest loa
   assert.match(doctorReport.checks.find((check) => check.id === 'extensions').detail, /echo-fixture@1\.0\.0/);
   assert.equal(doctorReport.extensions[0].status, 'configured');
 
-  const installJson = path.join(root, 'extensions', 'echo-fixture', 'install.json');
-  const stored = JSON.parse(await fs.readFile(installJson, 'utf8'));
+  const stored = JSON.parse(await readStoreFile(root, 'extensions/echo-fixture/install.json'));
   stored.config.label = 'tampered';
-  await fs.writeFile(installJson, JSON.stringify(stored));
+  await transactStore(root, async (baseRoot) => {
+    await fs.writeFile(path.join(baseRoot, 'extensions', 'echo-fixture', 'install.json'), JSON.stringify(stored));
+  }, { reason: 'test-tamper' });
   const brokenDoctor = run(['doctor', '--json', '--root', root], { env: noToken });
   assert.equal(brokenDoctor.status, 1);
   assert.equal(JSON.parse(brokenDoctor.stdout).checks.find((check) => check.id === 'extensions').level, 'fail');
@@ -529,7 +621,7 @@ test('CLI extensions list/verify/install/remove, doctor, and kernel manifest loa
   assert.equal(removed.status, 0, removed.stderr);
   assert.equal(JSON.parse(removed.stdout).removed, true);
   assert.deepEqual(readWingsConfig(root).config.extensions.items, []);
-  await assert.rejects(() => fs.access(path.join(root, 'extensions', 'echo-fixture')), /ENOENT/);
+  await assert.rejects(() => fs.access(path.join(storeCurrentDir(root), 'extensions', 'echo-fixture')), /ENOENT/);
 
   const unknown = run(['extensions', 'bogus', '--root', root]);
   assert.equal(unknown.status, 2);
@@ -711,15 +803,15 @@ test('runtime attach rejects legacy configured extension installs but tolerates 
   const root = await makeConfigRoot(t, {
     extensions: { items: [{ id: 'legacy-ext', version: '1.0.0', configHash: 'deadbeef', enabled: true }] },
   });
-  const dir = path.join(root, 'extensions', 'legacy-ext');
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({
-    schema: 'wings-extension/v1', id: 'legacy-ext', version: '1.0.0', engines: { wings: '*' },
-    capabilities: [], entry: 'index.mjs',
-  }));
-  await fs.writeFile(path.join(dir, 'install.json'), JSON.stringify({
-    schema: 'wings-extension-install/v1', id: 'legacy-ext', version: '1.0.0', configHash: 'deadbeef',
-  }));
+  await seedStore(root, {
+    'extensions/legacy-ext/manifest.json': JSON.stringify({
+      schema: 'wings-extension/v1', id: 'legacy-ext', version: '1.0.0', engines: { wings: '*' },
+      capabilities: [], entry: 'index.mjs',
+    }),
+    'extensions/legacy-ext/install.json': JSON.stringify({
+      schema: 'wings-extension-install/v1', id: 'legacy-ext', version: '1.0.0', configHash: 'deadbeef',
+    }),
+  });
   const target = { fetch: async () => new Response('{}') };
   assert.throws(
     () => attach(target, { instanceId: 'legacy-attach', root, audit: false, watch: false, endpoints: { enabled: false } }),

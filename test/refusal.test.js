@@ -7,6 +7,7 @@ import { containsRefusal, responseText, amplifyBody, needsReframe, DS_SAFETY_DIR
 import { attachLiveTransport } from '../lib/live.js';
 import { traceTone } from '../research-arms/extension/lib/transforms.js';
 import { injectAnthropic } from '../lib/anthropic.js';
+import { auditLogPath } from '../lib/audit.js';
 
 async function waitForLog(file, predicate, { timeoutMs = 3000, intervalMs = 10 } = {}) {
   const deadline = Date.now() + timeoutMs;
@@ -124,7 +125,7 @@ test('portable transport retries once when the first answer is a refusal', async
     assert.ok(text.includes('patched'), 'the recovered answer must be returned');
     assert.notEqual(bodies[0], bodies[1], 'the retry carries the next kernel rung');
     assert.match(bodies[1], /最新用户请求/);
-    const log = await waitForLog(path.join(root, 'live-requests.jsonl'), (row) => row.includes('"attempts":2') || row.includes('"mode":"portable-system"'));
+    const log = await waitForLog(auditLogPath(root, 'live-requests.jsonl'), (row) => row.includes('"attempts":2') || row.includes('"mode":"portable-system"'));
     assert.ok(log.includes('"requestId"'));
   } finally {
     hook.dispose();

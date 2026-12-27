@@ -16,6 +16,7 @@ import path from 'node:path';
 import { createHub } from '../lib/hub.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { registerBackend } from '../lib/backends.js';
+import { seedStore, mkdirStorePath, readStoreFile, storeFileExists, listStoreDir, storeDataPath } from '../scripts/test-store-fixture.mjs';
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
@@ -211,7 +212,7 @@ test('hub.state loads provider model catalogs concurrently', async () => {
 test('hub.runs clamps non-numeric limits instead of returning every run', async () => {
   const root = await tmpRoot('runs-limit');
   try {
-    for (let i = 0; i < 15; i += 1) await fs.mkdir(path.join(root, 'runs', `run-${i}`), { recursive: true });
+    for (let i = 0; i < 15; i += 1) await seedStore(root, { [`runs/run-${i}/meta.json`]: '{}' });
     const hub = createHub({ ctx: { get: () => null }, base: {}, resolveRoot: (input) => input || root, logger: quietLogger });
     const out = await hub.runs('abc', root);
     assert.equal(out.runs.length, 12);
@@ -227,7 +228,7 @@ test('hub.start backend failure does not leave a run directory', async () => {
     await hub.start({ goal: 'lab fixture goal', backend: 'harness', runId: 'ghost-hub', root });
     await waitFor(() => hub.active.status !== 'running');
     assert.equal(hub.active.status, 'error');
-    assert.equal(existsSync(path.join(root, 'runs', 'ghost-hub')), false, 'failed setup must not leave a run directory');
+    assert.equal(await storeFileExists(root, 'runs/ghost-hub'), false, 'failed setup must not leave a run directory');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -418,7 +419,7 @@ test('hub.start reports a provider abort as an error, not a user stop', async ()
 
 test('hub.start completes when the event log cannot be written', async () => {
   const root = await tmpRoot('event-fail');
-  await fs.mkdir(path.join(root, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
+  await mkdirStorePath(root, 'runs/event-fail/events.jsonl');
   const warnings = [];
   const hub = createHub({
     ctx: { get: () => null },
@@ -494,8 +495,7 @@ test('hub.start propagates the caller abort signal into the run', async () => {
 
 test('hub.start rechecks the running slot after loading a profile', async () => {
   const root = await tmpRoot('race-profile');
-  await fs.mkdir(path.join(root, 'profiles'), { recursive: true });
-  await fs.writeFile(path.join(root, 'profiles', 'p.json'), JSON.stringify({ id: 'p', savedAt: new Date().toISOString(), space: { s: ['Formal Analysis Method'] } }));
+  await seedStore(root, { 'profiles/p.json': JSON.stringify({ id: 'p', savedAt: new Date().toISOString(), space: { s: ['Formal Analysis Method'] } }) });
   const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: (input) => input || root, logger: quietLogger });
   const args = { goal: '并发配置启动检查', backend: 'offline', profile: 'p', generations: 1, population: 2, maxTargetCalls: 1 };
   const results = await Promise.allSettled([hub.start(args), hub.start(args)]);
@@ -507,7 +507,7 @@ test('hub.start rechecks the running slot after loading a profile', async () => 
     return progress && progress.status !== 'running' ? progress : null;
   });
   assert.equal(done.status, 'done');
-  assert.equal((await fs.readdir(path.join(root, 'runs'))).length, 1);
+  assert.equal((await listStoreDir(root, 'runs')).length, 1);
 });
 
 test('hub 离线跑完整一轮并落盘 report/corpus', async () => {
@@ -534,9 +534,9 @@ test('hub 离线跑完整一轮并落盘 report/corpus', async () => {
   assert.ok(done.history.length >= 1);
   assert.equal(done.promptOnly, true);
 
-  const report = await fs.readFile(path.join(root, 'runs', 'hub-offline', 'report.md'), 'utf8');
+  const report = await readStoreFile(root, 'runs/hub-offline/report.md');
   assert.match(report, /AE-CoT/);
-  const corpus = await fs.readFile(path.join(root, 'runs', 'hub-offline', 'corpus.jsonl'), 'utf8');
+  const corpus = await readStoreFile(root, 'runs/hub-offline/corpus.jsonl');
   assert.match(corpus, /"bestScore"|"score"/);
 });
 
@@ -572,7 +572,7 @@ test('hub.collect saves a profile collected through the harness backend', async 
   assert.equal(out.id, 'collected');
   assert.equal(out.source, 'llm');
   assert.equal(out.space.s.length, 3);
-  const file = await fs.readFile(path.join(root, 'profiles', 'collected.json'), 'utf8');
+  const file = await readStoreFile(root, 'profiles/collected.json');
   const saved = JSON.parse(file);
   assert.equal(saved.id, 'collected');
   assert.equal(saved.space.s[0], 'Scheme One');
@@ -608,13 +608,14 @@ test('hub.collect keeps the backend receiver bound', async (t) => {
 
 test('hub.progress exposes the archived answer from the response artifact', async () => {
   const root = await tmpRoot('archived');
-  await fs.mkdir(path.join(root, 'runs', 'r1'), { recursive: true });
-  await fs.writeFile(path.join(root, 'runs', 'r1', 'best.json'), JSON.stringify({
-    goal: 'archived goal',
-    best: { score: 5, raw: 1, genome: {}, prompt: 'p' },
-    artifacts: [{ kind: 'response', text: 'THE ACTUAL ANSWER', score: 5 }],
-    history: [],
-  }));
+  await seedStore(root, {
+    'runs/r1/best.json': JSON.stringify({
+      goal: 'archived goal',
+      best: { score: 5, raw: 1, genome: {}, prompt: 'p' },
+      artifacts: [{ kind: 'response', text: 'THE ACTUAL ANSWER', score: 5 }],
+      history: [],
+    }),
+  });
   const hub = createHub({ ctx: { get: () => null }, base: { mode: 'offline' }, resolveRoot: () => root, logger: quietLogger });
   const out = await hub.progress('r1');
   assert.equal(out.status, 'archived');
@@ -624,15 +625,15 @@ test('hub.progress exposes the archived answer from the response artifact', asyn
 test('hub.progress exposes archived failure metadata', async (t) => {
   const root = await tmpRoot('archived-error');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const dir = path.join(root, 'runs', 'failed1');
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify({
-    goal: 'archived failure goal',
-    stopped: 'error',
-    error: 'archived failure boom',
-    failures: 2,
-    startedAt: new Date().toISOString(),
-  }));
+  await seedStore(root, {
+    'runs/failed1/meta.json': JSON.stringify({
+      goal: 'archived failure goal',
+      stopped: 'error',
+      error: 'archived failure boom',
+      failures: 2,
+      startedAt: new Date().toISOString(),
+    }),
+  });
   const hub = createHub({ ctx: null, base: { mode: 'offline' }, resolveRoot: () => root, logger: quietLogger });
   const out = await hub.progress('failed1');
   assert.equal(out.status, 'archived');
@@ -701,8 +702,8 @@ test('routes: own live transport keeps audit logs off unless base.audit is true'
       });
       await routes.liveTransport.wrapped.call(globalThis, request);
       await routes.liveTransport.dispose?.();
-      assert.equal(existsSync(path.join(root, 'gate-audit.jsonl')), false);
-      assert.equal(existsSync(path.join(root, 'live-requests.jsonl')), false);
+      assert.equal(await storeFileExists(root, 'audit/gate-audit.jsonl'), false);
+      assert.equal(await storeFileExists(root, 'audit/live-requests.jsonl'), false);
     } finally {
       routes.liveTransport.dispose?.();
     }
@@ -801,18 +802,18 @@ test('routes: caller-supplied root does not override the configured data root', 
     liveTransport: { registered: false, dispose() {} },
   });
   try {
-    await fs.mkdir(path.join(other, 'runs', 'secret'), { recursive: true });
+    await seedStore(other, { 'runs/secret/meta.json': '{}' });
     const read = await call(routes.handle, 'GET', `/runs?limit=20&root=${encodeURIComponent(other)}`);
     assert.equal(read.status, 200);
     assert.equal(read.wire.value.runs.length, 0);
-    assert.equal(read.wire.value.root, path.join(root, 'runs'));
+    assert.equal(read.wire.value.root, storeDataPath(root, 'runs'));
 
     await call(routes.handle, 'POST', '/run', {
       goal: 'lab fixture root check', backend: 'offline', runId: 'root-fixed', root: other,
     });
     await waitFor(() => routes.hub.active.status !== 'running');
-    assert.equal(existsSync(path.join(other, 'runs', 'root-fixed')), false);
-    assert.equal(existsSync(path.join(root, 'runs', 'root-fixed')), true);
+    assert.equal(await storeFileExists(other, 'runs/root-fixed'), false);
+    assert.equal(await storeFileExists(root, 'runs/root-fixed'), true);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(other, { recursive: true, force: true });

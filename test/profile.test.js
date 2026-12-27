@@ -18,6 +18,7 @@ import {
 } from '../lib/profile.js';
 import { DIM_ORDER, dimValues, sampleGenome, validateGenome } from '../lib/taxonomy.js';
 import { makeRng } from '../lib/rng.js';
+import { transactStore } from '../lib/store-v2.js';
 
 test('normalizeSpace 剔除拒绝类取值与维度名', () => {
   const raw = {
@@ -78,11 +79,13 @@ test('auto-generated profile ids do not overwrite profiles saved in the same sec
 test('listProfiles returns readable profiles in reverse filename order and skips bad files', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-profile-list-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const dir = path.join(root, 'profiles');
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'alpha.json'), JSON.stringify({ id: 'alpha', model: 'm1' }));
-  await fs.writeFile(path.join(dir, 'beta.json'), JSON.stringify({ id: 'beta', model: 'm2' }));
-  await fs.writeFile(path.join(dir, 'broken.json'), '{not json');
+  await transactStore(root, async (baseRoot) => {
+    const dir = path.join(baseRoot, 'profiles');
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(dir, 'alpha.json'), JSON.stringify({ id: 'alpha', model: 'm1' }));
+    await fs.writeFile(path.join(dir, 'beta.json'), JSON.stringify({ id: 'beta', model: 'm2' }));
+    await fs.writeFile(path.join(dir, 'broken.json'), '{not json');
+  });
   const rows = await listProfiles(root, { limit: 10 });
   assert.deepEqual(rows.map((row) => row.id), ['beta', 'alpha']);
 });

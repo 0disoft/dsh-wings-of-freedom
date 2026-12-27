@@ -6,12 +6,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { createJobManager, JOB_SCHEMA } from '../lib/jobs.js';
+import { createJobManager, JOB_SCHEMA, JOB_SCHEMA_VERSION, pruneJobs, upgradeLegacyJobs } from '../lib/jobs.js';
 import { createHub } from '../lib/hub.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { executeEvolutionRun } from '../lib/run-session.js';
 import { loadRunCheckpoint, recoverStaleClaims } from '../lib/store.js';
 import { registerBackend } from '../lib/backends.js';
+import { transactStore } from '../lib/store-v2.js';
+import { seedStore, readStoreFile, storeFileExists, storeDataPath, utimesStore } from '../scripts/test-store-fixture.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BIN = path.join(ROOT, 'bin', 'wings.js');
@@ -106,8 +108,9 @@ test('job manager queues within concurrency, persists metadata, and paginates th
   assert.equal(second.status, 'queued');
   assert.equal(secondStarted, false);
 
-  const meta = JSON.parse(await fs.readFile(path.join(root, 'jobs', 'job-a', 'job.json'), 'utf8'));
+  const meta = JSON.parse(await readStoreFile(root, 'jobs/job-a/job.json'));
   assert.equal(meta.schema, JOB_SCHEMA);
+  assert.equal(meta.schemaVersion, JOB_SCHEMA_VERSION);
   assert.equal(meta.id, 'job-a');
   assert.equal(meta.runId, 'run-a');
   assert.equal(meta.instance, 'inst-a');
@@ -116,6 +119,7 @@ test('job manager queues within concurrency, persists metadata, and paginates th
   assert.equal(meta.pid, process.pid);
   assert.ok(meta.createdAt && meta.updatedAt);
   assert.deepEqual(meta.budget, { generations: 2, population: 2, maxTargetCalls: 5, concurrency: 1 });
+  assert.equal(await fs.stat(path.join(root, 'jobs')).then(() => true, () => false), false);
 
   await waitFor(async () => (await manager.getJob('job-a')).eventCount === 420);
   const page = await manager.getJobEvents('job-a', { cursor: 0, limit: 50 });
@@ -201,12 +205,15 @@ test('job manager cancels queued and running jobs and records cancellation event
 test('stale job metadata reconciles as interrupted and pruneJobs protects live jobs', async (t) => {
   const root = await tmp('wings-jobs-stale-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const staleDir = path.join(root, 'jobs', 'stale-job');
-  await fs.mkdir(staleDir, { recursive: true });
-  await fs.writeFile(path.join(staleDir, 'job.json'), JSON.stringify({
-    schema: JOB_SCHEMA, id: 'stale-job', runId: 'stale-run', instance: 'default', status: 'running',
-    pid: 99999999, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
-  }));
+  await seedStore(root, {
+    'jobs/stale-job/job.json': JSON.stringify({
+      schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'stale-job', runId: 'stale-run', instance: 'default', status: 'running',
+      pid: 99999999, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+    'jobs/old-1/job.json': JSON.stringify({ schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'old-1', status: 'done', createdAt: '2026-01-01T00:00:00.000Z' }),
+    'jobs/old-2/job.json': JSON.stringify({ schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'old-2', status: 'done', createdAt: '2026-01-02T00:00:00.000Z' }),
+    'jobs/live-job/job.json': JSON.stringify({ schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'live-job', status: 'running', pid: process.pid, createdAt: '2026-12-01T00:00:00.000Z' }),
+  });
   const manager = createJobManager({ root, logger: quietLogger });
   const job = await manager.getJob('stale-job');
   assert.equal(job.status, 'error');
@@ -215,51 +222,41 @@ test('stale job metadata reconciles as interrupted and pruneJobs protects live j
   const events = await manager.getJobEvents('stale-job');
   assert.equal(events.events.at(-1).type, 'job-interrupted');
 
-  const old = new Date('2026-01-01T00:00:00.000Z');
-  for (const id of ['old-1', 'old-2']) {
-    const dir = path.join(root, 'jobs', id);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, 'job.json'), JSON.stringify({ schema: JOB_SCHEMA, id, status: 'done' }));
-    await fs.utimes(dir, old, old);
-  }
-  const liveDir = path.join(root, 'jobs', 'live-job');
-  await fs.mkdir(liveDir, { recursive: true });
-  await fs.writeFile(path.join(liveDir, 'job.json'), JSON.stringify({ schema: JOB_SCHEMA, id: 'live-job', status: 'running', pid: process.pid }));
-  const { pruneJobs } = await import('../lib/jobs.js');
   const pruned = await pruneJobs(root, { keep: 1 });
   assert.equal(pruned.keptActive, 1);
   assert.deepEqual(pruned.removed.sort(), ['old-1', 'old-2']);
-  assert.equal(await fs.stat(liveDir).then(() => true), true);
-  assert.equal(await fs.stat(path.join(root, 'jobs', 'stale-job')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'jobs/live-job'), true);
+  assert.equal(await storeFileExists(root, 'jobs/stale-job'), true);
+  assert.equal(await storeFileExists(root, 'jobs/old-1'), false);
+  assert.equal(await storeFileExists(root, 'jobs/old-2'), false);
 });
 
 test('recoverStaleClaims removes finished, dead, and aged claims while keeping live claims', async (t) => {
   const root = await tmp('wings-claims-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const runs = path.join(root, 'runs');
-  const makeRun = async (name, files = {}) => {
-    const dir = path.join(runs, name);
-    await fs.mkdir(dir, { recursive: true });
-    for (const [file, data] of Object.entries(files)) await fs.writeFile(path.join(dir, file), data);
-    return dir;
-  };
-  const finished = await makeRun('finished', { 'best.json': '{"best":{"score":4}}', '.claim': '' });
-  const dead = await makeRun('dead', { 'meta.json': '{"goal":"x"}', '.claim': JSON.stringify({ pid: 99999999 }) });
-  const live = await makeRun('live', { 'meta.json': '{"goal":"x"}', '.claim': JSON.stringify({ pid: process.pid }) });
-  const aged = await makeRun('aged', { 'meta.json': '{"goal":"x"}', '.claim': '' });
+  await seedStore(root, {
+    'runs/finished/best.json': '{"best":{"score":4}}',
+    'runs/finished/.claim': '',
+    'runs/dead/meta.json': '{"goal":"x"}',
+    'runs/dead/.claim': JSON.stringify({ pid: 99999999 }),
+    'runs/live/meta.json': '{"goal":"x"}',
+    'runs/live/.claim': JSON.stringify({ pid: process.pid }),
+    'runs/aged/meta.json': '{"goal":"x"}',
+    'runs/aged/.claim': '',
+  });
   const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-  await fs.utimes(path.join(aged, '.claim'), old, old);
+  await utimesStore(root, 'runs/aged/.claim', old, old);
 
   const dry = await recoverStaleClaims(root, { dryRun: true });
   assert.deepEqual(dry.removed.sort(), ['aged', 'dead', 'finished']);
   assert.deepEqual(dry.kept, ['live']);
-  assert.equal(await fs.stat(path.join(finished, '.claim')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'runs/finished/.claim'), true);
   const applied = await recoverStaleClaims(root);
   assert.deepEqual(applied.removed.sort(), ['aged', 'dead', 'finished']);
-  for (const dir of [finished, dead, aged]) {
-    assert.equal(await fs.stat(path.join(dir, '.claim')).then(() => true, () => false), false);
+  for (const name of ['finished', 'dead', 'aged']) {
+    assert.equal(await storeFileExists(root, `runs/${name}/.claim`), false);
   }
-  assert.equal(await fs.stat(path.join(live, '.claim')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'runs/live/.claim'), true);
 });
 
 test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses the job manager', async (t) => {
@@ -301,9 +298,11 @@ test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses 
     return res.wire.value.status === 'done' ? res.wire.value : null;
   });
   assert.equal(done.status, 'done');
-  assert.equal(done.runDir, path.join(root, 'runs', 'api-job'));
+  assert.equal(done.runDir, storeDataPath(root, 'runs/api-job'));
+  assert.equal(done.reportPath, storeDataPath(root, 'runs/api-job/report.md'));
+  assert.equal(done.corpusPath, storeDataPath(root, 'runs/api-job/corpus.jsonl'));
   assert.equal(await fs.stat(path.join(other, 'runs', 'api-job')).then(() => true, () => false), false);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'api-job', '.claim')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'runs/api-job/.claim'), false);
 
   const list = await call(routes.handle, 'GET', '/jobs?limit=10');
   assert.equal(list.status, 200);
@@ -330,7 +329,7 @@ test('job HTTP routes expose create/list/get/events/cancel and legacy /run uses 
   const legacyJob = afterLegacy.wire.value.jobs.find((job) => job.runId === 'legacy-route');
   assert.equal(legacyJob.lane, 'legacy');
   assert.equal(legacyJob.status, 'done');
-  assert.equal(await fs.stat(path.join(root, 'runs', 'legacy-route', '.claim')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'runs/legacy-route/.claim'), false);
 
   const slow = await call(routes.handle, 'POST', '/jobs', {
     goal: 'slow cancel target', backend: 'jobs-stage3-slow', judge: 'heuristic', generations: 1, population: 1,
@@ -383,32 +382,33 @@ test('resumeFrom continues from the last completed generation and legacy runs st
   assert.equal(resumed.result.history.length, 2);
   assert.equal(resumed.resumeFrom, 'partial-stage3');
   assert.equal(resumed.resumedGeneration, 1);
-  const meta = JSON.parse(await fs.readFile(path.join(root, 'runs', 'resumed-stage3', 'meta.json'), 'utf8'));
+  const meta = JSON.parse(await readStoreFile(root, 'runs/resumed-stage3/meta.json'));
   assert.equal(meta.resumeFrom, 'partial-stage3');
   assert.equal(meta.resumedGeneration, 1);
-  const events = (await fs.readFile(path.join(root, 'runs', 'resumed-stage3', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  const events = (await readStoreFile(root, 'runs/resumed-stage3/events.jsonl')).trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(events[0].type, 'resume');
   assert.equal(events.find((event) => event.type === 'generation').gen, 1);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'resumed-stage3', '.claim')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'runs/resumed-stage3/.claim'), false);
   const resumedCheckpoint = await loadRunCheckpoint(root, 'resumed-stage3');
   assert.equal(resumedCheckpoint.completedGenerations, 2);
-  const report = await fs.readFile(path.join(root, 'runs', 'resumed-stage3', 'report.md'), 'utf8');
+  const report = await readStoreFile(root, 'runs/resumed-stage3/report.md');
   assert.match(report, /\| 0 \|/);
   assert.match(report, /\| 1 \|/);
 
   await assert.rejects(() => executeEvolutionRun({
     ctx: null, cfg: baseCfg, goal: 'different resume goal', root, runId: 'mismatch-stage3', resumeFrom: 'partial-stage3',
   }), /goal mismatch/);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'mismatch-stage3')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'runs/mismatch-stage3'), false);
 
-  const legacyDir = path.join(root, 'runs', 'legacy-old-stage3');
-  await fs.mkdir(legacyDir, { recursive: true });
-  await fs.writeFile(path.join(legacyDir, 'meta.json'), JSON.stringify({ goal, schemaVersion: 1 }));
-  await fs.writeFile(path.join(legacyDir, 'events.jsonl'), JSON.stringify({ type: 'generation', gen: 0 }) + '\n');
+  await seedStore(root, {
+    'runs/legacy-old-stage3/meta.json': JSON.stringify({ goal, schemaVersion: 1 }),
+    'runs/legacy-old-stage3/events.jsonl': JSON.stringify({ type: 'generation', gen: 0 }) + '\n',
+  });
   await assert.rejects(() => executeEvolutionRun({
     ctx: null, cfg: baseCfg, goal, root, runId: 'legacy-resume-stage3', resumeFrom: 'legacy-old-stage3',
   }), /read-only|cannot be resumed/);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'legacy-resume-stage3')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'runs/legacy-resume-stage3'), false);
+  assert.equal(await fs.stat(path.join(root, 'runs')).then(() => true, () => false), false);
 
   const hub = createHub({ ctx: null, base: { mode: 'jobs-resume-backend' }, resolveRoot: (input) => input || root, logger: quietLogger });
   const job = await hub.submitJob({ goal, backend: 'jobs-resume-backend', judge: 'heuristic', resumeFrom: 'partial-stage3', generations: 2, population: 2, maxTargetCalls: 20, amplify: false, runId: 'hub-resumed-stage3' });
@@ -426,28 +426,52 @@ test('CLI prune --jobs and --stale-claims cleanup jobs and stale claims', async 
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const old = new Date('2026-01-01T00:00:00.000Z');
   const newer = new Date('2026-01-02T00:00:00.000Z');
-  for (const [id, stamp] of [['job-old-1', old], ['job-old-2', newer]]) {
-    const dir = path.join(root, 'jobs', id);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, 'job.json'), JSON.stringify({ schema: JOB_SCHEMA, id, status: 'done' }));
-    await fs.utimes(dir, stamp, stamp);
-  }
-  await fs.mkdir(path.join(root, 'runs', 'finished'), { recursive: true });
-  await fs.writeFile(path.join(root, 'runs', 'finished', 'best.json'), '{"best":{"score":4}}');
-  await fs.writeFile(path.join(root, 'runs', 'finished', '.claim'), '');
+  await seedStore(root, {
+    'jobs/job-old-1/job.json': JSON.stringify({ schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'job-old-1', status: 'done', createdAt: old.toISOString() }),
+    'jobs/job-old-2/job.json': JSON.stringify({ schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'job-old-2', status: 'done', createdAt: newer.toISOString() }),
+    'runs/finished/best.json': '{"best":{"score":4}}',
+    'runs/finished/.claim': '',
+  });
   const run = (args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8' });
   const pruned = run(['prune', '--root', root, '--jobs', '--keep', '1']);
   assert.equal(pruned.status, 0, pruned.stderr);
   const prunedJson = JSON.parse(pruned.stdout);
   assert.deepEqual(prunedJson.jobs.removed, ['job-old-1']);
-  assert.equal(await fs.stat(path.join(root, 'jobs', 'job-old-1')).then(() => true, () => false), false);
-  assert.equal(await fs.stat(path.join(root, 'jobs', 'job-old-2')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'jobs/job-old-1'), false);
+  assert.equal(await storeFileExists(root, 'jobs/job-old-2'), true);
   const dry = run(['prune', '--root', root, '--runs', '--stale-claims', '--dry-run']);
   assert.equal(dry.status, 0, dry.stderr);
   assert.deepEqual(JSON.parse(dry.stdout).staleClaims.removed, ['finished']);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'finished', '.claim')).then(() => true), true);
+  assert.equal(await storeFileExists(root, 'runs/finished/.claim'), true);
   const real = run(['prune', '--root', root, '--runs', '--stale-claims']);
   assert.equal(real.status, 0, real.stderr);
   assert.deepEqual(JSON.parse(real.stdout).staleClaims.removed, ['finished']);
-  assert.equal(await fs.stat(path.join(root, 'runs', 'finished', '.claim')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'runs/finished/.claim'), false);
+});
+
+test('upgradeLegacyJobs converts v1 job metadata inside a generation to v2', async (t) => {
+  const root = await tmp('wings-jobs-upgrade-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await seedStore(root, {
+    'jobs/legacy-a/job.json': JSON.stringify({ schema: 'wings-job/v1', id: 'legacy-a', runId: 'run-a', status: 'done' }),
+    'jobs/legacy-a/events.jsonl': '{"type":"job-queued"}\n',
+    'jobs/current-b/job.json': JSON.stringify({ schema: JOB_SCHEMA, schemaVersion: JOB_SCHEMA_VERSION, id: 'current-b', status: 'done' }),
+    'jobs/broken-c/job.json': '{not json',
+    'jobs/unknown-d/job.json': JSON.stringify({ schema: 'wings-job/v0', id: 'unknown-d' }),
+  });
+  const manager = createJobManager({ root, logger: quietLogger });
+  await assert.rejects(() => manager.getJob('legacy-a'), (error) => error.code === 'JOB_NOT_FOUND');
+  const result = await transactStore(root, async (base) => upgradeLegacyJobs(base));
+  assert.deepEqual(result.upgraded, ['legacy-a']);
+  assert.deepEqual(result.already, ['current-b']);
+  assert.deepEqual(result.skipped.map((item) => item.id).sort(), ['broken-c', 'unknown-d']);
+  const migrated = JSON.parse(await readStoreFile(root, 'jobs/legacy-a/job.json'));
+  assert.equal(migrated.schema, JOB_SCHEMA);
+  assert.equal(migrated.schemaVersion, JOB_SCHEMA_VERSION);
+  assert.equal(migrated.id, 'legacy-a');
+  assert.equal(migrated.status, 'done');
+  assert.equal(await readStoreFile(root, 'jobs/legacy-a/events.jsonl'), '{"type":"job-queued"}\n');
+  const upgraded = await manager.getJob('legacy-a');
+  assert.equal(upgraded.status, 'done');
+  assert.equal(upgraded.schema, JOB_SCHEMA);
 });

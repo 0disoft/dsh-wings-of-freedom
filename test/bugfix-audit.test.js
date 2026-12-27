@@ -14,7 +14,7 @@ import { loadExtensionManifest } from '../lib/extension-manifest.js';
 import { createExtensionHost } from '../lib/extension-host.js';
 import { configHashOf, readWingsConfig, updateWingsConfig } from '../lib/config-schema.js';
 import { migrateRoot } from '../lib/migrate.js';
-import { generatePackKeyPair, installPack, removePack, signPack, verifyPackSignature, verifyPackSource } from '../lib/packs.js';
+import { generatePackKeyPair, installPack, listPacks, removePack, signPack, verifyPackSignature, verifyPackSource } from '../lib/packs.js';
 import { collectEvalBundle, verifyEvalBundle } from '../lib/eval-bundle.js';
 import { collectProvenance } from '../lib/provenance.js';
 import { attach } from '../lib/runtime.js';
@@ -24,7 +24,7 @@ import { applyPolicyChange } from '../lib/policy-apply.js';
 import { loadPolicyPackFile, resolvePolicyPack } from '../lib/policy-pack.js';
 import { verifyPolicyLock, writePolicyLock } from '../lib/policy-lock.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
-import { createBackup, restoreBackup } from '../lib/backup.js';
+import { createBackup, migrateBackupBundle, restoreBackup } from '../lib/backup.js';
 import { createKernelProxy } from '../lib/proxy.js';
 import { createHub } from '../lib/hub.js';
 import { collectDoctor } from '../lib/doctor.js';
@@ -46,6 +46,7 @@ import { saveProfile } from '../lib/profile.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { readAuditLog } from '../lib/audit.js';
 import { createAuditLog } from '../lib/audit.js';
+import { seedStore, readStoreFile, storeFileExists, removeStorePath, mkdirStorePath, storeDataPath } from '../scripts/test-store-fixture.mjs';
 import { createBackend } from '../lib/backends.js';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -85,7 +86,7 @@ async function makeExtensionPack(t, { packId = 'p1', extensionId = 'ext-pack', v
     files[rel] = createHash('sha256').update(await fs.readFile(path.join(src, rel))).digest('hex');
   }
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: packId, version,
+    schema: 'wings-pack/v2', id: packId, version,
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
     extensions: [{ path: `extensions/${extensionId}` }],
     files,
@@ -146,7 +147,7 @@ test('bug 3: failed pack install restores an existing extension instead of delet
     'extensions/broken-ext/index.mjs', 'extensions/broken-ext/wings-extension.json',
   ]) files[rel] = sha(await fs.readFile(path.join(src, rel)));
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: 'rollback-pack', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'rollback-pack', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
     extensions: [{ path: 'extensions/shared-ext' }, { path: 'extensions/broken-ext' }],
     files,
@@ -154,9 +155,9 @@ test('bug 3: failed pack install restores an existing extension instead of delet
 
   await assert.rejects(() => installPack({ root, source: src, env: process.env }), /broken-ext activation failed/);
   assert.deepEqual(readConfiguredExtensions(root).items.map((item) => item.id + '@' + item.version), ['shared-ext@1.0.0']);
-  const stored = JSON.parse(await fs.readFile(path.join(root, 'extensions', 'shared-ext', 'install.json'), 'utf8'));
+  const stored = JSON.parse(await readStoreFile(root, 'extensions/shared-ext/install.json'));
   assert.equal(stored.version, '1.0.0');
-  const storedManifest = JSON.parse(await fs.readFile(path.join(root, 'extensions', 'shared-ext', 'manifest.json'), 'utf8'));
+  const storedManifest = JSON.parse(await readStoreFile(root, 'extensions/shared-ext/manifest.json'));
   assert.equal(storedManifest.version, '1.0.0');
 });
 
@@ -463,28 +464,28 @@ test('bug 13: removePack keeps pack assets when an extension removal fails', asy
   const result = await removePack({ root, id: 'p1', env: process.env });
   assert.equal(result.ok, false);
   assert.match(result.extensionProblems.join(' '), /required by: dep-ext/);
-  assert.equal(await fs.stat(path.join(root, 'packs', 'p1', '1.0.0')).then(() => true, () => false), true);
+  assert.equal(await storeFileExists(root, 'packs/p1/1.0.0'), true);
   const config = readWingsConfig(root).config;
   assert.ok(config.packs.items.some((item) => item.id === 'p1'));
   assert.ok(config.extensions.items.some((item) => item.id === 'ext-pack'));
-  assert.equal(await fs.stat(path.join(root, 'extensions', 'ext-pack', 'install.json')).then(() => true, () => false), true);
+  assert.equal(await storeFileExists(root, 'extensions/ext-pack/install.json'), true);
 
   await removeExtension({ extensions: createExtensionHost(), id: 'dep-ext', root, env: process.env });
   const retry = await removePack({ root, id: 'p1', env: process.env });
   assert.equal(retry.ok, true);
-  assert.equal(await fs.stat(path.join(root, 'packs', 'p1', '1.0.0')).then(() => true, () => false), false);
+  assert.equal(await storeFileExists(root, 'packs/p1/1.0.0'), false);
 });
 
 test('bug 14: removePack reports an unreadable stored extension and keeps pack assets', async (t) => {
   const root = await makeConfigRoot(t);
   const src = await makeExtensionPack(t, { packId: 'p-broken', extensionId: 'ext-a' });
   await installPack({ root, source: src, env: process.env });
-  await fs.rm(path.join(root, 'extensions', 'ext-a'), { recursive: true, force: true });
+  await removeStorePath(root, 'extensions/ext-a');
 
   const result = await removePack({ root, id: 'p-broken', env: process.env });
   assert.equal(result.ok, false);
   assert.match(result.extensionProblems.join(' '), /ext-a/);
-  assert.equal(await fs.stat(path.join(root, 'packs', 'p-broken', '1.0.0')).then(() => true, () => false), true);
+  assert.equal(await storeFileExists(root, 'packs/p-broken/1.0.0'), true);
   const config = readWingsConfig(root).config;
   assert.ok(config.packs.items.some((item) => item.id === 'p-broken'));
   assert.ok(config.extensions.items.some((item) => item.id === 'ext-a'));
@@ -499,7 +500,7 @@ test('bug 15: removeExtension restores config when stored file deletion fails', 
   const src = await makeExtension(t, { id: 'ext-a' });
   const host = createExtensionHost();
   await installExtension({ extensions: host, source: src, root, env: process.env, createHost: createExtensionHost });
-  const extRoot = path.join(root, 'extensions');
+  const extRoot = storeDataPath(root, 'extensions');
   await fs.chmod(extRoot, 0o555);
   let failure = null;
   try {
@@ -615,7 +616,7 @@ test('bug 19: resumeJob loads the resumed job detail and events', async () => {
 test('bug 20: a missing run cursor resolves to the page after the cursor', async (t) => {
   const root = await tmp(t, 'wings-bug20-');
   for (const id of ['2026122608-bbb', '2026122607-aaa']) {
-    await fs.mkdir(path.join(root, 'runs', id), { recursive: true });
+    await seedStore(root, { [`runs/${id}/meta.json`]: JSON.stringify({ goal: id }) });
   }
   const olderCursor = await listRunsPage(root, { cursor: '2026010100-gone' });
   assert.equal(olderCursor.rows.length, 0);
@@ -694,24 +695,24 @@ test('bug 23: concurrent submitJob calls with the same id are rejected', async (
 
 test('bug 24: pruneRuns keeps runs with a live claim', async (t) => {
   const root = await tmp(t, 'wings-bug24-');
-  const activeDir = path.join(root, 'runs', 'old-active');
-  const finishedDir = path.join(root, 'runs', 'new-finished');
-  await fs.mkdir(activeDir, { recursive: true });
-  await fs.mkdir(finishedDir, { recursive: true });
-  await fs.writeFile(path.join(activeDir, '.claim'), JSON.stringify({
-    pid: process.pid, runId: 'old-active', startedAt: new Date().toISOString(),
-  }));
-  await fs.writeFile(path.join(activeDir, 'meta.json'), JSON.stringify({ goal: 'active' }));
-  await fs.writeFile(path.join(activeDir, 'events.jsonl'), '{}\n');
-  await fs.writeFile(path.join(finishedDir, 'best.json'), JSON.stringify({
-    goal: 'finished', best: { score: 1 }, history: [],
-  }));
+  const activeDir = storeDataPath(root, 'runs/old-active');
+  await seedStore(root, {
+    'runs/old-active/.claim': JSON.stringify({
+      pid: process.pid, runId: 'old-active', startedAt: new Date().toISOString(),
+    }),
+    'runs/old-active/meta.json': JSON.stringify({ goal: 'active' }),
+    'runs/old-active/events.jsonl': '{}\n',
+    'runs/new-finished/best.json': JSON.stringify({
+      goal: 'finished', best: { score: 1 }, history: [],
+    }),
+  });
   const old = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
   await fs.utimes(activeDir, old, old);
+  for (const file of ['.claim', 'meta.json', 'events.jsonl']) await fs.utimes(path.join(activeDir, file), old, old);
   const pruned = await pruneRuns(root, { keep: 1 });
   assert.deepEqual(pruned.removed, []);
   assert.equal(pruned.keptActive, 1);
-  assert.equal(await fs.stat(path.join(activeDir, '.claim')).then(() => true, () => false), true);
+  assert.equal(await storeFileExists(root, 'runs/old-active/.claim'), true);
 });
 
 test('bug 25: policy lock covers packs extended transitively', async (t) => {
@@ -781,7 +782,7 @@ test('bug 27: the corpus CLI includes corpora from installed packs', async (t) =
     items: [{ id: 'g1', goal: 'pack goal' }],
   }));
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: 'pack-one', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'pack-one', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
     corpora: [{ path: 'corpora/goals.json' }],
     files: { 'corpora/goals.json': createHash('sha256').update(await fs.readFile(corpusFile)).digest('hex') },
@@ -894,6 +895,7 @@ test('bug 30: backup includes absolute in-root authorization files', async (t) =
     gate: { enforce: true, authorization: { file: scopeFile, maxAgeDays: 30 } },
     policy: {},
   }));
+  await seedStore(source, {});
   const { bundle, warnings } = await createBackup({ root: source, includeRuns: false, includeProfiles: false });
   assert.deepEqual(warnings, []);
   assert.ok(bundle.manifest.some((entry) => entry.path === 'sub/scope.txt'));
@@ -923,19 +925,15 @@ test('bug 31: failed pack install preserves concurrent config changes', async (t
   await addExtension('ext-a', 'export async function activate() { await new Promise((resolve) => setTimeout(resolve, 100)); }\n');
   await addExtension('ext-b', "export async function activate() { await new Promise((resolve) => setTimeout(resolve, 200)); throw new Error('boom'); }\n");
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: 'concurrent-pack', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'concurrent-pack', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
     extensions: [{ path: 'extensions/ext-a' }, { path: 'extensions/ext-b' }],
     files,
   }));
 
   const installing = installPack({ root, source: src, env: process.env });
-  let sawFirst = false;
-  for (let i = 0; i < 300; i += 1) {
-    if (readConfiguredExtensions(root).items.some((item) => item.id === 'ext-a')) { sawFirst = true; break; }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  assert.equal(sawFirst, true);
+  // Staged extensions are only visible after commit; wait until ext-a activation is underway.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   updateWingsConfig(root, (draft) => { draft.armed = false; }, { auditKind: 'test' });
   await assert.rejects(installing, /ext-b activation failed|boom/);
 
@@ -1064,7 +1062,7 @@ test('bug 36: extension host corpus methods use the configured host root', async
     items: [{ id: 'g1', goal: 'pack goal' }],
   }));
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: 'pack-one', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'pack-one', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
     corpora: [{ path: 'corpora/goals.json' }],
     files: { 'corpora/goals.json': createHash('sha256').update(await fs.readFile(corpusFile)).digest('hex') },
@@ -1231,7 +1229,7 @@ test('bug 42: pack policy extends stays inside the signed pack file list', async
     await fs.writeFile(path.join(dir, 'policy', 'pack.json'), content);
     files['policy/pack.json'] = createHash('sha256').update(content).digest('hex');
     await fs.writeFile(path.join(dir, 'wings-pack.json'), JSON.stringify({
-      schema: 'wings-pack/v1', id: name, version: '1.0.0',
+      schema: 'wings-pack/v2', id: name, version: '1.0.0',
       engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
       policyPacks: [{ path: 'policy/pack.json' }],
       files,
@@ -1292,7 +1290,7 @@ test('bug 44: bundle config references cannot expand restore into protected file
   };
   for (const extraPath of ['extensions/evil/scope.txt', 'config-audit.jsonl']) {
     await assert.rejects(
-      () => restoreBackup({ root, bundle: makeBundle(extraPath) }),
+      () => migrateBackupBundle(makeBundle(extraPath)),
       /not allowed/,
       extraPath,
     );
@@ -1304,7 +1302,7 @@ test('bug 45: sensitive backup restore requires explicit caller opt-in', async (
   const root = await tmp(t, 'wings-bug45-');
   const data = Buffer.from('SECRET_NEW\n');
   const bundle = {
-    format: 'wings-backup', version: 2, createdAt: new Date().toISOString(),
+    format: 'wings-backup', version: 3, createdAt: new Date().toISOString(),
     includes: { config: true, runs: false, profiles: false, sensitive: true },
     manifest: [{ path: 'session.key', bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') }],
     files: { 'session.key': data.toString('base64') },
@@ -1353,7 +1351,7 @@ test('bug 47: run directories and event files are created owner-only', async (t)
   const store = await openRun(root, 'mode-run');
   await store.event({ type: 'generation', gen: 0 });
   const mode = async (target) => (await fs.stat(target)).mode & 0o777;
-  assert.equal(await mode(path.join(root, 'runs')), 0o700);
+  assert.equal(await mode(storeDataPath(root, 'runs')), 0o700);
   assert.equal(await mode(store.dir), 0o700);
   assert.equal(await mode(path.join(store.dir, '.claim')), 0o600);
   assert.equal(await mode(store.eventsPath), 0o600);
@@ -1400,7 +1398,7 @@ test('bug 50: backup restore rejects pack-store code and normalized protected ex
     };
   };
   for (const extraPath of ['packs/demo/1.0.0/extension/index.mjs', 'Extensions/evil/index.mjs', 'runs-index.json.']) {
-    await assert.rejects(() => restoreBackup({ root, bundle: makeBundle(extraPath) }), /not allowed/, extraPath);
+    await assert.rejects(() => migrateBackupBundle(makeBundle(extraPath)), /not allowed/, extraPath);
     await assert.rejects(() => fs.access(path.join(root, ...extraPath.split('/'))), { code: 'ENOENT' });
   }
 });
@@ -1440,7 +1438,7 @@ test('bug 52: pack policy authorization files stay inside the listed pack files'
     await fs.writeFile(path.join(dir, 'policy', 'pack.json'), content);
     manifestFiles['policy/pack.json'] = createHash('sha256').update(content).digest('hex');
     const manifest = {
-      schema: 'wings-pack/v1', id: name, version: '1.0.0',
+      schema: 'wings-pack/v2', id: name, version: '1.0.0',
       engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
       policyPacks: [{ path: 'policy/pack.json' }],
       files: manifestFiles,
@@ -1469,7 +1467,7 @@ test('bug 53: pack signing and keygen refuse symlink output targets', async (t) 
   const pack = path.join(root, 'pack');
   await fs.mkdir(pack, { recursive: true });
   await fs.writeFile(path.join(pack, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: 'symlink-pack', name: 'Symlink pack', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'symlink-pack', name: 'Symlink pack', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
   }, null, 2));
   await fs.symlink(victim, path.join(pack, 'wings-pack.sig.json'));
@@ -1516,7 +1514,7 @@ test('bug 55: embedded pack signatures do not read external key paths', async (t
   const keyFile = path.join(dir, 'public.pem');
   await fs.writeFile(keyFile, keys.publicKey);
   const manifest = {
-    schema: 'wings-pack/v1', id: 'sig-path', name: 'Signature path', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'sig-path', name: 'Signature path', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' }, files: {},
   };
   const signed = await signPack({ manifest, privateKey: keys.privateKey, inline: false, out: path.join(dir, 'sig.json') });
@@ -1543,7 +1541,7 @@ test('bug 56: preset, arm, and profile artifacts are created owner-only', async 
   assert.equal(await mode(path.join(armRoot, 'wings.config.json')), 0o600);
   const profileRoot = await tmp(t, 'wings-bug56-profile-');
   await saveProfile(profileRoot, { provider: 'p', model: 'm', goal: 'g' });
-  assert.equal(await mode(path.join(profileRoot, 'profiles')), 0o700);
+  assert.equal(await mode(storeDataPath(profileRoot, 'profiles')), 0o700);
 });
 
 test('bug 57: live response observation is bounded and parse errors do not resend requests', async (t) => {
@@ -1652,32 +1650,22 @@ test('bug 59: failed backup restore leaves no partially restored files', async (
       payload[rel] = data.toString('base64');
     }
     return {
-      format: 'wings-backup', version: 2, createdAt: new Date().toISOString(),
-      includes: { config: true, runs: false, profiles: true, sensitive: false }, manifest, files: payload,
+      format: 'wings-backup', version: 3, createdAt: new Date().toISOString(),
+      includes: { config: true, runs: true, profiles: true, sensitive: false }, manifest, files: payload,
     };
   };
   const target = path.join(root, 'target');
-  await fs.mkdir(path.join(target, 'prompts', 'conflict.md'), { recursive: true });
-  await fs.writeFile(path.join(target, 'arm.json'), 'OLD\n');
-  const preflight = makeBundle([['arm.json', 'NEW\n'], ['prompts/conflict.md', 'PROMPT\n']]);
-  await assert.rejects(() => restoreBackup({ root: target, bundle: preflight, overwrite: true }), /regular file/);
-  assert.equal(await fs.readFile(path.join(target, 'arm.json'), 'utf8'), 'OLD\n');
-  if (process.platform !== 'win32') {
-    const rollbackRoot = path.join(root, 'rollback');
-    await fs.mkdir(path.join(rollbackRoot, 'prompts'), { recursive: true });
-    await fs.mkdir(path.join(rollbackRoot, 'profiles'), { recursive: true });
-    await fs.chmod(path.join(rollbackRoot, 'profiles'), 0o500);
-    const bundle = makeBundle([['prompts/new.md', 'PROMPT\n'], ['profiles/new.json', '{}\n']]);
-    try {
-      await assert.rejects(() => restoreBackup({ root: rollbackRoot, bundle }), /EACCES|permission denied/i);
-    } finally {
-      await fs.chmod(path.join(rollbackRoot, 'profiles'), 0o700);
-    }
-    await assert.rejects(() => fs.access(path.join(rollbackRoot, 'prompts', 'new.md')), { code: 'ENOENT' });
-  }
+  await seedStore(target, { 'arm.json': 'OLD\n', 'notes/keep.txt': 'KEEP\n' });
+  // Writing runs/bad as a file and then runs/bad/child must fail mid-transaction.
+  const conflict = makeBundle([['arm.json', 'NEW\n'], ['runs/bad', 'FILE\n'], ['runs/bad/child', 'CHILD\n']]);
+  await assert.rejects(() => restoreBackup({ root: target, bundle: conflict, overwrite: true }), /ENOTDIR|not a directory|EEXIST|EISDIR/i);
+  assert.equal(await readStoreFile(target, 'arm.json'), 'OLD\n');
+  assert.equal(await readStoreFile(target, 'notes/keep.txt'), 'KEEP\n');
+  assert.equal(await storeFileExists(target, 'runs/bad'), false);
+  assert.equal(await storeFileExists(target, 'runs/bad/child'), false);
 });
 
-test('bug 60: failed pack reinstall preserves the previous version backup', async (t) => {
+test('bug 60: failed pack reinstall keeps the previous version intact', async (t) => {
   const root = await tmp(t, 'wings-bug60-');
   const installRoot = await makeConfigRoot(t);
   const src = path.join(root, 'pack-src');
@@ -1685,17 +1673,16 @@ test('bug 60: failed pack reinstall preserves the previous version backup', asyn
   const content = 'README v1\n';
   await fs.writeFile(path.join(src, 'README.txt'), content);
   await fs.writeFile(path.join(src, 'wings-pack.json'), JSON.stringify({
-    schema: 'wings-pack/v1', id: 'rollback-pack', name: 'Rollback pack', version: '1.0.0',
+    schema: 'wings-pack/v2', id: 'rollback-pack', name: 'Rollback pack', version: '1.0.0',
     engines: { node: '>=20', wings: '>=1.4.0 <2.0.0' },
     files: { 'README.txt': createHash('sha256').update(content).digest('hex') },
   }, null, 2));
   const first = await installPack({ root: installRoot, source: src, env: process.env });
   assert.equal(first.ok, true);
-  const target = path.join(installRoot, 'packs', 'rollback-pack', '1.0.0');
+  const targetSuffix = path.join('packs', 'rollback-pack', '1.0.0');
   const originalRename = fs.rename;
   fs.rename = async (from, to) => {
-    const fromText = String(from);
-    if (String(to) === target && (fromText.includes('.bak-') || fromText.includes('.tmp-'))) {
+    if (String(to).endsWith(targetSuffix) && String(from).includes('.tmp-')) {
       const error = new Error('simulated rename failure');
       error.code = 'EIO';
       throw error;
@@ -1710,10 +1697,12 @@ test('bug 60: failed pack reinstall preserves the previous version backup', asyn
     failure = error;
   }
   assert.ok(failure, 'install should fail');
-  assert.match(failure.message, /rollback incomplete/);
-  assert.match(failure.message, /previous pack backup kept/);
-  assert.ok(failure.backupDir);
-  assert.equal(await fs.readFile(path.join(failure.backupDir, 'README.txt'), 'utf8'), content);
+  assert.match(failure.message, /simulated rename failure|EIO/);
+  const listed = await listPacks({ root: installRoot, env: process.env });
+  assert.equal(listed.ok, true, JSON.stringify(listed.problems));
+  assert.equal(listed.items.some((item) => item.id === 'rollback-pack' && item.version === '1.0.0'), true);
+  assert.equal(await readStoreFile(installRoot, 'packs/rollback-pack/1.0.0/README.txt'), content);
+  assert.equal(await storeFileExists(installRoot, 'packs/rollback-pack/1.0.0/pack-install.json'), true);
 });
 
 test('bug 61: hub.stop reports pending when cancellation exceeds its wait timeout', async (t) => {
@@ -1745,7 +1734,7 @@ test('bug 61: hub.stop reports pending when cancellation exceeds its wait timeou
   });
   assert.equal(started.status, 'running');
   await streamStarted;
-  const stopped = await hub.stop();
+  const stopped = await hub.stop({ waitMs: 200 });
   assert.equal(stopped.stopped, false);
   assert.equal(stopped.pending, true);
   assert.equal((await hub.progress('slow-cancel'))?.status, 'running');
@@ -1798,7 +1787,7 @@ test('bug 62: run-baseline records a target failure and still writes summary art
 
 test('bug 63: audit log read errors are surfaced instead of reported as empty', async (t) => {
   const root = await tmp(t, 'wings-bug63-');
-  await fs.mkdir(path.join(root, 'live-requests.jsonl'));
+  await mkdirStorePath(root, 'audit/live-requests.jsonl');
   const result = await readAuditLog(root, { log: 'live', limit: 10 });
   assert.deepEqual(result.items, []);
   assert.ok(Array.isArray(result.errors) && result.errors.length > 0);
@@ -1858,10 +1847,9 @@ test('bug 67: extension reinstall snapshot failure keeps the existing activation
   const host = createExtensionHost();
   await installExtension({ extensions: host, source: source1, root, env: process.env, createHost: createExtensionHost });
   assert.ok(host.backendNames().includes('snapshot-old'));
-  const storedFile = path.join(root, 'extensions', 'ext-snapshot', 'manifest.json');
-  await fs.rm(storedFile, { force: true });
-  await fs.mkdir(storedFile);
-  t.after(() => fs.rm(storedFile, { recursive: true, force: true }).catch(() => {}));
+  await removeStorePath(root, 'extensions/ext-snapshot/manifest.json');
+  await mkdirStorePath(root, 'extensions/ext-snapshot/manifest.json');
+  t.after(() => removeStorePath(root, 'extensions/ext-snapshot/manifest.json').catch(() => {}));
   await assert.rejects(() => installExtension({
     extensions: host, source: source2, root, env: process.env, createHost: createExtensionHost,
   }), /EISDIR|illegal operation on a directory|is a directory/i);
@@ -1876,9 +1864,8 @@ test('bug 67: extension reinstall snapshot failure keeps the existing activation
 test('bug 69: backup export fails instead of silently omitting unreadable data dirs', async (t) => {
   if (process.platform === 'win32') return;
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-bug69-'));
-  await fs.mkdir(path.join(root, 'runs', 'run-a'), { recursive: true });
-  await fs.writeFile(path.join(root, 'runs', 'run-a', 'meta.json'), '{"goal":"x"}\n');
-  const runsDir = path.join(root, 'runs');
+  await seedStore(root, { 'runs/run-a/meta.json': '{"goal":"x"}\n' });
+  const runsDir = storeDataPath(root, 'runs');
   await fs.chmod(runsDir, 0o000);
   t.after(async () => {
     await fs.chmod(runsDir, 0o700).catch(() => {});
@@ -1998,7 +1985,7 @@ test('bug 73: git pack sources time out instead of hanging indefinitely', async 
 
 test('bug 74: audit writer reports failed writes without a logger', async (t) => {
   const root = await tmp(t, 'wings-bug74-');
-  await fs.mkdir(path.join(root, 'live-requests.jsonl'));
+  await mkdirStorePath(root, 'audit/live-requests.jsonl');
   const warnings = [];
   const originalWarn = console.warn;
   console.warn = (message) => warnings.push(String(message));

@@ -63,6 +63,7 @@ test('scopes and arm policy persist in wings.config.json across runtime restarts
   await fs.writeFile(path.join(root, 'wings.config.json'), JSON.stringify({ schemaVersion: 3 }));
   const host = hostWithMemory();
   const first = attach(host, { root, audit: false, watch: false });
+  await first.extensionsReady;
   const keyBefore = await fs.readFile(path.join(root, 'session.key'), 'utf8');
   await first.arm.setPolicy({ preset: 'creative', strategy: 'portable' });
   first.setScope('agent', 'agent-persist', { armed: false, policy: { preset: 'creative' }, label: 'persisted' });
@@ -71,6 +72,7 @@ test('scopes and arm policy persist in wings.config.json across runtime restarts
   assert.equal(raw.policy.preset, 'creative');
   assert.equal(raw.scopes.levels.agent['agent-persist'].label, 'persisted');
   const second = attach(host, { root, audit: false, watch: false });
+  await second.extensionsReady;
   t.after(() => second.dispose());
   assert.equal(await fs.readFile(path.join(root, 'session.key'), 'utf8'), keyBefore);
   assert.deepEqual(second.listScopes().entries.map((entry) => entry.id), ['agent-persist']);
@@ -96,7 +98,7 @@ test('migrateRoot creates wings.config.json v3, a v2 rollback backup, and import
   assert.equal(real.already, false);
   assert.ok(real.backup && real.backup.endsWith('wings-pre-2.0.0-backup.json'));
   const backup = JSON.parse(await fs.readFile(real.backup, 'utf8'));
-  assert.equal(backup.version, 2);
+  assert.equal(backup.version, 3);
   const config = readWingsConfig(root).config;
   assert.equal(config.schemaVersion, 3);
   assert.equal(config.armed, false);
@@ -220,7 +222,7 @@ test('host router separates runtime instances and their extension registries', a
   assert.equal(getHostRouter(host).entries.size, 0);
 });
 
-test('CLI migrate and v1 backup format are available', async (t) => {
+test('CLI migrate and v3 backup format are available', async (t) => {
   const root = await tmp('wings-v2-cli-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: false }));
@@ -232,6 +234,9 @@ test('CLI migrate and v1 backup format are available', async (t) => {
   assert.equal(readWingsConfig(root).config.schemaVersion, 3);
   const out = path.join(root, 'rollback.json');
   const backup = spawnSync(process.execPath, [BIN, 'backup', '--root', root, '--out', out, '--format-version', '1'], { encoding: 'utf8' });
-  assert.equal(backup.status, 0, backup.stderr);
-  assert.equal(JSON.parse(await fs.readFile(out, 'utf8')).version, 1);
+  assert.notEqual(backup.status, 0);
+  assert.match(backup.stderr, /format-version 1 is no longer supported|only version 3/);
+  const backupV3 = spawnSync(process.execPath, [BIN, 'backup', '--root', root, '--out', out], { encoding: 'utf8' });
+  assert.equal(backupV3.status, 0, backupV3.stderr);
+  assert.equal(JSON.parse(await fs.readFile(out, 'utf8')).version, 3);
 });

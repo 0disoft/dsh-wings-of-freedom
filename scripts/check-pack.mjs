@@ -31,6 +31,7 @@ const required = [
   'bin/kernel.js',
   'lib/gate.js',
   'lib/command.js',
+  'lib/store-v2.js',
   'prompts/README.md',
   'docs/extending.md',
   'docs/upgrading.md',

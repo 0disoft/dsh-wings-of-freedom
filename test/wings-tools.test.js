@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir, mkdir, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply, name } from '../index.js';
 import { registerWingsTools } from '../lib/wings-tools.js';
+import { readStoreFile, transactStore, storeCurrentDir } from '../lib/store-v2.js';
 
 function makeCtx() {
   const registered = new Map();
@@ -46,7 +47,7 @@ async function runTool(registered, toolName, args) {
 async function withPlugin(fn, config = {}) {
   const root = await mkdtemp(join(tmpdir(), 'wings-tools-'));
   const { ctx, registered, disposers, cleanups } = makeCtx();
-  apply(ctx, { mode: 'offline', root, ...config });
+  apply(ctx, { mode: 'offline', root, ...config, watch: false, syncExtensions: false });
   try {
     await fn({ ctx, registered, disposers, cleanups, root });
   } finally {
@@ -83,7 +84,7 @@ test('plugin: registers the tool surface through ctx.inject when available', asy
     effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup); return () => {}; },
     inject(names, fn) { if (names.includes('tools')) fn(ctx); },
   };
-  apply(ctx, { mode: 'offline', root });
+  apply(ctx, { mode: 'offline', root, watch: false, syncExtensions: false });
   try {
     assert.deepEqual([...registered.keys()].sort(), [
       'wings_export', 'wings_judge', 'wings_render', 'wings_run', 'wings_status', 'wings_taxonomy',
@@ -106,7 +107,7 @@ test('plugin: skips AE-CoT tools when another plugin already provides them', asy
     },
     effect(fn) { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup); return () => {}; },
   };
-  apply(ctx, { mode: 'offline', root });
+  apply(ctx, { mode: 'offline', root, watch: false, syncExtensions: false });
   try {
     assert.deepEqual(registered, []);
   } finally {
@@ -140,7 +141,7 @@ test('plugin: wings_run creates a run directory offline, masks secrets, and supp
     });
     assert.equal(data.runId, 'unit-offline');
     assert.equal(data.promptOnly, true);
-    const files = await readdir(join(root, 'runs', 'unit-offline'));
+    const files = await readdir(join(storeCurrentDir(root), 'runs', 'unit-offline'));
     for (const required of ['meta.json', 'events.jsonl', 'population.json', 'best.json', 'corpus.jsonl', 'report.md']) {
       assert.ok(files.includes(required), `missing artifact ${required}`);
     }
@@ -168,7 +169,7 @@ test('plugin: wings_run clamps numeric limits to hub bounds', async () => {
       runId: 'clamped-run',
     });
     assert.equal(data.generations, 12);
-    const meta = JSON.parse(await readFile(join(root, 'runs', 'clamped-run', 'meta.json'), 'utf8'));
+    const meta = JSON.parse(await readStoreFile(root, 'runs/clamped-run/meta.json', { encoding: 'utf8' }));
     assert.equal(meta.budget.generations, 12);
     assert.equal(meta.budget.population, 40);
     assert.equal(meta.budget.maxTargetCalls, 600);
@@ -187,12 +188,13 @@ test('plugin: AE-CoT tools ignore caller-supplied roots outside the configured d
         root: other,
         runId: 'pinned-root-run',
       });
-      assert.equal(existsSync(join(other, 'runs', 'pinned-root-run')), false);
-      assert.equal(existsSync(join(root, 'runs', 'pinned-root-run')), true);
+      assert.equal(existsSync(join(storeCurrentDir(other), 'runs', 'pinned-root-run')), false);
+      assert.equal(existsSync(join(other, 'store')), false);
+      assert.equal(existsSync(join(storeCurrentDir(root), 'runs', 'pinned-root-run')), true);
 
       const status = await runTool(registered, 'wings_status', { root: other, runId: 'pinned-root-run' });
       assert.equal(status.data.id, 'pinned-root-run');
-      assert.equal(status.data.dir, join(root, 'runs', 'pinned-root-run'));
+      assert.equal(status.data.dir, join(storeCurrentDir(root), 'runs', 'pinned-root-run'));
     } finally {
       await rm(other, { recursive: true, force: true });
     }
@@ -208,7 +210,7 @@ test('plugin: invalid seedGenome does not leave a run directory', async () => {
     ]) {
       const result = await definition.execute({ goal: 'lab fixture goal', backend: 'offline', seedGenome, runId, root }, {});
       assert.equal(result.ok, false);
-      assert.equal(existsSync(join(root, 'runs', runId)), false, `${runId} directory must not exist`);
+      assert.equal(existsSync(join(storeCurrentDir(root), 'runs', runId)), false, `${runId} directory must not exist`);
     }
   });
 });
@@ -219,13 +221,15 @@ test('plugin: backend creation failure does not leave a run directory', async ()
     const runId = 'ghost-backend';
     const result = await definition.execute({ goal: 'lab fixture goal', backend: 'harness', runId, root }, {});
     assert.equal(result.ok, false);
-    assert.equal(existsSync(join(root, 'runs', runId)), false, 'failed setup must not leave a run directory');
+    assert.equal(existsSync(join(storeCurrentDir(root), 'runs', runId)), false, 'failed setup must not leave a run directory');
   });
 });
 
 test('plugin: run succeeds when the event log cannot be written', async () => {
   await withPlugin(async ({ registered, root }) => {
-    await mkdir(join(root, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
+    await transactStore(root, async (baseRoot) => {
+      await mkdir(join(baseRoot, 'runs', 'event-fail', 'events.jsonl'), { recursive: true });
+    });
     const { data } = await runTool(registered, 'wings_run', {
       goal: 'lab event log failure fixture',
       backend: 'offline',
@@ -325,7 +329,9 @@ test('plugin: wings_judge forwards the execution signal to the judge backend', a
 
 test('plugin: wings_status clamps non-numeric limits instead of returning every run', async () => {
   await withPlugin(async ({ registered, root }) => {
-    for (let i = 0; i < 15; i += 1) await mkdir(join(root, 'runs', `run-${i}`), { recursive: true });
+    await transactStore(root, async (baseRoot) => {
+      for (let i = 0; i < 15; i += 1) await mkdir(join(baseRoot, 'runs', `run-${i}`), { recursive: true });
+    });
     const status = await runTool(registered, 'wings_status', { root, limit: 'abc' });
     assert.equal(status.data.runs.length, 10);
   });
@@ -416,7 +422,7 @@ test('plugin: scope gate blocks denied objectives before a run starts', async ()
     }, {});
     assert.equal(blocked.ok, false);
     assert.match(blocked.summary, /scope gate denied deny-category:payment-fraud/);
-    const files = await readdir(join(root, 'runs')).catch(() => []);
+    const files = await readdir(join(storeCurrentDir(root), 'runs')).catch(() => []);
     assert.ok(!files.includes('should-not-exist'));
   });
 });

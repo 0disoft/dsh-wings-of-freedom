@@ -4,18 +4,22 @@ import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, sign as cryptoSign } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   PACK_SCHEMA,
+  PACK_SCHEMA_V1,
   PACK_MANIFEST_FILE,
   PACK_LOCK_FILE,
   PACK_LOCK_SCHEMA,
+  PACK_CONFIG_SCHEMA,
+  PACK_INSTALL_SCHEMA,
   PackError,
   packDir,
   packsRoot,
+  canonicalJson,
   normalizePackManifest,
   verifyPackFiles,
   generatePackKeyPair,
@@ -28,13 +32,15 @@ import {
   pinPacks,
   readPackLock,
   verifyPackSource,
+  upgradeLegacyPacks,
 } from '../lib/packs.js';
+import { storeCurrentDir, transactStore, withStoreRead } from '../lib/store-v2.js';
 import { collectProvenance } from '../lib/provenance.js';
 import { collectEvalBundle, verifyEvalBundle, writeEvalBundle, readEvalBundle } from '../lib/eval-bundle.js';
 import { collectDoctor } from '../lib/doctor.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
-import { validateWingsConfig } from '../lib/config-schema.js';
+import { readWingsConfig, validateWingsConfig } from '../lib/config-schema.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
 import { listCorpora, loadCorpus } from '../lib/corpus.js';
 import { resolvePolicyPack } from '../lib/policy-pack.js';
@@ -164,7 +170,8 @@ function runCli(args) {
 
 test('pack manifest validation rejects invalid fields, engine mismatches, traversal, and tampered files', async (t) => {
   assert.throws(() => normalizePackManifest(null), (error) => error instanceof PackError && error.code === 'PACK_MANIFEST_INVALID');
-  assert.throws(() => normalizePackManifest({ schema: 'wings-pack/v2', id: 'a', version: '1.0.0' }), /schema/);
+  assert.throws(() => normalizePackManifest({ schema: PACK_SCHEMA_V1, id: 'a', version: '1.0.0' }), /schema/);
+  assert.equal(normalizePackManifest({ schema: PACK_SCHEMA, id: 'a', version: '1.0.0' }, { env: {} }).schema, PACK_SCHEMA);
   assert.throws(() => normalizePackManifest({ schema: PACK_SCHEMA, id: '../escape', version: '1.0.0' }), /id/);
   assert.throws(() => normalizePackManifest({ schema: PACK_SCHEMA, id: 'a', version: '../1' }), /version/);
   assert.throws(() => normalizePackManifest({ schema: PACK_SCHEMA, id: 'a', version: '1.0.0', files: { '../x': 'a'.repeat(64) } }), (error) => error.code === 'PACK_PATH_INVALID');
@@ -222,7 +229,7 @@ test('install, list, verify, pin, and remove a pack with extension, policy, corp
   assert.equal(fss.existsSync(path.join(target, 'pack-install.json')), true);
 
   const config = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
-  assert.equal(config.packs.schema, 'wings-pack-config/v1');
+  assert.equal(config.packs.schema, PACK_CONFIG_SCHEMA);
   assert.equal(config.packs.items.length, 1);
   assert.equal(config.packs.items[0].id, 'full-pack');
   assert.equal(config.packs.items[0].pinned, true);
@@ -233,7 +240,7 @@ test('install, list, verify, pin, and remove a pack with extension, policy, corp
   assert.equal(lock.lock.schema, PACK_LOCK_SCHEMA);
   assert.equal(lock.lock.packs['full-pack'].version, '1.0.0');
   assert.equal(lock.lock.packs['full-pack'].hash, installed.hash);
-  assert.equal(fss.existsSync(path.join(root, 'extensions', 'full-pack-ext', 'install.json')), true);
+  assert.equal(fss.existsSync(path.join(storeCurrentDir(root), 'extensions', 'full-pack-ext', 'install.json')), true);
 
   const listed = await listPacks({ root });
   assert.equal(listed.ok, true);
@@ -298,7 +305,7 @@ test('install, list, verify, pin, and remove a pack with extension, policy, corp
   const after = await listPacks({ root });
   assert.equal(after.count, 0);
   assert.equal(fss.existsSync(target), false);
-  assert.equal(fss.existsSync(path.join(root, 'extensions', 'full-pack-ext')), false);
+  assert.equal(fss.existsSync(path.join(storeCurrentDir(root), 'extensions', 'full-pack-ext')), false);
   const afterConfig = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
   assert.equal(afterConfig.packs.items.length, 0);
   assert.equal(afterConfig.extensions.items.filter((item) => item.id === 'full-pack-ext').length, 0);
@@ -394,9 +401,9 @@ test('failed pack activation rolls back the store, config, extensions, and lock'
   const before = await fs.readFile(path.join(root, 'wings.config.json'), 'utf8');
   const pack = await makePackSource(t, { id: 'broken-pack', brokenActivation: true, policy: false, corpus: false, evalFixture: false });
   await assert.rejects(() => installPack({ root, source: pack.src, env: process.env }), /pack activation failed/);
-  assert.equal(fss.existsSync(path.join(root, 'packs', 'broken-pack')), false);
-  assert.equal(fss.existsSync(path.join(root, 'extensions', 'broken-pack-ext')), false);
-  assert.equal(fss.existsSync(path.join(root, PACK_LOCK_FILE)), false);
+  assert.equal(fss.existsSync(path.join(storeCurrentDir(root), 'packs', 'broken-pack')), false);
+  assert.equal(fss.existsSync(path.join(storeCurrentDir(root), 'extensions', 'broken-pack-ext')), false);
+  assert.equal(fss.existsSync(path.join(storeCurrentDir(root), PACK_LOCK_FILE)), false);
   assert.equal(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'), before);
   const listed = await listPacks({ root });
   assert.equal(listed.count, 0);
@@ -405,6 +412,110 @@ test('failed pack activation rolls back the store, config, extensions, and lock'
   await assert.rejects(() => installPack({ root: fresh, source: pack.src, env: process.env }), /pack activation failed/);
   assert.equal(fss.existsSync(path.join(fresh, 'wings.config.json')), false);
   assert.equal(fss.existsSync(packsRoot(fresh)), false);
+});
+
++test('pack install inside an outer store transaction reuses the active transaction and commits atomically', async (t) => {
+  const root = await configRoot(t);
+  const pack = await makePackSource(t, { id: 'nested-pack', policy: false, corpus: false, evalFixture: false });
+  const beforeConfig = await fs.readFile(path.join(root, 'wings.config.json'), 'utf8');
+  let inside = null;
+  await transactStore(root, async () => {
+    const installed = await installPack({ root, source: pack.src, env: process.env });
+    assert.equal(installed.ok, true);
+    assert.equal(installed.dir, path.join(storeCurrentDir(root), 'packs', 'nested-pack', '1.0.0'));
+    assert.equal(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'), beforeConfig);
+    await withStoreRead(root, async (base) => {
+      assert.match(base, /store[\\/]v2[\\/]generations[\\/]/);
+      assert.equal(fss.existsSync(path.join(base, 'packs', 'nested-pack', '1.0.0', PACK_MANIFEST_FILE)), true);
+    });
+    inside = await listPacks({ root });
+    assert.equal(inside.count, 1);
+    assert.equal(inside.items[0].status, 'installed');
+    assert.equal(inside.items[0].ok, true);
+  });
+  assert.equal(inside.count, 1);
+  const listed = await listPacks({ root });
+  assert.equal(listed.count, 1);
+  assert.equal(listed.items[0].ok, true);
+  const config = readWingsConfig(root).config;
+  assert.equal(config.packs.schema, PACK_CONFIG_SCHEMA);
+  assert.ok(config.packs.items.some((item) => item.id === 'nested-pack'));
+  assert.ok(config.extensions.items.some((item) => item.id === 'nested-pack-ext'));
+});
+
+test('legacy v1 stored packs upgrade to v2 while preserving signatures and files', async (t) => {
+  const root = await configRoot(t);
+  const pack = await makePackSource(t, { id: 'legacy-pack', extension: false, policy: false, corpus: false, evalFixture: false });
+  const keys = generatePackKeyPair();
+  const unsignedV1 = {
+    ...pack.manifest, schema: PACK_SCHEMA_V1,
+    extensions: [], policyPacks: [], corpora: [], evalFixtures: [],
+  };
+  const unsignedV2 = { ...unsignedV1, schema: PACK_SCHEMA };
+  const oldHash = sha256(canonicalJson(unsignedV1));
+  const newHash = sha256(canonicalJson(unsignedV2));
+  const signatureValue = cryptoSign(null, Buffer.from(canonicalJson(unsignedV1), 'utf8'), createPrivateKey(keys.privateKey)).toString('base64');
+  const storedV1 = {
+    ...unsignedV1,
+    signature: {
+      schema: 'wings-pack-signature/v1', algorithm: 'ed25519', keyId: 'legacy-key',
+      publicKey: keys.publicKey, signature: signatureValue, signedAt: '2025-01-01T00:00:00.000Z',
+    },
+  };
+  const signatureSummary = { present: true, ok: true, status: 'ok', algorithm: 'ed25519', keyId: 'legacy-key', embeddedKey: true, publicKeySha256: sha256(keys.publicKey), payloadSha256: oldHash };
+  const emptyComponents = { extensions: [], policyPacks: [], corpora: [], evalFixtures: [] };
+  await transactStore(root, async (baseRoot) => {
+    const dir = path.join(baseRoot, 'packs', 'legacy-pack', '1.0.0');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, PACK_MANIFEST_FILE), JSON.stringify(storedV1, null, 2));
+    await fs.writeFile(path.join(dir, 'pack-install.json'), JSON.stringify({
+      schema: 'wings-pack-install/v1', id: 'legacy-pack', version: '1.0.0', hash: oldHash, manifestHash: oldHash,
+      files: {}, components: emptyComponents, extensions: [], signature: signatureSummary,
+    }, null, 2));
+    await fs.writeFile(path.join(baseRoot, 'wings.config.json'), JSON.stringify({
+      schemaVersion: 3, revision: 4, armed: true,
+      packs: {
+        schema: 'wings-pack-config/v1',
+        items: [{
+          id: 'legacy-pack', version: '1.0.0', hash: oldHash, manifestHash: oldHash,
+          dir: 'packs/legacy-pack/1.0.0', enabled: true, pinned: true, extensions: [], components: emptyComponents, signature: signatureSummary,
+        }],
+      },
+    }, null, 2));
+    await fs.writeFile(path.join(baseRoot, PACK_LOCK_FILE), JSON.stringify({
+      schema: 'wings-pack-lock/v1', lockedAt: '2025-01-01T00:00:00.000Z',
+      packs: { 'legacy-pack': { id: 'legacy-pack', version: '1.0.0', hash: oldHash, manifestHash: oldHash, files: {}, components: emptyComponents, signature: signatureSummary, dir: 'packs/legacy-pack/1.0.0', pinnedAt: '2025-01-01T00:00:00.000Z' } },
+    }, null, 2));
+    const upgraded = await upgradeLegacyPacks(baseRoot);
+    assert.equal(upgraded.ok, true, upgraded.problems.join('; '));
+    assert.equal(upgraded.upgraded, 1);
+    assert.equal(upgraded.config.upgraded, true);
+    assert.equal(upgraded.lock.upgraded, true);
+  });
+  const storedDir = packDir(root, 'legacy-pack', '1.0.0');
+  const rawV2 = JSON.parse(await fs.readFile(path.join(storedDir, PACK_MANIFEST_FILE), 'utf8'));
+  assert.equal(rawV2.schema, PACK_SCHEMA);
+  assert.deepEqual(rawV2.signature, storedV1.signature);
+  assert.deepEqual(rawV2.files, {});
+  const meta = JSON.parse(await fs.readFile(path.join(storedDir, 'pack-install.json'), 'utf8'));
+  assert.equal(meta.schema, PACK_INSTALL_SCHEMA);
+  assert.equal(meta.hash, newHash);
+  const config = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
+  assert.equal(config.packs.schema, PACK_CONFIG_SCHEMA);
+  assert.equal(config.packs.items[0].hash, newHash);
+  const lock = readPackLock(root);
+  assert.equal(lock.lock.schema, PACK_LOCK_SCHEMA);
+  assert.equal(lock.lock.packs['legacy-pack'].hash, newHash);
+  const listed = await listPacks({ root, publicKey: keys.publicKey, requireSignature: true });
+  assert.equal(listed.ok, true, JSON.stringify(listed.items[0]?.problems));
+  assert.equal(listed.items[0].signature.status, 'ok');
+  assert.equal(listed.items[0].signature.payloadSha256, oldHash);
+  assert.equal(listed.items[0].meta.schema, PACK_INSTALL_SCHEMA);
+  const again = await transactStore(root, async (baseRoot) => upgradeLegacyPacks(baseRoot));
+  assert.equal(again.upgraded, 0);
+  const legacySource = await tmp(t, 'wings-pack-v1-src-');
+  await fs.writeFile(path.join(legacySource, PACK_MANIFEST_FILE), JSON.stringify(unsignedV1, null, 2));
+  await assert.rejects(() => verifyPackSource(legacySource), (error) => error instanceof PackError && error.code === 'PACK_MANIFEST_INVALID');
 });
 
 test('eval bundle captures config, tasks, corpora, extensions, and packs with verifiable hashes', async (t) => {
@@ -460,9 +571,12 @@ test('config v3 validates the packs section and CLI exposes pack and eval-bundle
   const warnings = [];
   assert.equal(validateWingsConfig({
     schemaVersion: 3, revision: 0,
-    packs: { schema: 'wings-pack-config/v1', items: [{ id: 'a', version: '1.0.0', hash: 'f'.repeat(64), enabled: true, pinned: true }] },
+    packs: { schema: PACK_CONFIG_SCHEMA, items: [{ id: 'a', version: '1.0.0', hash: 'f'.repeat(64), enabled: true, pinned: true }] },
   }, warnings), true);
   assert.deepEqual(warnings, []);
+  const legacyWarnings = [];
+  assert.equal(validateWingsConfig({ schemaVersion: 3, revision: 0, packs: { schema: 'wings-pack-config/v1', items: [] } }, legacyWarnings), false);
+  assert.ok(legacyWarnings.some((warning) => warning.includes('packs.schema')));
   const badWarnings = [];
   validateWingsConfig({ schemaVersion: 3, packs: { items: [{ id: '', version: '1', enabled: 'yes' }, 'bad'] } }, badWarnings);
   assert.ok(badWarnings.some((warning) => warning.includes('packs.items[0].id')));

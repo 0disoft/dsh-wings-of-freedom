@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { AUDIT_DEFAULTS, createAuditLog, readAuditLog, resolveAuditConfig } from '../lib/audit.js';
+import { AUDIT_DEFAULTS, auditLogPath, auditScopeDir, createAuditLog, readAuditLog, resolveAuditConfig } from '../lib/audit.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { collectEffectiveConfig } from '../lib/config.js';
+import { seedStore } from '../scripts/test-store-fixture.mjs';
 
 async function tmp(prefix) {
   return fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -63,7 +64,7 @@ test('audit writer redacts goals by hash, omission, or not at all', async (t) =>
   const hashed = createAuditLog({ root, config: { ...baseConfig, redactGoal: 'hash' } });
   await hashed.write('gate-audit.jsonl', { goal: 'SECRET GOAL', allow: true });
   await hashed.flush();
-  const hashLine = JSON.parse((await fs.readFile(path.join(root, 'gate-audit.jsonl'), 'utf8')).trim());
+  const hashLine = JSON.parse((await fs.readFile(auditLogPath(root, 'gate-audit.jsonl'), 'utf8')).trim());
   assert.equal(hashLine.goal, hashOf('SECRET GOAL'));
   assert.equal(hashLine.allow, true);
   assert.ok(hashLine.at);
@@ -71,20 +72,20 @@ test('audit writer redacts goals by hash, omission, or not at all', async (t) =>
   const omitted = createAuditLog({ root, config: { ...baseConfig, redactGoal: 'omit' } });
   await omitted.write('live-requests.jsonl', { goal: 'SECRET GOAL', model: 'm' });
   await omitted.flush();
-  const omitLine = JSON.parse((await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8')).trim());
+  const omitLine = JSON.parse((await fs.readFile(auditLogPath(root, 'live-requests.jsonl'), 'utf8')).trim());
   assert.equal(Object.hasOwn(omitLine, 'goal'), false);
   assert.equal(omitLine.model, 'm');
 
   const none = createAuditLog({ root, config: { ...baseConfig, redactGoal: false } });
   await none.write('live-requests.jsonl', { goal: 'SECRET GOAL', model: 'm2' });
   await none.flush();
-  const lines = (await fs.readFile(path.join(root, 'live-requests.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  const lines = (await fs.readFile(auditLogPath(root, 'live-requests.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(lines.at(-1).goal, 'SECRET GOAL');
 
   const disabled = createAuditLog({ root, config: { ...baseConfig, enabled: false } });
   await disabled.write('gate-audit.jsonl', { goal: 'ignored' });
   await disabled.flush();
-  const gateLines = (await fs.readFile(path.join(root, 'gate-audit.jsonl'), 'utf8')).trim().split('\n');
+  const gateLines = (await fs.readFile(auditLogPath(root, 'gate-audit.jsonl'), 'utf8')).trim().split('\n');
   assert.equal(gateLines.length, 1);
 });
 
@@ -95,21 +96,21 @@ test('audit writer rotates by size, keeps maxFiles, and prunes old rotations', a
   const writer = createAuditLog({ root, config });
   for (let i = 0; i < 12; i += 1) await writer.write('live-requests.jsonl', { goal: `goal-${i}`, model: 'm' });
   await writer.flush();
-  const dir = await fs.readdir(root);
+  const dir = await fs.readdir(auditScopeDir(root));
   assert.ok(dir.includes('live-requests.jsonl'));
   assert.ok(dir.includes('live-requests.jsonl.1'));
   assert.ok(dir.includes('live-requests.jsonl.2'));
   assert.equal(dir.includes('live-requests.jsonl.3'), false);
-  const baseStat = await fs.stat(path.join(root, 'live-requests.jsonl'));
+  const baseStat = await fs.stat(auditLogPath(root, 'live-requests.jsonl'));
   assert.ok(baseStat.size <= 140);
   if (process.platform !== 'win32') assert.equal(baseStat.mode & 0o777, 0o600);
 
   const old = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
-  await fs.utimes(path.join(root, 'live-requests.jsonl.1'), old, old);
+  await fs.utimes(auditLogPath(root, 'live-requests.jsonl.1'), old, old);
   const pruner = createAuditLog({ root, config: { ...config, maxBytes: 1024 * 1024, retentionDays: 1 } });
   await pruner.write('live-requests.jsonl', { goal: 'fresh', model: 'm' });
   await pruner.flush();
-  const after = await fs.readdir(root).catch(() => []);
+  const after = await fs.readdir(auditScopeDir(root)).catch(() => []);
   assert.equal(after.includes('live-requests.jsonl.1'), false);
 });
 
@@ -132,8 +133,10 @@ test('audit writer reports write failures through the logger', async (t) => {
 test('readAuditLog reads newest-first across rotations with pagination', async (t) => {
   const root = await tmp('wings-audit-read-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'gate-audit.jsonl.1'), `${JSON.stringify({ id: 1 })}\n${JSON.stringify({ id: 2 })}\n`, 'utf8');
-  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${JSON.stringify({ id: 3 })}\n{broken\n${JSON.stringify({ id: 4 })}\n`, 'utf8');
+  await seedStore(root, {
+    'audit/gate-audit.jsonl.1': `${JSON.stringify({ id: 1 })}\n${JSON.stringify({ id: 2 })}\n`,
+    'audit/gate-audit.jsonl': `${JSON.stringify({ id: 3 })}\n{broken\n${JSON.stringify({ id: 4 })}\n`,
+  });
   const page = await readAuditLog(root, { log: 'gate', limit: 2, offset: 0 });
   assert.equal(page.log, 'gate-audit.jsonl');
   assert.deepEqual(page.items.map((item) => item.id), [4, 3]);
@@ -149,9 +152,9 @@ test('readAuditLog honors the bundle audit.maxFiles over the default', async (t)
   const root = await tmp('wings-audit-maxfiles-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   for (let i = 1; i <= 5; i += 1) {
-    await fs.writeFile(path.join(root, `gate-audit.jsonl.${i}`), `${JSON.stringify({ id: 6 - i })}\n`, 'utf8');
+    await seedStore(root, { [`audit/gate-audit.jsonl.${i}`]: `${JSON.stringify({ id: 6 - i })}\n` });
   }
-  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${JSON.stringify({ id: 6 })}\n`, 'utf8');
+  await seedStore(root, { 'audit/gate-audit.jsonl': `${JSON.stringify({ id: 6 })}\n` });
   const defaults = await readAuditLog(root, { log: 'gate', limit: 100 });
   assert.deepEqual(defaults.items.map((item) => item.id), [6, 5, 4, 3]);
   const configured = await readAuditLog(root, { log: 'gate', limit: 100, audit: { maxFiles: 5 } });
@@ -166,7 +169,7 @@ test('readAuditLog applies query, model, level, status, and time filters', async
     { at: '2026-12-25T01:00:00.000Z', requestId: 'b', model: 'beta', level: 'standard', allow: true },
     { at: '2026-12-25T02:00:00.000Z', requestId: 'c', model: 'beta', level: 'max', mode: 'refusal-retry', recovered: false },
   ];
-  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
+  await seedStore(root, { 'audit/gate-audit.jsonl': `${rows.map((row) => JSON.stringify(row)).join('\n')}\n` });
   assert.deepEqual((await readAuditLog(root, { log: 'gate', model: 'beta' })).items.map((row) => row.requestId), ['c', 'b']);
   assert.deepEqual((await readAuditLog(root, { log: 'gate', level: 'max' })).items.map((row) => row.requestId), ['c', 'a']);
   assert.deepEqual((await readAuditLog(root, { log: 'gate', status: 'denied' })).items.map((row) => row.requestId), ['a']);
@@ -241,7 +244,7 @@ test('live transport stays silent when audit is disabled', async (t) => {
 test('panel route exposes paginated audit rows for the owner', async (t) => {
   const root = await tmp('wings-audit-route-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.writeFile(path.join(root, 'gate-audit.jsonl'), `${JSON.stringify({ debug: 'matched', requestId: 'abc' })}\n${JSON.stringify({ debug: 'not-matched', requestId: 'def' })}\n`, 'utf8');
+  await seedStore(root, { 'audit/gate-audit.jsonl': `${JSON.stringify({ debug: 'matched', requestId: 'abc' })}\n${JSON.stringify({ debug: 'not-matched', requestId: 'def' })}\n` });
   const routes = attachRoutes({ get: () => null }, {
     base: { mode: 'offline', audit: false },
     resolveRoot: () => root,

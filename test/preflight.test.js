@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 import { collectPreflight, findLegacyExtensionInstalls } from '../lib/preflight.js';
 import { TESTED_NODE_MAJORS, SUPPORTED_DSH_VERSIONS } from '../lib/support.js';
+import { INDEX_VERSION } from '../lib/index-file.js';
+import { RUN_SCHEMA_VERSION } from '../lib/store.js';
+import { seedStore, storeDataPath } from '../scripts/test-store-fixture.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(rootDir, 'bin', 'wings.js');
@@ -33,6 +36,7 @@ test('preflight passes a fresh, supported root and reports skipped profile check
   assert.deepEqual(report.target.testedNodeMajors, [...TESTED_NODE_MAJORS]);
   assert.deepEqual(report.target.supportedDsh, [...SUPPORTED_DSH_VERSIONS]);
   assert.ok(report.next.some((item) => item.includes('backup')));
+  assert.equal(await fs.stat(path.join(root, 'store')).then(() => true, () => false), false);
 });
 
 test('preflight warns for untested host, config errors, and profile problems', async (t) => {
@@ -54,23 +58,64 @@ test('preflight warns for untested host, config errors, and profile problems', a
   assert.equal(levels(noVersion).host, 'warn');
 });
 
-test('preflight warns on lazy data indexes and fails on newer data schemas', async (t) => {
+test('preflight reads run/profile indexes from Store v2 generation and fails on newer data schemas', async (t) => {
   const root = await tmp('wings-preflight-data-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.mkdir(path.join(root, 'runs', 'run-a'), { recursive: true });
-  await fs.writeFile(path.join(root, 'runs', 'run-a', 'best.json'), JSON.stringify({ goal: 'old run', best: { score: 3 } }));
+  await seedStore(root, {
+    'runs/run-a/best.json': JSON.stringify({ goal: 'old run', best: { score: 3 } }),
+    'runs/run-a/meta.json': JSON.stringify({ goal: 'old run', schemaVersion: RUN_SCHEMA_VERSION }),
+  });
   const warn = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
   assert.equal(levels(warn)['data-runs'], 'warn');
+  assert.match(warn.checks.find((check) => check.id === 'data-runs').detail, /store generation/);
+  assert.equal(levels(warn).store, 'ok');
   assert.equal(warn.ok, true);
-  await fs.writeFile(path.join(root, 'runs-index.json'), JSON.stringify({ version: 1, entries: { 'run-a': { schemaVersion: 99, finished: true } } }));
+  await seedStore(root, {
+    'runs-index.json': JSON.stringify({ version: INDEX_VERSION, entries: { 'run-a': { schemaVersion: RUN_SCHEMA_VERSION + 1, finished: true } } }),
+  });
   const newerRun = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
   assert.equal(levels(newerRun)['data-runs'], 'fail');
+  assert.match(newerRun.checks.find((check) => check.id === 'data-runs').detail, /store generation/);
   assert.equal(newerRun.ok, false);
-  await fs.writeFile(path.join(root, 'runs-index.json'), JSON.stringify({ version: 1, entries: {} }));
-  await fs.writeFile(path.join(root, 'profiles-index.json'), JSON.stringify({ version: 99, entries: {} }));
+  await seedStore(root, {
+    'runs-index.json': JSON.stringify({ version: INDEX_VERSION, entries: { 'run-a': { schemaVersion: RUN_SCHEMA_VERSION, finished: true } } }),
+    'profiles-index.json': JSON.stringify({ version: INDEX_VERSION + 1, entries: {} }),
+  });
   const newerProfile = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
   assert.equal(levels(newerProfile)['data-profiles'], 'fail');
   assert.equal(newerProfile.ok, false);
+  assert.match(newerProfile.checks.find((check) => check.id === 'data-profiles').detail, /store generation/);
+});
+
+test('preflight verifies Store v2 manifest hashes and reports tampered generations', async (t) => {
+  const root = await tmp('wings-preflight-tamper-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await seedStore(root, { 'prompts/custom.md': '# custom prompt\n', 'runs/run-a/best.json': JSON.stringify({ best: { score: 4 } }) });
+  const clean = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(clean).store, 'ok');
+  assert.match(clean.checks.find((check) => check.id === 'store').detail, /verified/);
+  assert.equal(clean.ok, true);
+  await fs.writeFile(storeDataPath(root, 'prompts/custom.md'), '# tampered\n', 'utf8');
+  const tampered = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(tampered).store, 'fail');
+  assert.equal(tampered.ok, false);
+  assert.match(tampered.checks.find((check) => check.id === 'store').detail, /prompts\/custom\.md.*mismatch/);
+  assert.ok(tampered.next.some((item) => /verify-store/.test(item)));
+});
+
+test('preflight keeps legacy root diagnostics read-only when the store manifest is absent', async (t) => {
+  const root = await tmp('wings-preflight-legacy-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'runs', 'run-a'), { recursive: true });
+  await fs.writeFile(path.join(root, 'runs', 'run-a', 'best.json'), JSON.stringify({ goal: 'legacy run', best: { score: 3 } }));
+  await fs.writeFile(path.join(root, 'runs-index.json'), JSON.stringify({ version: INDEX_VERSION, entries: { 'run-a': { schemaVersion: RUN_SCHEMA_VERSION + 1, finished: true } } }));
+  const report = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(report).store, 'warn');
+  assert.match(report.checks.find((check) => check.id === 'store').detail, /legacy root data is diagnostic only/);
+  assert.equal(levels(report)['data-runs'], 'fail');
+  assert.match(report.checks.find((check) => check.id === 'data-runs').detail, /legacy root diagnostic/);
+  assert.equal(report.ok, false);
+  assert.equal(await fs.stat(path.join(root, 'store')).then(() => true, () => false), false);
 });
 
 test('preflight fails when the data root is a file or parent is not writable', async (t) => {
@@ -116,6 +161,19 @@ test('preflight fails legacy extension installs with v2 reinstall guidance', asy
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const fresh = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
   assert.equal(levels(fresh)['extension-contract'], 'ok');
+  const currentDir = path.join(root, 'extensions', 'v3-ext');
+  await fs.mkdir(currentDir, { recursive: true });
+  await fs.writeFile(path.join(currentDir, 'manifest.json'), JSON.stringify({
+    schema: 'wings-extension/v2', id: 'v3-ext', version: '1.0.0', engines: { wings: '>=1.9.0 <3.0.0' },
+    capabilities: [], entry: 'index.mjs',
+  }));
+  await fs.writeFile(path.join(currentDir, 'install.json'), JSON.stringify({
+    schema: 'wings-extension-install/v3', id: 'v3-ext', version: '1.0.0', configHash: 'abc',
+  }));
+  const currentReport = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
+  assert.equal(levels(currentReport)['extension-contract'], 'ok');
+  assert.deepEqual(findLegacyExtensionInstalls(root), []);
+
   const v2Dir = path.join(root, 'extensions', 'v2-ext');
   await fs.mkdir(v2Dir, { recursive: true });
   await fs.writeFile(path.join(v2Dir, 'manifest.json'), JSON.stringify({
@@ -125,9 +183,10 @@ test('preflight fails legacy extension installs with v2 reinstall guidance', asy
   await fs.writeFile(path.join(v2Dir, 'install.json'), JSON.stringify({
     schema: 'wings-extension-install/v2', id: 'v2-ext', version: '1.0.0', configHash: 'abc',
   }));
+  assert.deepEqual(findLegacyExtensionInstalls(root).map((item) => item.id), ['v2-ext']);
   const v2Report = await collectPreflight({ root, pluginRoot: rootDir, env: { DSH_VERSION: '0.4.0-alpha.1' } });
-  assert.equal(levels(v2Report)['extension-contract'], 'ok');
-  assert.deepEqual(findLegacyExtensionInstalls(root), []);
+  assert.equal(levels(v2Report)['extension-contract'], 'fail');
+  await fs.rm(v2Dir, { recursive: true, force: true });
 
   const legacyDir = path.join(root, 'extensions', 'legacy-ext');
   await fs.mkdir(legacyDir, { recursive: true });
@@ -146,7 +205,7 @@ test('preflight fails legacy extension installs with v2 reinstall guidance', asy
   const detail = legacyReport.checks.find((check) => check.id === 'extension-contract').detail;
   assert.match(detail, /legacy-ext/);
   assert.match(detail, /wings-extension\/v2/);
-  assert.ok(legacyReport.next.some((item) => /wings-extension\/v2/.test(item) && /reinstall/.test(item)));
+  assert.ok(legacyReport.next.some((item) => /wings-extension\/v2|wings-extension-install/.test(item) && /reinstall|upgrade/.test(item)));
 });
 
 test('upgrade CLI reports WINGS_ROOT provenance instead of explicit', async (t) => {
