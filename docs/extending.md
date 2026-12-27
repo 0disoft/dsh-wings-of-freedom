@@ -35,6 +35,7 @@ Only the exports listed here are covered by the version policy below.
 | `lib/state/instances.js` | `INSTANCE_SCHEMA`, `INSTANCE_VERSION`, `readInstancePresence`, `writeInstancePresence`, `heartbeatInstance`, `removeInstancePresence`, `listInstancePresence` | `2` (`wings-instance/v2`) |
 | `lib/corpus.js` | `CORPUS_SCHEMA`, `CORPUS_VERSION`, `getCorpus`, `listCorpora`, `loadCorpus` | `1` |
 | `lib/jobs.js` | `JOB_SCHEMA`, `JOB_SCHEMA_VERSION`, `jobsRoot`, `newJobId`, `normalizeJobScope`, `createJobManager`, `JobError`, `pruneJobs` | follows package version |
+| `lib/eval-v2.js` | `EVAL_V2_SCHEMA`, `EVAL_V2_VERSION`, `EVAL_REGISTRY_SCHEMA`, `EVAL_SIGNATURE_SCHEMA`, `EvalV2Error`, `registerEvalTask`, `registerEvalCorpus`, `registerEvalBaseline`, `registerEvalArtifact`, `getEvalRegistryDocument`, `listEvalRegistry`, `verifyEvalRegistry`, `getRegisteredBaseline`, `verifyRegisteredBaseline`, `diffRegisteredBaselines`, `compareEvalMatrixToBaseline`, `signEvalV2Payload`, `verifyEvalV2Signature`, `toEvalV2Matrix`, `toEvalV2Report`, `toEvalV2Scenario`, `toEvalV2Baseline`, `runEvalV2Matrix` | `2` (`wings-eval/v2`, `wings-eval-registry/v2`) |
 | `examples/custom-extension.mjs` | `registerEchoProtocol`, `registerEchoBackend`, `activate` | example |
 
 Everything else under `lib/` is an internal implementation detail of Wing's
@@ -1066,7 +1067,10 @@ Run `node eval/export-bundle.mjs --out <file> [--root <data-root>] [--config <fi
 (or `npm run eval:bundle`, `dsh-wings eval-bundle`); verify with `--verify <file>`
 or `dsh-wings eval-bundle --verify <file>`. Verification recomputes config,
 task, corpus, extension, pack, and policy-pack hashes; it does not fetch
-external files or verify signatures.
+external files or verify signatures for v1 bundles. `--v2` / `--schema v2`
+emits `wings-eval/v2` bundles (including Store registry tasks, corpora,
+baselines, and artifact references); `verifyEvalBundleAuto` and
+`eval-bundle --verify` dispatch on `bundle.schema`.
 
 `lib/provenance.js` (`wings-provenance/v1`) reports package/kernel/config,
 policy pack, packs, and extensions without extension config secrets. Doctor,
@@ -1074,6 +1078,67 @@ preflight, `GET .../api/v2/eval/summary`, and matrix summaries/manifests include
 it. Loose components and existing evaluation fixtures are unchanged; rollback
 removes the optional `packs` config section or restores the prior config
 snapshot, and 1.8 ignores leftover `packs/` directories and lock files.
+
+## Evaluation v2 registry and baselines
+
+v2.2.0 adds `wings-eval/v2` documents and a content-addressed registry inside
+the active Store v2 generation:
+
+- `eval/registry.json` (`wings-eval-registry/v2`, `schemaVersion: 2`) stores
+  `tasks`, `corpora`, `baselines`, and `artifacts` entry arrays. Each entry
+  references an immutable canonical-JSON object at
+  `eval/objects/<aa>/<sha256>`; object bytes hash to the file name. Tasks and
+  corpora are keyed by `id@version`; baselines by `name@version`; artifacts by
+  generated or explicit `id`. Re-registering identical content is idempotent;
+  different content under the same key returns `EVAL_REGISTRY_VERSION_CONFLICT`
+  (409). All registry mutations run inside one Store v2 transaction.
+- `wings-eval/v2` documents carry `schema`, `schemaVersion: 2`, and `kind`:
+  `matrix`, `report`, `scenario`, `manifest`, `baseline`, `regression`,
+  `bundle`, `bundle-verify`, or `baseline-verify`. `toEvalV2Matrix`,
+  `toEvalV2Report`, and `toEvalV2Scenario` wrap existing v1 summaries without
+  changing v1 files. Baseline documents embed the redacted source document plus
+  `sourceSha256`; the registry entry stores `sourceSchema`, `sourceSha256`,
+  kernel version, provenance summary, and an optional Ed25519 signature over the
+  canonical baseline-document hash. Signature schema:
+  `wings-eval-signature/v2` (`algorithm: "ed25519"`, `keyId`, embedded
+  `publicKey`, `signature`, `payloadSha256`, `signedAt`). Use the same PEM
+  key files as `dsh-wings packs keygen`; pass `--sign-key`/`--public-key` on
+  the CLI. The HTTP API never accepts private keys.
+- `eval/matrix.mjs` accepts `evalV2: true` with `registryRoot` (CLI/API use
+  `dataRoot`): task files are auto-registered as content-addressed tasks,
+  entry fingerprints extend the v1 fingerprint with registered task/corpus
+  hashes (`evalV2EntryFingerprint`), and resume reads the latest Store matrix
+  artifact for the matrix name (or `resumeArtifactId`). Each v2 run writes
+  `summary.v2.json`, `manifest.v2.json`, `report.v2.json`, and
+  `report.v2.md` and registers matrix/report artifacts, keeping the v1
+  `summary.json`/`manifest.json` files intact.
+- `runEvalV2Matrix` wraps a v2 matrix run in a durable job
+  (`createJobManager`, source `eval-v2`, instance `eval-v2`) and publishes
+  durable `eval.matrix.started/completed/failed` events through a durable
+  `EventBus`; `--baseline NAME@V` compares the finished matrix with the
+  registered baseline, writes `regression.v2.json`, and registers a regression
+  artifact. `eval-v2 baseline gate` and `baseline diff` return v2 regression
+  documents with `ok`/`gateOk`; `ok === false` exits 1 on the CLI.
+- `wings-eval/v2` bundles add `bundleVersion: 2`, a `registry` snapshot
+  (tasks/corpora/baseline documents and signatures, artifact references), and
+  `hashes.registry`. Verification applies all v1 section checks, recomputes
+  registry document/source hashes, checks signature validity with an optional
+  public key, and requires signatures when `requireSignature` is set. Bundles
+  are written/read with `writeEvalBundle`/`readEvalBundle`; the JSON file is
+  self-contained and does not require the Store to verify hashes or signatures.
+- API v2 adds `GET /api/v2/eval/v2/registry`, `POST /api/v2/eval/v2/registry/:kind`,
+  `GET /api/v2/eval/v2/registry/:kind/:id`, `GET/POST /api/v2/eval/v2/baselines`,
+  `:name`, `:name/verify`,
+  `:name/gate?artifactId=`, `GET /eval/v2/baselines/diff`,
+  `GET /eval/v2/matrix/latest`, and `GET /eval/v2/verify`; `GET
+  /eval/summary` adds an `evalV2` registry summary. The API maps
+  `EvalV2Error` codes to HTTP statuses (400/404/409/500) through the shared
+  route handler.
+- Compatibility: v1 matrix/report/scenario/bundle/baseline v1 files and CLI
+  commands remain supported and read-only for v2 import/compare; v2 output is
+  additive and ignored by 2.1.x. Delete the generation's `eval/` directory (or
+  ignore the registry) to return to v1 behavior. Backup v3 includes `eval/`
+  because it snapshots the whole generation.
 
 ## Backend contract
 
@@ -1207,6 +1272,8 @@ test suite runs the same kit against the example extension in
   backend API v2, Store v2 (`wings-store/v2`), durable state (`wings-state/v2`),
   event/metrics v2, limits v2, instance presence v2, audit ledger v2, backup v3,
   snapshot schema v2 (`wings-snapshot/v2`, store `wings-snapshots/v2`),
+  evaluation v2 (`wings-eval/v2`, registry `wings-eval-registry/v2`, bundle
+  version 2) while v1 eval files remain readable for import/compare,
   run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
   adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
   and v1/v2 backups are rejected at runtime; there is no compatibility adapter

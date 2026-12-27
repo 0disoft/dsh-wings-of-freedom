@@ -22,6 +22,19 @@ import {
   normalizeUsage, extractMetrics, transportErrorsOf, costOfUsage,
   compareMatrixBaseline,
 } from './matrix-lib.mjs';
+import {
+  EVAL_V2_SCHEMA,
+  evalCanonicalJson,
+  evalV2EntryFingerprint,
+  ensureEvalV2Task,
+  evalSha256,
+  listEvalCorporaRefs,
+  loadLatestEvalMatrix,
+  registerEvalArtifact,
+  toEvalV2Manifest,
+  toEvalV2Matrix,
+  toEvalV2Report,
+} from '../lib/eval-v2.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -196,7 +209,7 @@ async function writeJsonAtomic(file, payload) {
   }
 }
 
-export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChildAsync, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null } = {}) {
+export async function runMatrix({ configPath, outDir, cwd = root, env = process.env, runner = runChildAsync, resume = true, force = false, concurrency = null, inProcess = null, dataRoot = null, evalV2 = false, registryRoot = null, resumeArtifactId = null } = {}) {
   if (!configPath) throw new Error('matrix config path is required');
   if (!outDir) throw new Error('matrix output directory is required');
   const absoluteConfig = path.resolve(cwd, configPath);
@@ -204,9 +217,12 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   const raw = JSON.parse(await fs.readFile(absoluteConfig, 'utf8'));
   const config = normalizeMatrixConfig(raw);
   const outRoot = path.resolve(cwd, outDir);
+  const evalRoot = evalV2 ? path.resolve(String(registryRoot ?? dataRoot ?? '')) : null;
+  if (evalV2 && (!registryRoot && !dataRoot)) throw new Error('eval-v2 matrix runs require --root DIR or WINGS_ROOT (Store v2 registry root)');
+  const configSha256 = evalV2 ? evalSha256(evalCanonicalJson(config)) : null;
   let provenance;
   try {
-    provenance = await collectProvenance({ root: dataRoot ?? raw.root ?? env.WINGS_ROOT ?? null, env });
+    provenance = await collectProvenance({ root: dataRoot ?? registryRoot ?? raw.root ?? env.WINGS_ROOT ?? null, env });
   } catch (error) {
     provenance = { schema: 'wings-provenance/v1', ok: false, error: error?.message ?? String(error), packs: { items: [], count: 0, failed: 0, ok: true, lock: { present: false } }, extensions: [], policyPack: { id: 'builtin', version: 1, source: 'builtin' } };
   }
@@ -226,6 +242,7 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
 
   const planned = [];
   const taskHashes = {};
+  const registryCorpora = evalV2 ? await listEvalCorporaRefs(evalRoot) : [];
   let plannedCalls = 0;
   let plannedCost = 0;
   let costKnown = true;
@@ -234,16 +251,34 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     let input = null;
     let taskText = '';
     let taskCount = 1;
+    let taskData = null;
     if (taskSpec) {
       input = resolveInput(taskSpec, { configDir, cwd });
       taskText = await fs.readFile(input, 'utf8');
-      const taskData = JSON.parse(taskText);
+      taskData = JSON.parse(taskText);
       taskCount = countTasks(entry.kind, taskData, entry);
     }
     const breakdown = plannedBreakdown(entry, taskCount);
     const cost = estimateCostUsd(entry, breakdown, config.pricing, config.budget.assumptions);
-    taskHashes[entry.id] = { file: input ? path.relative(root, input) || input : null, sha256: input ? sha256(taskText) : null, count: taskCount };
-    const fingerprint = entryFingerprint(entry, taskHashes[entry.id], {
+    let taskRef = null;
+    if (evalV2 && taskSpec) {
+      taskRef = await ensureEvalV2Task(evalRoot, {
+        spec: taskSpec,
+        data: taskData,
+        source: input ? path.relative(cwd, input) || input : null,
+      });
+    }
+    const taskHash = {
+      file: input ? path.relative(root, input) || input : null,
+      sha256: input ? sha256(taskText) : null,
+      count: taskCount,
+      ...(evalV2 ? {
+        taskSha256: input ? evalSha256(evalCanonicalJson(taskData)) : null,
+        registry: taskRef ? { id: taskRef.id, version: taskRef.version, sha256: taskRef.sha256 } : null,
+      } : {}),
+    };
+    taskHashes[entry.id] = taskHash;
+    const baseFingerprint = entryFingerprint(entry, taskHash, {
       seed: config.seed,
       pricing: config.pricing,
       cwd,
@@ -251,7 +286,10 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
         try { return resolveInput(spec, { configDir, cwd }); } catch { return path.resolve(cwd, String(spec)); }
       },
     });
-    planned.push({ entry, input, taskCount, breakdown, cost, fingerprint });
+    const fingerprint = evalV2
+      ? evalV2EntryFingerprint(baseFingerprint, { taskRef, corpora: registryCorpora })
+      : baseFingerprint;
+    planned.push({ entry, input, taskCount, taskRef, breakdown, cost, fingerprint });
     plannedCalls += breakdown.total;
     if (cost === null) costKnown = false; else plannedCost += cost;
   }
@@ -276,23 +314,51 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   }
 
   const summaryPath = path.join(outRoot, 'summary.json');
+  const summaryV2Path = path.join(outRoot, 'summary.v2.json');
   let previous = {};
   if (resume) {
-    let text = null;
-    try {
-      text = await fs.readFile(summaryPath, 'utf8');
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw new Error(`cannot read matrix summary for resume: ${error?.message ?? error}`);
-    }
-    if (text !== null) {
-      let old;
-      try { old = JSON.parse(text); } catch (error) {
-        throw new Error(`cannot resume matrix: summary.json is invalid JSON (${error?.message ?? error}); use --no-resume to start over`);
+    if (evalV2) {
+      let stored;
+      try {
+        stored = await loadLatestEvalMatrix(evalRoot, { name: config.name, artifactId: resumeArtifactId ?? null });
+      } catch (error) {
+        throw new Error(`cannot resume eval-v2 matrix from Store: ${error?.message ?? error}`);
       }
-      if (!old || old.schema !== MATRIX_SCHEMA || !Array.isArray(old.entries)) {
-        throw new Error('cannot resume matrix: summary.json has an unsupported schema; use --no-resume to start over');
+      if (stored) {
+        for (const entry of stored.document.entries ?? []) if (entry && entry.id) previous[entry.id] = entry;
+      } else {
+        let text = null;
+        try { text = await fs.readFile(summaryV2Path, 'utf8'); } catch (error) {
+          if (error?.code !== 'ENOENT') throw new Error(`cannot read v2 matrix summary for resume: ${error?.message ?? error}`);
+        }
+        if (text !== null) {
+          let old;
+          try { old = JSON.parse(text); } catch (error) {
+            throw new Error(`cannot resume matrix: summary.v2.json is invalid JSON (${error?.message ?? error}); use --no-resume to start over`);
+          }
+          if (!old || old.schema !== EVAL_V2_SCHEMA || old.kind !== 'matrix' || !Array.isArray(old.entries)) {
+            throw new Error('cannot resume matrix: summary.v2.json has an unsupported schema; use --no-resume to start over');
+          }
+          for (const entry of old.entries) if (entry && entry.id) previous[entry.id] = entry;
+        }
       }
-      for (const entry of old.entries) if (entry && entry.id) previous[entry.id] = entry;
+    } else {
+      let text = null;
+      try {
+        text = await fs.readFile(summaryPath, 'utf8');
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw new Error(`cannot read matrix summary for resume: ${error?.message ?? error}`);
+      }
+      if (text !== null) {
+        let old;
+        try { old = JSON.parse(text); } catch (error) {
+          throw new Error(`cannot resume matrix: summary.json is invalid JSON (${error?.message ?? error}); use --no-resume to start over`);
+        }
+        if (!old || old.schema !== MATRIX_SCHEMA || !Array.isArray(old.entries)) {
+          throw new Error('cannot resume matrix: summary.json has an unsupported schema; use --no-resume to start over');
+        }
+        for (const entry of old.entries) if (entry && entry.id) previous[entry.id] = entry;
+      }
     }
   }
   await fs.mkdir(outRoot, { recursive: true });
@@ -308,11 +374,18 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
     kernelVersion: KERNEL_VERSION,
   };
   const fingerprints = Object.fromEntries(planned.map((item) => [item.entry.id, item.fingerprint]));
-  await writeJsonAtomic(path.join(outRoot, 'manifest.json'), {
+  const manifestDoc = {
     schema: MATRIX_SCHEMA, at: new Date().toISOString(), name: config.name, seed: config.seed,
     kernelVersion: KERNEL_VERSION, runner: runnerMeta, fingerprints,
     config: redactSensitive(config), taskHashes, provenance,
-  });
+  };
+  const taskRefs = Object.fromEntries(planned.filter((item) => item.taskRef).map((item) => [item.entry.id, {
+    id: item.taskRef.id, version: item.taskRef.version, sha256: item.taskRef.sha256,
+  }]));
+  await writeJsonAtomic(path.join(outRoot, 'manifest.json'), manifestDoc);
+  if (evalV2) {
+    await writeJsonAtomic(path.join(outRoot, 'manifest.v2.json'), toEvalV2Manifest(manifestDoc, { taskRefs, corpora: registryCorpora, configSha256 }));
+  }
 
   const startedAt = Date.now();
   const entries = new Array(planned.length);
@@ -434,7 +507,35 @@ export async function runMatrix({ configPath, outDir, cwd = root, env = process.
   const cleanSummary = redactSensitive(summary);
   await writeJsonAtomic(summaryPath, cleanSummary);
   const ok = entries.every((entry) => entry.status === 'ok');
-  return { ok, summary: cleanSummary, summaryPath };
+  if (!evalV2) return { ok, summary: cleanSummary, summaryPath };
+  const summaryV2 = toEvalV2Matrix(cleanSummary, { taskRefs, corpora: registryCorpora, configSha256 });
+  await writeJsonAtomic(summaryV2Path, summaryV2);
+  const artifact = await registerEvalArtifact({
+    root: evalRoot,
+    kind: 'matrix',
+    name: config.name,
+    data: summaryV2,
+    metadata: {
+      seed: config.seed,
+      configSha256,
+      network,
+      kernelVersion: KERNEL_VERSION,
+      entries: cleanSummary.entries.length,
+      totals: cleanSummary.totals,
+    },
+  });
+  const report = toEvalV2Report(summaryV2);
+  const reportV2Path = path.join(outRoot, 'report.v2.json');
+  await writeJsonAtomic(reportV2Path, report.document);
+  await fs.writeFile(path.join(outRoot, 'report.v2.md'), report.markdown, 'utf8');
+  const reportArtifact = await registerEvalArtifact({
+    root: evalRoot,
+    kind: 'report',
+    name: config.name,
+    data: report.document,
+    metadata: { matrixArtifact: artifact.id, matrixSha256: report.document.matrixSha256 },
+  });
+  return { ok, summary: cleanSummary, summaryPath, summaryV2, summaryV2Path, artifact, reportV2Path, reportArtifact };
 }
 
 async function main() {

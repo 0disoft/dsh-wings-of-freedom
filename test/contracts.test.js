@@ -88,6 +88,9 @@ test('API v2 serves only the versioned prefix and returns the v2 envelope', asyn
   assert.equal(meta.wire.value.versions.auditLedgerSchema, 'wings-audit-ledger/v2');
   assert.equal(meta.wire.value.versions.snapshotSchema, 'wings-snapshot/v2');
   assert.equal(meta.wire.value.versions.snapshotStoreSchema, 'wings-snapshots/v2');
+  assert.equal(meta.wire.value.versions.evalV2, 'wings-eval/v2');
+  assert.equal(meta.wire.value.versions.evalV2Registry, 'wings-eval-registry/v2');
+  assert.equal(meta.wire.value.versions.evalV2Bundle, 2);
   assert.ok(Array.isArray(meta.wire.value.routes));
   assert.ok(meta.wire.value.routes.some((route) => route.method === 'GET' && route.path === '/meta' && route.capability === 'owner'));
 

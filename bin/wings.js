@@ -13,6 +13,7 @@
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
  *   dsh-wings snapshots create|list|show|diff|restore|prune|verify [--root DIR]
+ *   dsh-wings eval-v2  list|show|verify|register|baseline|report|scenario|run|bundle [--root DIR]
  *   dsh-wings verify-store [--root DIR]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
  *   dsh-wings doctor   [--profile P] [--json] [--self-test]
@@ -75,7 +76,24 @@ import {
   generatePackKeyPair,
   PackError,
 } from '../lib/packs.js';
-import { collectEvalBundle, verifyEvalBundle, readEvalBundle, writeEvalBundle, EvalBundleError } from '../lib/eval-bundle.js';
+import { collectEvalBundle, collectEvalV2Bundle, verifyEvalBundle, verifyEvalBundleAuto, verifyEvalV2Bundle, readEvalBundle, writeEvalBundle, EvalBundleError } from '../lib/eval-bundle.js';
+import {
+  compareEvalMatrixToBaseline,
+  diffRegisteredBaselines,
+  getEvalRegistryDocument,
+  getRegisteredBaseline,
+  listEvalBaselines,
+  listEvalRegistry,
+  registerEvalArtifact,
+  registerEvalBaseline,
+  registerEvalCorpus,
+  registerEvalTask,
+  runEvalV2Matrix,
+  toEvalV2Report,
+  toEvalV2Scenario,
+  verifyEvalRegistry,
+  verifyRegisteredBaseline,
+} from '../lib/eval-v2.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
@@ -152,6 +170,20 @@ function pickCfg(extra = {}) {
 
 const root = () => resolveDataRoot(f.root);
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
+const evalV2Root = (res, { required = true } = {}) => {
+  if (typeof f.root === 'string' && f.root.trim()) return path.resolve(f.root);
+  if (process.env.WINGS_ROOT) return path.resolve(process.env.WINGS_ROOT);
+  if (required) throw new FlagError('--root DIR or WINGS_ROOT is required for eval-v2');
+  return null;
+};
+async function readJsonFileFlag(value, label) {
+  if (typeof value !== 'string') throw new FlagError(`${label} requires a file path`);
+  try {
+    return JSON.parse(await fs.readFile(path.resolve(value), 'utf8'));
+  } catch (error) {
+    throw new FlagError(`${label} read failed: ${error?.message ?? error}`);
+  }
+}
 async function readKeyFlag(value, label) {
   if (value === undefined || value === null) return null;
   if (value === true) throw new FlagError(`--${label} requires a key file or PEM string`);
@@ -894,22 +926,234 @@ async function main() {
       const verifyFile = typeof f.verify === 'string' ? f.verify : null;
       if (verifyFile) {
         const bundle = await readEvalBundle(verifyFile);
-        const report = await verifyEvalBundle(bundle);
+        const publicKey = f.publicKey !== undefined ? await readKeyFlag(f.publicKey, 'public-key') : null;
+        const report = await verifyEvalBundleAuto(bundle, { publicKey, requireSignature: bool(f.requireSignature, false) });
         out(report);
         if (!report.ok) process.exitCode = 1;
         return;
       }
-      const bundle = await collectEvalBundle({
+      const v2 = bool(f.v2, false) || f.schema === 'v2';
+      const bundleOptions = {
         root: typeof f.root === 'string' ? root() : (process.env.WINGS_ROOT ?? null),
         cwd: PLUGIN_ROOT,
         configPath: typeof f.config === 'string' ? f.config : 'eval/matrix.offline.json',
         taskPaths: typeof f.tasks === 'string' ? f.tasks.split(',').map((item) => item.trim()).filter(Boolean) : [],
-      });
-      const outFile = typeof f.out === 'string' ? f.out : path.join(PLUGIN_ROOT, 'eval/results/eval-bundle.json');
+      };
+      const bundle = v2 ? await collectEvalV2Bundle(bundleOptions) : await collectEvalBundle(bundleOptions);
+      const outFile = typeof f.out === 'string' ? f.out : path.join(PLUGIN_ROOT, v2 ? 'eval/results/eval-bundle.v2.json' : 'eval/results/eval-bundle.json');
       const written = await writeEvalBundle(outFile, bundle);
-      out({ ...written, ok: bundle.ok, schema: bundle.schema, tasks: bundle.tasks.length, corpora: bundle.corpora.length, packs: bundle.packs?.count ?? 0, problems: bundle.problems });
+      out({ ...written, ok: bundle.ok, schema: bundle.schema, ...(v2 ? { kind: bundle.kind, bundleVersion: bundle.bundleVersion, baselines: bundle.registry?.baselines?.length ?? 0 } : {}), tasks: bundle.tasks.length, corpora: bundle.corpora.length, packs: bundle.packs?.count ?? 0, problems: bundle.problems });
       if (!bundle.ok) process.exitCode = 1;
       return;
+    }
+    case 'eval-v2': {
+      const sub = f._[0] ?? 'list';
+      if (sub === 'list') {
+        const rootDir = evalV2Root();
+        const listed = await listEvalRegistry(rootDir);
+        if (typeof f.kind === 'string') {
+          const key = f.kind === 'task' ? 'tasks' : f.kind === 'corpus' ? 'corpora' : f.kind === 'baseline' ? 'baselines' : f.kind === 'artifact' ? 'artifacts' : null;
+          if (!key) throw new FlagError(`unknown eval registry kind: ${f.kind}`);
+          out({ ...listed, kind: f.kind, entries: listed[key] });
+          return;
+        }
+        out(listed);
+        return;
+      }
+      if (sub === 'verify') {
+        const result = await verifyEvalRegistry(evalV2Root());
+        out(result);
+        if (!result.ok) process.exitCode = 1;
+        return;
+      }
+      if (sub === 'show') {
+        const rootDir = evalV2Root();
+        const kind = f._[1];
+        const id = f._[2];
+        if (!kind || !id) throw new FlagError('usage: eval-v2 show <task|corpus|baseline|artifact> <id> [--version V]');
+        const version = typeof f.version === 'string' ? f.version : null;
+        if (kind === 'baseline') {
+          out(await getRegisteredBaseline(rootDir, id, { version }));
+          return;
+        }
+        out(await getEvalRegistryDocument(rootDir, { kind, id, version }));
+        return;
+      }
+      if (sub === 'register') {
+        const rootDir = evalV2Root();
+        const kind = f._[1] ?? f.kind;
+        if (kind !== 'task' && kind !== 'corpus') throw new FlagError('usage: eval-v2 register task|corpus --file FILE --id ID [--version V]');
+        if (typeof f.file !== 'string') throw new FlagError('eval-v2 register requires --file FILE');
+        const data = await readJsonFileFlag(f.file, '--file');
+        const id = typeof f.id === 'string' ? f.id : path.basename(f.file, '.json');
+        const version = typeof f.version === 'string' ? f.version : '1';
+        const options = { root: rootDir, id, version, data, source: typeof f.source === 'string' ? f.source : null, name: typeof f.name === 'string' ? f.name : null };
+        out(kind === 'task' ? await registerEvalTask(options) : await registerEvalCorpus(options));
+        return;
+      }
+      if (sub === 'baseline') {
+        const action = f._[1] ?? 'list';
+        const rootDir = evalV2Root();
+        if (action === 'list') {
+          const items = await listEvalBaselines(rootDir);
+          out({ items, count: items.length });
+          return;
+        }
+        if (action === 'register') {
+          if (typeof f.file !== 'string') throw new FlagError('baseline register requires --file FILE');
+          const source = await readJsonFileFlag(f.file, '--file');
+          const privateKey = f.signKey !== undefined ? await readKeyFlag(f.signKey, 'sign-key') : null;
+          const publicKey = f.publicKey !== undefined ? await readKeyFlag(f.publicKey, 'public-key') : null;
+          const result = await registerEvalBaseline({
+            root: rootDir,
+            name: typeof f.name === 'string' ? f.name : null,
+            version: typeof f.version === 'string' ? f.version : null,
+            source,
+            signature: f.signature ?? null,
+            signKey: privateKey,
+            keyId: typeof f.keyId === 'string' ? f.keyId : 'default',
+            publicKey,
+            requireSignature: bool(f.requireSignature, false),
+          });
+          out({ ...result.reference, created: result.created, signature: result.signature, verification: result.verification });
+          return;
+        }
+        if (action === 'show') {
+          const ref = f._[2] ?? (typeof f.name === 'string' ? f.name : null);
+          if (!ref) throw new FlagError('baseline show requires NAME[@VERSION]');
+          out(await getRegisteredBaseline(rootDir, ref, { version: typeof f.version === 'string' ? f.version : null }));
+          return;
+        }
+        if (action === 'verify') {
+          const ref = f._[2] ?? (typeof f.name === 'string' ? f.name : null);
+          if (!ref) throw new FlagError('baseline verify requires NAME[@VERSION]');
+          const publicKey = f.publicKey !== undefined ? await readKeyFlag(f.publicKey, 'public-key') : null;
+          const result = await verifyRegisteredBaseline(rootDir, ref, {
+            version: typeof f.version === 'string' ? f.version : null,
+            publicKey,
+            requireSignature: bool(f.requireSignature, false),
+          });
+          out(result);
+          if (!result.ok) process.exitCode = 1;
+          return;
+        }
+        if (action === 'diff') {
+          const from = f._[2];
+          const to = f._[3];
+          if (!from || !to) throw new FlagError('baseline diff requires FROM and TO references');
+          const result = await diffRegisteredBaselines(rootDir, from, to, { tolerance: num(f.tolerance, 0, 'tolerance') });
+          out(result);
+          if (!result.ok) process.exitCode = 1;
+          return;
+        }
+        if (action === 'gate') {
+          const ref = typeof f.baseline === 'string' ? f.baseline : f._[2];
+          if (!ref) throw new FlagError('baseline gate requires --baseline NAME[@VERSION] or a bare reference');
+          let currentDoc = null;
+          let currentRef = null;
+          if (typeof f.current === 'string') {
+            currentDoc = await readJsonFileFlag(f.current, '--current');
+            currentRef = { file: path.resolve(f.current) };
+          } else if (typeof f.artifact === 'string') {
+            const current = await getEvalRegistryDocument(rootDir, { kind: 'artifact', id: f.artifact });
+            currentDoc = current.document;
+            currentRef = { artifact: current.entry.id, kind: current.entry.kind, sha256: current.entry.sha256 };
+          } else {
+            throw new FlagError('baseline gate requires --current FILE or --artifact ID');
+          }
+          const baselineRecord = await getRegisteredBaseline(rootDir, ref);
+          const result = compareEvalMatrixToBaseline(currentDoc, baselineRecord.document.source, { tolerance: num(f.tolerance, 0, 'tolerance') });
+          const withRefs = {
+            ...result,
+            baseline: { name: baselineRecord.entry.name, version: baselineRecord.entry.version, sha256: baselineRecord.entry.sha256 },
+            current: currentRef,
+          };
+          if (typeof f.out === 'string') await fs.writeFile(path.resolve(f.out), `${JSON.stringify(withRefs, null, 2)}\n`, 'utf8');
+          out(withRefs);
+          if (!withRefs.ok) process.exitCode = 1;
+          return;
+        }
+        throw new FlagError('baseline subcommand must be register|list|show|verify|diff|gate');
+      }
+      if (sub === 'report') {
+        const rootDir = evalV2Root(null, { required: false });
+        if (typeof f.input !== 'string') throw new FlagError('eval-v2 report requires --input FILE');
+        const input = await readJsonFileFlag(f.input, '--input');
+        const report = toEvalV2Report(input, { title: typeof f.title === 'string' ? f.title : null });
+        if (typeof f.out === 'string') await fs.writeFile(path.resolve(f.out), report.markdown, 'utf8');
+        if (typeof f.jsonOut === 'string') await fs.writeFile(path.resolve(f.jsonOut), `${JSON.stringify(report.document, null, 2)}\n`, 'utf8');
+        let artifact = null;
+        if (bool(f.register, false)) {
+          if (!rootDir) throw new FlagError('--register requires --root DIR or WINGS_ROOT');
+          artifact = await registerEvalArtifact({ root: rootDir, kind: 'report', name: report.document.name, data: report.document, metadata: { matrixSha256: report.document.matrixSha256 } });
+        }
+        out({ ok: true, document: report.document, ...(artifact ? { artifact } : {}) });
+        return;
+      }
+      if (sub === 'scenario') {
+        const rootDir = evalV2Root();
+        const outDir = typeof f.out === 'string' ? path.resolve(f.out) : path.join(PLUGIN_ROOT, 'eval/results/scenario-v2');
+        const { runScenario } = await import('../eval/scenario.mjs');
+        const v1 = await runScenario({ outDir, tag: typeof f.tag === 'string' ? f.tag : '', fixture: typeof f.fixture === 'string' ? f.fixture : null, cwd: process.cwd(), env: process.env });
+        const v2 = toEvalV2Scenario(v1);
+        const v2Path = path.join(outDir, 'summary.v2.json');
+        await fs.writeFile(v2Path, `${JSON.stringify(v2, null, 2)}\n`, 'utf8');
+        const artifact = await registerEvalArtifact({ root: rootDir, kind: 'scenario', name: v2.fixture?.id ?? (typeof f.tag === 'string' ? f.tag : null), data: v2, metadata: { ok: v2.ok, checks: v2.checks?.length ?? 0, configHash: v2.configHash ?? null } });
+        out({ ...v2, summaryPath: v2Path, artifact });
+        return;
+      }
+      if (sub === 'run') {
+        const rootDir = evalV2Root();
+        if (typeof f.config !== 'string') throw new FlagError('eval-v2 run requires --config FILE');
+        if (typeof f.out !== 'string') throw new FlagError('eval-v2 run requires --out DIR');
+        const result = await runEvalV2Matrix({
+          root: rootDir,
+          configPath: f.config,
+          outDir: f.out,
+          cwd: process.cwd(),
+          env: process.env,
+          resume: !bool(f.noResume, false),
+          force: bool(f.force, false),
+          concurrency: f.concurrency === undefined ? null : num(f.concurrency, null, 'concurrency'),
+          inProcess: bool(f.inProcess, false) || f.runner === 'in-process' ? true : null,
+          baseline: typeof f.baseline === 'string' ? f.baseline : null,
+          tolerance: num(f.tolerance, 0, 'tolerance'),
+          resumeArtifactId: typeof f.resumeFrom === 'string' ? f.resumeFrom : null,
+        });
+        out(result);
+        if (!result.ok || result.gateOk === false) process.exitCode = 1;
+        return;
+      }
+      if (sub === 'bundle') {
+        const action = f._[1] ?? 'export';
+        if (action === 'export') {
+          const rootDir = evalV2Root(null, { required: false });
+          if (typeof f.out !== 'string') throw new FlagError('bundle export requires --out FILE');
+          const taskPaths = typeof f.tasks === 'string' ? f.tasks.split(',').map((item) => item.trim()).filter(Boolean) : [];
+          const bundle = await collectEvalV2Bundle({
+            root: rootDir,
+            cwd: process.cwd(),
+            configPath: typeof f.config === 'string' ? f.config : path.join(PLUGIN_ROOT, 'eval/matrix.offline.json'),
+            taskPaths,
+          });
+          const written = await writeEvalBundle(path.resolve(f.out), bundle);
+          out({ ok: bundle.ok, ...written, schema: bundle.schema, kind: bundle.kind, tasks: bundle.tasks.length, corpora: bundle.corpora.length, packs: bundle.packs?.count ?? 0, baselines: bundle.registry?.baselines?.length ?? 0, problems: bundle.problems });
+          if (!bundle.ok) process.exitCode = 1;
+          return;
+        }
+        if (action === 'verify') {
+          const file = typeof f.file === 'string' ? f.file : f._[2];
+          if (!file) throw new FlagError('bundle verify requires --file FILE');
+          const bundle = await readEvalBundle(file);
+          const publicKey = f.publicKey !== undefined ? await readKeyFlag(f.publicKey, 'public-key') : null;
+          const report = await verifyEvalV2Bundle(bundle, { publicKey, requireSignature: bool(f.requireSignature, false) });
+          out(report);
+          if (!report.ok) process.exitCode = 1;
+          return;
+        }
+        throw new FlagError('bundle subcommand must be export|verify');
+      }
+      throw new FlagError('eval-v2 subcommand must be list|show|verify|register|baseline|report|scenario|run|bundle');
     }
     case 'bench': {
       const result = await runLocalBench(1000);
@@ -945,8 +1189,12 @@ async function main() {
           '  packs pin [ID]                 write wings-pack-lock.json for installed packs',
           '  packs sign PATH --key FILE     sign a pack with an Ed25519 key (detached + inline)',
           '  packs keygen [--out PREFIX]    generate an Ed25519 pack key pair',
-          '  eval-bundle [--out F] [--root D] [--config F] export a reproducible eval bundle',
-          '  eval-bundle --verify FILE      verify an exported wings-eval-bundle/v1 file',
+          '  eval-bundle [--out F] [--root D] [--config F] [--v2] export a reproducible eval bundle (v1 default)',
+          '  eval-bundle --verify FILE      verify a wings-eval-bundle/v1 or /v2 bundle (--public-key F, --require-signature)',
+          '  eval-v2 list|show|verify|register|baseline|report|scenario|run|bundle',
+          '                                 Store v2 content-addressed eval registry, signed/versioned baselines,',
+          '                                 wings-eval/v2 matrix/report/scenario/bundle, and Store-backed matrix resume',
+          '                                 (registry commands need --root DIR or WINGS_ROOT; run --config F --out DIR)',
           '  bench                           1,000-request local transport benchmark',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
@@ -1009,7 +1257,7 @@ main().catch((err) => {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }
-  if (err?.name === 'PackError' || err?.name === 'EvalBundleError' || err?.name === 'SnapshotError') {
+  if (err?.name === 'PackError' || err?.name === 'EvalBundleError' || err?.name === 'SnapshotError' || err?.name === 'EvalV2Error') {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }

@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -25,9 +25,14 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > lock files. v2.1.0 adds an optional content-addressed snapshot store under
 > `<root>/store/v2/snapshots/` with incremental objects, generation+state point-in-time
 > restore, `dsh-wings snapshots`, and `/api/v2/snapshots`; no migration is needed.
+> v2.2.0 adds Evaluation v2 (`wings-eval/v2`): a Store v2 content-addressed
+> registry for tasks, corpora, signed/versioned baselines, and artifacts under
+> generation `eval/`, `dsh-wings eval-v2`, `/api/v2/eval/v2/...`, and v2 eval
+> bundles; v1 eval files and commands remain readable. Also no migration is
+> needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.1.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.2.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -50,9 +55,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.1.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.2.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.1.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.2.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -83,7 +88,7 @@ sources into the single `client.js` factory; after editing any source, run
 current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
-`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`,
+`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`,
 `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, `snapshots`, `verify-store`, and `upgrade` (read-only preflight alias:
 `preflight`).
@@ -242,7 +247,9 @@ URLs are rejected); installed packs live in the active Store v2 generation under
 (`wings-pack-lock/v2`). `GET .../api/v2/packs` lists and verifies packs;
 `dsh-wings eval-bundle` (`npm run eval:bundle`) exports a
 `wings-eval-bundle/v1` reproduction bundle with config, task, corpus,
-extension, and pack hashes (`--verify` checks it). Doctor, preflight,
+extension, and pack hashes (`--verify` checks it); `--v2` or `dsh-wings eval-v2
+bundle export` emits the `wings-eval/v2` bundle with registry baselines encoded,
+and `--verify` auto-detects v1/v2. Doctor, preflight,
 `GET .../api/v2/eval/summary`, and matrix summaries include
 `wings-provenance/v1`. Loose extension files, policy packs, corpora, and
 evaluation fixtures keep working; rolling back removes the optional `packs`
@@ -441,6 +448,67 @@ and regressions, missing entries, and schema mismatches as failures.
 `eval/run-baseline.mjs` writes `wings-baseline/v1` summary fields
 (`schema`, `kernelVersion`, `taskHashes`) and `manifest.json`.
 
+### Evaluation v2 (v2.2.0)
+
+v2.2.0 adds an additive Store v2 registry and `wings-eval/v2` documents while
+keeping every v1 eval file and command readable (`eval/eval-v2.mjs` and
+`npm run eval:v2` wrap the `dsh-wings eval-v2` CLI):
+
+- **Registry** — `<root>/store/v2/.../eval/registry.json`
+  (`wings-eval-registry/v2`) and content-addressed documents under
+  `eval/objects/<aa>/<sha256>` store immutable tasks, corpora, baselines, and
+  artifacts (matrix/report/scenario/regression outputs). Registry keys are
+  version-pinned; re-registering the same content is idempotent and different
+  content under the same key is rejected.
+- **Baselines** — `dsh-wings eval-v2 baseline register --root DIR --file FILE
+  --name NAME [--version V] [--sign-key KEY.pem] [--key-id ID]` registers a v1
+  matrix/baseline or v2 matrix/report/scenario document as a baseline. Entries
+  record provenance, kernel version, `sourceSha256`, and an optional Ed25519
+  signature over the canonical baseline hash. Versions are immutable and
+  pin-able as `NAME@VERSION`; omitting `--version` reuses an identical entry or
+  increments a numeric version. `baseline verify` checks object/source hashes
+  and the signature (`--public-key`, `--require-signature`), `baseline diff`
+  compares two versions, and `baseline gate --baseline NAME@V --current FILE` or
+  `--artifact ID` exits 1 on regressions. `eval/baseline/offline.v2.json` is the
+  v2 wrapper of the committed v1 offline baseline; the v1 file is unchanged and
+  remains the default CI gate.
+- **Matrix/run** — `dsh-wings eval-v2 run --root DIR --config FILE --out DIR
+  [--baseline NAME@V]` runs the matrix as a durable job, publishes durable eval
+  events (`eval.matrix.started/completed/failed`), extends fingerprints with
+  Store-registered task/corpus hashes, resumes successful entries from the
+  latest Store matrix artifact (`--resume-from ID` pins one), and writes
+  `summary.v2.json`, `manifest.v2.json`, `report.v2.json`, and `report.v2.md`
+  alongside the v1 `summary.json`/`manifest.json` files. Registered matrix and
+  report documents are stored as artifacts; a baseline gate writes
+  `regression.v2.json` and registers a regression artifact. Task/corpus
+  registration: `eval-v2 register task|corpus --file FILE --id ID [--version V]`;
+  `eval-v2 scenario` writes `summary.v2.json` and registers a scenario artifact;
+  `eval-v2 report --input FILE [--out MD] [--json-out JSON] [--register]` builds
+  a v2 report from any v1/v2 matrix summary. `eval-v2 list|show|verify` inspects
+  and verifies the registry.
+- **Bundles** — `dsh-wings eval-v2 bundle export --root DIR --out FILE` and
+  `eval-bundle --v2` produce a `wings-eval/v2` bundle containing the v1
+  config/tasks/corpora/extensions/packs checks plus registry tasks, corpora,
+  baselines (with documents and signatures), and artifact references.
+  `eval-v2 bundle verify FILE [--public-key KEY] [--require-signature]` verifies
+  both sections, document hashes, and signatures; `eval-bundle --verify` and
+  `eval/export-bundle.mjs --verify` auto-detect v1/v2.
+- **API** — `GET /api/v2/eval/v2/registry[?kind=]`,
+  `POST /api/v2/eval/v2/registry/:kind` (`task|corpus|artifact`),
+  `GET /api/v2/eval/v2/registry/:kind/:id`, `GET/POST /api/v2/eval/v2/baselines`,
+  `GET /api/v2/eval/v2/baselines/:name`, `.../verify`, `.../gate`,
+  `GET /api/v2/eval/v2/baselines/diff?from=&to=`, `GET /api/v2/eval/v2/matrix/latest`,
+  and `GET /api/v2/eval/v2/verify`. `GET /api/v2/eval/summary` adds an `evalV2`
+  registry summary. The HTTP API registers baselines from a document (and an
+  optional precomputed signature) or verifies them; private signing keys are
+  only accepted by the CLI.
+- **Compatibility/rollback** — v1 matrix/report/scenario/bundle/baseline files are
+  unchanged and remain the default for existing scripts; v2 files use
+  `wings-eval/v2` with a `kind` and are ignored by 2.1.0 and earlier. Delete
+  `eval/` from the Store generation (or ignore the registry) to return to v1
+  behavior; backup v3 includes the eval registry and objects because they live
+  in the generation.
+
 Results are written under `eval/results/` (ignored by Git and excluded from npm
 packages). Individual runs write `manifest.json` where applicable, `rows.jsonl`
 and `summary.json`; `eval/results/offline/summary.json` is the combined offline
@@ -477,8 +545,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `runs/<id>/checkpoint.json`), jobs under `jobs/<id>/`, extensions under
   `extensions/<id>/`, packs under `packs/<id>/<version>/`, and audit logs under
   `audit/` (v2 hash-chained records with head checkpoints under `audit/ledger/`);
-  each generation mutation commits entry hashes. Durable state lives at
-  `store/v2/state/`: event logs/snapshots/seq under `events/`, scope limits under
+  each generation mutation commits entry hashes. `eval/registry.json` plus
+  `eval/objects/` hold the optional Evaluation v2 registry. Durable state lives
+  at `store/v2/state/`: event logs/snapshots/seq under `events/`, scope limits under
   `limits/`, instance presence under `instances/`, plus the `wings-state/v2`
   manifest; seq/cursor, quota counters, reservations, and lease/fencing state
   survive restart and are shared across processes. Optional snapshots live under
@@ -757,6 +826,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.1.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.2.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

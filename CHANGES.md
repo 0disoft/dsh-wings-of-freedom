@@ -1,3 +1,58 @@
+# 2.2.0 — Stage 7 Evaluation v2 and reproducible benchmark registry
+
+Additive release on the v2.0.0/v2.1.0 contracts; no migration is required and
+the release is untagged until you cut one. Existing v1 eval files, baselines,
+bundles, and scripts remain readable and unchanged; v1 eval commands are kept
+as legacy for new work.
+
+- New `lib/eval-v2.js`: Store v2 content-addressed registry (`eval/registry.json`,
+  `wings-eval-registry/v2`; `eval/objects/<aa>/<sha256>`) for immutable
+  tasks, corpora, baselines, and artifacts, with idempotent registration,
+  version-conflict errors, and `verifyEvalRegistry`. Added `eval` to the
+  Store v2 domain entries and backup domain set.
+- `wings-eval/v2` documents (`schema`, `schemaVersion: 2`, `kind`):
+  matrix, report, scenario, manifest, baseline, regression, bundle,
+  baseline-verify, and bundle-verify. `toEvalV2Matrix`, `toEvalV2Report`,
+  `toEvalV2Scenario`, and `toEvalV2Baseline` wrap v1 inputs; v1 `summary.json`
+  and `manifest.json` stay intact alongside v2 files.
+- Signed/version-pinned baselines: `registerEvalBaseline` embeds the redacted
+  source document with `sourceSha256`, provenance, and kernel version; entries
+  are keyed by `name@version`, immutable, and carry an Ed25519 signature
+  (`wings-eval-signature/v2`) over the canonical baseline hash.
+  `verifyRegisteredBaseline`, `diffRegisteredBaselines`, and
+  `compareEvalMatrixToBaseline` return `wings-eval/v2` verification/regression
+  documents; the CLI mirrors `packs keygen` PEM keys (`--sign-key`,
+  `--public-key`, `--require-signature`).
+- Store-backed matrix resume/fingerprints: `runMatrix({ evalV2: true, registryRoot,
+  resumeArtifactId })` auto-registers task files, extends v1 fingerprints with
+  registered task/corpus hashes, resumes from the latest Store matrix artifact,
+  writes `summary.v2.json`, `manifest.v2.json`, `report.v2.json`, and
+  `report.v2.md`, and registers matrix/report artifacts.
+  `runEvalV2Matrix` wraps runs in a durable `eval-v2` job and publishes durable
+  `eval.matrix.started/completed/failed` events; `--baseline NAME@V` gates the
+  result and registers a regression artifact.
+- CLI `dsh-wings eval-v2`: `list`, `show`, `verify`, `register task|corpus`,
+  `baseline register|list|show|verify|diff|gate`, `report`, `scenario`,
+  `run`, and `bundle export|verify`; `eval-bundle --v2` and
+  `eval/export-bundle.mjs --v2` emit v2 bundles and `--verify` auto-detects
+  v1/v2. Registry commands require `--root DIR` or `WINGS_ROOT`.
+  `eval/eval-v2.mjs` and `npm run eval:v2` wrap the CLI.
+- API v2 adds `GET /api/v2/eval/v2/registry`, `POST /api/v2/eval/v2/registry/:kind`,
+  `GET /api/v2/eval/v2/registry/:kind/:id`, `GET/POST /api/v2/eval/v2/baselines`, `GET /baselines/:name`,
+  `/baselines/:name/verify`, `/baselines/:name/gate`, `/baselines/diff`,
+  `/matrix/latest`, and `/verify`; `GET /eval/summary` adds `evalV2` counts.
+  Contracts advertise `evalV2: 'wings-eval/v2'`,
+  `evalV2Registry: 'wings-eval-registry/v2'`, and `evalV2Bundle: 2`.
+- Bundles: `collectEvalV2Bundle`/`verifyEvalV2Bundle`/`verifyEvalBundleAuto`
+  apply the v1 section checks to `wings-eval/v2` bundles and add registry
+  task/corpus/baseline documents, artifact references, source hash checks, and
+  embedded signature verification.
+- Baselines/docs: `eval/baseline/offline.v2.json` wraps the committed v1
+  baseline; `test/eval-v2.test.js` and `test/stage7.test.js` cover registry
+  immutability, signing/verification, Store resume/fingerprints, durable jobs/
+  events, bundles, CLI, and API. README, support matrix, upgrading guide, and
+  extension docs updated; package version is 2.2.0.
+
 # 2.1.0 — Stage 6 snapshots, incremental objects, and point-in-time restore
 
 Additive release on the v2.0.0 contracts; no migration is required and the

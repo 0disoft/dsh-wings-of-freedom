@@ -1,5 +1,60 @@
 # Upgrading
 
+## v2.2.0 Stage 7 — Evaluation v2 and reproducible benchmark registry
+
+Stage 7 is additive. v2.0.0/v2.1.0 configuration, API, Store, durable state,
+and snapshot contracts are unchanged, and the package version moves to 2.2.0.
+No migration is required for an existing root. Existing v1 eval files,
+baselines, bundles, and scripts remain readable and unchanged; v1 eval
+commands continue to work and are treated as legacy for new work.
+
+- Put evaluation data in the active Store v2 generation under `eval/`:
+  `eval/registry.json` (`wings-eval-registry/v2`) plus content-addressed
+  `eval/objects/<aa>/<sha256>` documents. Register tasks and corpora with
+  `dsh-wings eval-v2 register task|corpus --root DIR --file FILE --id ID
+  [--version V]`; writes require `--root DIR` or `WINGS_ROOT`. Creation is
+  transactional; identical content is idempotent and different content under
+  the same `id@version` is rejected with `EVAL_REGISTRY_VERSION_CONFLICT`.
+- Register baselines from v1 matrix/baseline files or v2 matrix/report/scenario
+  documents: `dsh-wings eval-v2 baseline register --root DIR --file FILE
+  --name NAME [--version V] [--sign-key KEY.pem] [--key-id ID]`. The committed
+  `eval/baseline/offline.json` stays the default v1 CI baseline;
+  `eval/baseline/offline.v2.json` is its `wings-eval/v2` wrapper, and
+  `dsh-wings eval-v2 baseline register --root DIR --file
+  eval/baseline/offline.json --name offline --version 1` imports the v1 file
+  into the registry. Baseline versions are immutable and pinned as
+  `NAME@VERSION`; `verify` checks the object hash, `sourceSha256`, and the
+  Ed25519 signature (schema `wings-eval-signature/v2`), `diff` compares two
+  versions, and `gate` exits 1 on regressions. Use PEM keys from
+  `dsh-wings packs keygen`. Private keys are accepted only by the CLI, never by
+  the HTTP API.
+- `dsh-wings eval-v2 run --root DIR --config FILE --out DIR [--baseline
+  NAME@V] [--resume-from ID] [--no-resume] [--force]` runs the matrix as a
+  durable job (`eval-v2` instance/source) and writes durable
+  `eval.matrix.started/completed/failed` events. It keeps v1
+  `summary.json`/`manifest.json` and adds `summary.v2.json`,
+  `manifest.v2.json`, `report.v2.json`, and `report.v2.md`, registering
+  matrix/report artifacts. v2 entry fingerprints include registered task and
+  corpus content hashes in addition to the v1 inputs; resume reads the latest
+  Store matrix artifact (or the pinned `--resume-from`). Successful entries are
+  reused only while those fingerprints match.
+- Other commands: `eval-v2 list|show|verify`, `eval-v2 scenario` (runs the
+  runtime-native scenario, writes `summary.v2.json`, registers a scenario
+  artifact), and `eval-v2 report --input FILE [--out MD] [--json-out JSON]
+  [--register]`. `eval-v2 bundle export --root DIR --out FILE` and
+  `eval-bundle --v2` produce a `wings-eval/v2` bundle; `eval-v2 bundle
+  verify FILE` and `eval-bundle --verify` (auto-detecting v1/v2) verify all v1
+  section hashes, registry document/source hashes, and signatures. HTTP API v2
+  adds `/api/v2/eval/v2/registry`, `/baselines`, `/baselines/:name[/verify|/gate]`,
+  `/baselines/diff`, `/matrix/latest`, and `/verify`; `GET /eval/summary`
+  adds an `evalV2` registry summary.
+- Rollback: v2 output is additive (`wings-eval/v2` with `kind`), so 2.1.x
+  ignores it; v1 commands and files are unchanged. Delete the generation's
+  `eval/` directory (or ignore the registry) to return to v1 behavior. Backup
+  v3 includes `eval/` because it snapshots the entire generation. Duplicate
+  baseline names/versions are rejected rather than overwritten; keep old
+  versions for reproducibility.
+
 ## v2.1.0 Stage 6 — snapshots, incremental objects, and point-in-time restore
 
 Stage 6 is additive: v2.0.0 configuration, API, engine, Store, and durable
