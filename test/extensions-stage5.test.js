@@ -32,6 +32,7 @@ import { readStoreFile, seedStore, storeFileExists } from '../scripts/test-store
 import { createExtensionHost, defaultExtensions } from '../lib/extension-host.js';
 import { attach } from '../lib/runtime.js';
 import { createInstance, createInstanceRegistry } from '../lib/instances.js';
+import { readInstancePresence } from '../lib/state/instances.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { readWingsConfig, validateWingsConfig, WINGS_CONFIG_VERSION } from '../lib/config-schema.js';
 import { resolveEffectiveConfig } from '../lib/config.js';
@@ -817,6 +818,7 @@ test('runtime attach rejects legacy configured extension installs but tolerates 
     () => attach(target, { instanceId: 'legacy-attach', root, audit: false, watch: false, endpoints: { enabled: false } }),
     (error) => error.code === 'EXTENSION_MIGRATION_REQUIRED' && /legacy-ext/.test(error.message),
   );
+  assert.equal(readInstancePresence(root, 'legacy-attach'), null, 'failed attach must not leave active presence');
 
   const ghostRoot = await makeConfigRoot(t, {
     extensions: { items: [{ id: 'ghost-ext', version: '1.0.0', configHash: 'deadbeef', enabled: true }] },
