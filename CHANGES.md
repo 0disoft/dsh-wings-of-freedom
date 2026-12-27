@@ -38,10 +38,22 @@ file durable state backend remains the default and Node 20/22 compatible.
   The default request scenario keeps the legacy bench keys and adds medians,
   direct-mock overhead, and samples; stream and state scenarios report
   throughput. CI runs request/stream/file-state benchmarks and a Node 24+
-  SQLite state benchmark.
+  SQLite state benchmark. `bench --check` enforces broad overhead/throughput
+  ceilings in CI and the CLI reports a `targets` verdict.
+- Release audit: provider-reported usage cost now takes precedence and
+  rate-estimated costs are marked; OTLP periodic export follows config reload;
+  SQLite sets a busy timeout for concurrent writers; Store v2 lock publication
+  is atomic and recovers incomplete locks; migration records reference assets,
+  reports dry-run diffs, and verifies copied hashes; doctor's conclusion no
+  longer claims success when the profile does not load the plugin; the limits
+  panel reflects durable storage; proxy attempt clamping is shared with the
+  request engine; legacy Anthropic buffered retry helpers live only in the
+  research pack; v1 eval bundle export prints a deprecation notice; CLI flag
+  errors and help text are aligned. CI runs `selftest`, `packs list`, and the
+  benchmark gate.
 - Client bundle: `scripts/build-client.mjs` compacts the generated STR tables
   and generated code (comments, indentation, safe spacing, CSS) while source
-  modules remain readable. `client.js` is 118,461 bytes (was 159,219; target
+  modules remain readable. `client.js` is 118,780 bytes (was 159,219; target
   <=120,000); `test/client-build.test.js` enforces the size and build check.
 - Verification/documentation: `test/stage10.test.js` covers compiled/cached
   decisions, admission fast path, incremental refusal/SSE preservation, client

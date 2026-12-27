@@ -97,6 +97,7 @@ test('SSE bytes, usage accounting and refusal signal', async () => {
     cached: 40,
     output: 5,
     cost: 0.00018,
+    estimated: true,
   })
   assert.ok(row.refused)
   assert.equal(usage({ input_tokens: 1 }).cost, null)
@@ -110,6 +111,7 @@ test('SSE bytes, usage accounting and refusal signal', async () => {
     cached: 1000,
     output: 5,
     cost: 0.001005,
+    estimated: true,
   })
   h.dispose()
 })
@@ -137,7 +139,7 @@ test('risky non-stream responses are parsed once for refusal and usage accountin
     })
     assert.equal(await response.text(), responseBody)
     for (let i = 0; i < 100 && !h.status().events[0].usage; i += 1) await wait(10)
-    assert.deepEqual(h.status().events[0].usage, { input: 10, cached: 0, output: 2, cost: 0.000012 })
+    assert.deepEqual(h.status().events[0].usage, { input: 10, cached: 0, output: 2, cost: 0.000012, estimated: true })
     assert.equal(clones, 1)
   } finally {
     h.dispose()

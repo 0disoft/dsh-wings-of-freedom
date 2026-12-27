@@ -438,6 +438,31 @@ test('periodic OTLP export is opt-in, non-blocking, and stops on dispose', async
   assert.equal(handle.eventHistory({ types: ['otlp.export.failed'] }).length, count);
 });
 
+test('periodic OTLP export follows config reload and stops when disabled', async (t) => {
+  const root = await makeRoot(t, 'wings-stage9-otlp-reload-', {
+    observability: { otlp: { enabled: true, endpoint: 'http://127.0.0.1:1/v1/metrics', intervalMs: 40, timeoutMs: 80 } },
+  });
+  const host = { fetch: async () => responseWithUsage(10, 10) };
+  const handle = attach(host, { root, audit: false, watch: false });
+  t.after(async () => { await handle.dispose(); });
+  const response = await sendViaHandle(host, 'loop');
+  assert.equal(response.status, 200);
+  await response.text();
+  const started = Date.now();
+  while (Date.now() - started < 3000) {
+    if (handle.eventHistory({ types: ['otlp.export.failed'] }).length > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(handle.eventHistory({ types: ['otlp.export.failed'] }).length > 0);
+  const cfg = readWingsConfig(root).config;
+  cfg.observability = { ...cfg.observability, otlp: { ...cfg.observability.otlp, enabled: false } };
+  await fs.writeFile(path.join(root, 'wings.config.json'), `${JSON.stringify(cfg, null, 2)}\n`, 'utf8');
+  await handle.reload('test');
+  const count = handle.eventHistory({ types: ['otlp.export.failed'] }).length;
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  assert.equal(handle.eventHistory({ types: ['otlp.export.failed'] }).length, count);
+});
+
 test('config rates/observability defaults and warnings plus client paths', () => {
   const defaultSnapshot = resolveEffectiveConfig({ env: {} });
   assert.equal(defaultSnapshot.rates, null);

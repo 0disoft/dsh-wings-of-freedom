@@ -69,8 +69,8 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `<root>/gate-audit.jsonl` | 每次判定一行：时间、模型、放行与否、理由、目标、目标原话 |
-| `<root>/live-requests.jsonl` | 每次改写一行：时间、模型、目标、注入形态、命中的端点 |
+| active Store v2 generation `audit/gate-audit.jsonl` | 每次判定一行：时间、模型、放行与否、理由、目标、目标原话 |
+| active Store v2 generation `audit/live-requests.jsonl` | 每次改写一行：时间、模型、目标、注入形态、命中的端点 |
 
 两份日志的 `gate` 字段能对上：哪条请求被判了什么、有没有被注入过。可 grep、可入库、可拿去跟自己的记录对账。
 

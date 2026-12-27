@@ -31,7 +31,7 @@ node bin/wings.js bench --state --state-backend sqlite --rounds 3
 | Stream observation (400 events) | 1.586 ms (252,148 events/s) | no regression | 1.268 ms (315,517 events/s, +25.1% throughput) |
 | Durable state, file backend (100 events) | 389.19 ms | no material regression | 401.00 ms (within run-to-run noise) |
 | Durable state, SQLite backend (100 events) | not available | lower than file | 194.51 ms (-51.5% vs file) |
-| Client bundle | 159,219 bytes | <= 120,000 bytes | 118,461 bytes (-25.6%) |
+| Client bundle | 159,219 bytes | <= 120,000 bytes | 118,780 bytes (-25.4%) |
 
 The hot-path target was fixed after measuring the baseline. The largest
 reductions came from reusing Web `Request` objects, compiling gate/scope/policy
@@ -44,7 +44,10 @@ status on every run.
 ## Notes
 
 - Absolute times vary by CPU, Node version, and load. CI runs the same scenarios
-  as correctness/shape regressions rather than comparing wall time across runners.
+  with `bench --check` (500 requests, 2 rounds) using broad ceilings
+  (`maxRequestOverheadMs`, `maxStreamElapsedMs`, `maxStateMsPerEvent` in
+  `BENCH_TARGETS`) rather than comparing wall time across runners; the
+  2,000-request/5-round numbers above are measured locally.
 - The SQLite backend is opt-in on Node 24+ and uses `wings-state-backend/v1`;
   the file backend remains the default and the Node 20/22 path.
 - Client size is enforced by `test/client-build.test.js` and

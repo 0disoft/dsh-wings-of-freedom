@@ -20,8 +20,8 @@ dependency to the package.
    npm run eval:matrix -- --config eval/matrix.offline.json --out eval/results/matrix-offline
    node eval/report.mjs --input eval/results/matrix-offline/summary.json --out eval/results/matrix-offline/report.md
    npm run eval:regression -- --current eval/results/matrix-offline/summary.json --baseline eval/baseline/offline.json
-   node bin/wings.js eval-bundle --out eval/results/eval-bundle.json
-   node bin/wings.js eval-bundle --verify eval/results/eval-bundle.json
+   node bin/wings.js eval-bundle --v2 --out eval/results/eval-bundle.v2.json
+   node bin/wings.js eval-bundle --verify eval/results/eval-bundle.v2.json
    node bin/wings.js packs list
    npm run pack:check
    ```

@@ -423,9 +423,14 @@ test('durable maxConcurrentRuns is shared across worker runtimes in independent 
   });
   await owner.submitJob({ id: 'limit-a', goal: 'shared quota a', instance, dispatch: 'worker', kind: 'demo', payload: {} });
   await owner.submitJob({ id: 'limit-b', goal: 'shared quota b', instance, dispatch: 'worker', kind: 'demo', payload: {} });
-  await waitFor(async () => (await owner.getJob('limit-a')).status === 'running');
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  const queued = await owner.getJob('limit-b');
+  const observed = await waitFor(async () => {
+    if (active !== 1) return null;
+    const [a, b] = await Promise.all([owner.getJob('limit-a'), owner.getJob('limit-b')]);
+    if (a.status === 'running' && b.status === 'queued') return { queued: b };
+    if (b.status === 'running' && a.status === 'queued') return { queued: a };
+    return null;
+  });
+  const queued = observed.queued;
   assert.equal(queued.status, 'queued');
   assert.equal(active, 1);
   const limitsRaw = JSON.parse(await fs.readFile(path.join(root, 'store/v2/state/limits/pool-limits.json'), 'utf8'));
@@ -580,8 +585,8 @@ test('workers settings stay off by default and runtime opt-in starts a job worke
   const root = await tmp('wings-stage8-config-');
   const dir = await tmp('wings-stage8-config-files-');
   t.after(async () => {
-    await fs.rm(root, { recursive: true, force: true });
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   await seedStore(root, { 'scope.txt': 'example.com\n' });
   const { attach } = await import('../lib/runtime.js');

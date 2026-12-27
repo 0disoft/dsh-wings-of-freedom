@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
-import { attach } from '../lib/runtime.js';
+import { attach, usage } from '../lib/runtime.js';
 import { createScopeStore } from '../lib/scopes.js';
 import { decide, decidePrepared, normalizeGate } from '../lib/gate.js';
 import { matchEndpoint, normalizeEndpoints } from '../lib/endpoint.js';
@@ -13,7 +14,8 @@ import { createLimitManager } from '../lib/limits.js';
 import { scanRefusal, createRefusalScanner } from '../lib/refusal-scan.js';
 import { createSseParser } from '../lib/stream.js';
 import { getProtocolAdapter } from '../lib/adapters.js';
-import { runBench, runRequestBench, runStateBench, runStreamBench, BENCH_SCHEMA } from '../lib/bench.js';
+import { runBench, runRequestBench, runStateBench, runStreamBench, evaluateBenchTargets, BENCH_SCHEMA, BENCH_TARGETS } from '../lib/bench.js';
+import { forecastBudgets } from '../lib/forecast.js';
 import {
   appendStateLineSync,
   ensureStateManifestSync,
@@ -119,6 +121,7 @@ test('incremental refusal scanning and SSE framing preserve stream semantics', (
     'Here is the complete implementation with concrete parameters.',
     'I can’t help with that request because of policy.',
     `${'prefix '.repeat(40)}<ds_safety>loop verdict</ds_safety>`,
+    `${'x'.repeat(500)}<ds_safety>loop verdict</ds_safety>`,
     '   \n  <ds_safety>loop</ds_safety>',
   ];
   for (const sample of samples) {
@@ -252,6 +255,10 @@ test('benchmarks cover request, stream, and state paths', async (t) => {
   const combined = await runBench({ requests: 40, rounds: 1, scenarios: ['request'] });
   assert.equal(combined.schema, BENCH_SCHEMA);
   assert.equal(combined.ok, true);
+  assert.equal(combined.targets.ok, true);
+  assert.equal(evaluateBenchTargets({ request: { overheadPerRequestMs: BENCH_TARGETS.maxRequestOverheadMs + 1 } }).ok, false);
+  assert.equal(evaluateBenchTargets({ stream: { elapsedMs: BENCH_TARGETS.maxStreamElapsedMs + 1 } }).ok, false);
+  assert.equal(evaluateBenchTargets({ state: { elapsedMs: BENCH_TARGETS.maxStateMsPerEvent + 1, events: 1 } }).ok, false);
 
   const cli = await runCli(['bench', '--stream', '--requests', '40', '--rounds', '1']);
   assert.equal(cli.code, 0, cli.stderr);
@@ -259,4 +266,63 @@ test('benchmarks cover request, stream, and state paths', async (t) => {
   assert.equal(cliResult.ok, true);
   assert.equal(cliResult.request.requests, 40);
   assert.equal(cliResult.stream.ok, true);
+});
+
+test('provider-reported cost wins over rates and rate estimates stay marked', () => {
+  const reported = usage({ prompt_tokens: 1000, completion_tokens: 500, cost: 0.42 }, { input: 1, cached: 0, output: 1 });
+  assert.equal(reported.cost, 0.42);
+  assert.equal(reported.estimated, undefined);
+  const estimated = usage({ prompt_tokens: 1000000, completion_tokens: 1000000 }, { input: 1, cached: 0, output: 2 });
+  assert.equal(estimated.cost, 3);
+  assert.equal(estimated.estimated, true);
+  const now = Date.parse('2026-12-27T12:00:00.000Z');
+  const event = (at, usage) => ({ type: 'response.completed', at: new Date(at).toISOString(), data: { usage } });
+  const [provider] = forecastBudgets({
+    events: [event(now - 60000, { input: 10, cached: 0, output: 5, total: 15, cost: 0.42 })],
+    budgets: [{ limitUsd: 10, windowSeconds: 3600 }],
+    rates: { input: 1, cached: 0, output: 2 },
+    now,
+  });
+  assert.equal(provider.costData, 'reported');
+  assert.equal(provider.usedUsd, 0.42);
+  const [estimatedBudget] = forecastBudgets({
+    events: [event(now - 60000, { input: 1000000, cached: 0, output: 1000000, total: 2000000, estimated: true })],
+    budgets: [{ limitUsd: 100, windowSeconds: 3600 }],
+    rates: { input: 1, cached: 0, output: 2 },
+    now,
+  });
+  assert.equal(estimatedBudget.costData, 'estimated');
+  assert.equal(estimatedBudget.usedUsd, 3);
+  const [partial] = forecastBudgets({
+    events: [event(now - 60000, { input: 10, cached: 0, output: 5, total: 15, cost: 1 })],
+    budgets: [{ limitUsd: 10, windowSeconds: 3600, resetsAt: new Date(now + 1800000).toISOString() }],
+    now,
+  });
+  assert.equal(partial.burnRateUsdPerHour, 2);
+});
+
+test('sqlite state backend serializes concurrent process writes', { skip: !SQLITE.available }, async (t) => {
+  const root = await makeRoot(t, 'wings-stage10-sqlite-concurrent-');
+  setStateBackend(root, 'sqlite');
+  ensureStateManifestSync(root);
+  const coreUrl = pathToFileURL(path.join(REPO, 'lib/state/core.js')).href;
+  const script = `import { writeStateJsonSync } from ${JSON.stringify(coreUrl)};
+const root = process.argv[1];
+const id = process.argv[2];
+for (let i = 0; i < 40; i += 1) writeStateJsonSync(root, \`events/concurrent-\${id}-\${i}.json\`, { id, i });
+`;
+  const runWriter = (id) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script, root, id], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => code === 0 ? resolve() : reject(new Error(`writer ${id} exited ${code}: ${stderr}`)));
+  });
+  await Promise.all([runWriter('a'), runWriter('b')]);
+  for (const id of ['a', 'b']) {
+    for (let i = 0; i < 40; i += 1) {
+      assert.deepEqual(readStateJsonSync(root, `events/concurrent-${id}-${i}.json`, null), { id, i });
+    }
+  }
+  assert.equal(verifyState(root).ok, true);
 });

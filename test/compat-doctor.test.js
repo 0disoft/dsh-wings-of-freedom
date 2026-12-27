@@ -82,7 +82,7 @@ test('arm-section 反例：明确未注册 → fail，且文案可操作', async
   const check = byId(report, 'arm-section');
   assert.equal(check.level, 'fail');
   assert.match(check.detail, /systemPrompt 服务未就绪/);
-  assert.match(check.detail, /1\.3\.6/);
+  assert.match(check.detail, /重启 dsh web/);
   assert.ok(report.next.some((line) => /systemPrompt 段没注册上/.test(line)));
 });
 
@@ -133,6 +133,9 @@ test('profile-install 反例：插件目录在但 profile 未声明 → warn（�
   assert.match(check.detail, /profile 未声明依赖/);
   assert.match(check.detail, /不会被加载/);
   assert.ok(report.next.some((line) => /dsh-wings install/.test(line)));
+  const text = renderDoctor(report);
+  assert.match(text, /不会加载它/);
+  assert.doesNotMatch(text, /装好了/);
 });
 
 test('profile-install：只进 dependencies 不进 bundles → warn（宿主按 bundles 组树，不会加载）', async () => {

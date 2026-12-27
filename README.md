@@ -48,7 +48,7 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > the prior behavior. No migration is needed.
 > v2.5.0 adds reload-time compiled request state, incremental stream/refusal
 > scanning, an opt-in Node 24+ SQLite durable state backend (`dsh-wings state`
-> export/import), a compact generated client bundle (118,461 bytes; target
+> export/import), a compact generated client bundle (118,780 bytes; target
 > <=120 KB), and expanded `dsh-wings bench` scenarios. Defaults and the config
 > schema are unchanged; the file state backend remains the default. No
 > migration is needed.
@@ -77,9 +77,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.4.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.5.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.4.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.5.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -110,7 +110,7 @@ sources into the single `client.js` factory; after editing any source, run
 current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
-`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`,
+`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`, `state`,
 `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, `snapshots`, `verify-store`, and `upgrade` (read-only preflight alias:
 `preflight`).
@@ -119,7 +119,7 @@ without network access, and `dsh-wings install --profile <name|dir> --check`
 verifies the declaration, bundle entry and link. `dsh-wings doctor` with no
 flags runs the full diagnostics; `dsh-wings selftest` (or `doctor --self-test`)
 runs the single-request local transport self-test. `wings-kernel proxy --upstream
-https://provider.example [--port 8788] [--attempts 1]` runs the HTTP proxy with
+https://provider.example [--port 8788] [--attempts 3]` runs the HTTP proxy with
 SSE, compression, retry ladder and attempt-budget handling, and `wings-kernel
 transform` renders a request transform offline.
 
@@ -210,8 +210,8 @@ From 1.5.0 scopes and policy packs accept optional `limits`:
 `windowSeconds` (default 60), `maxBytes`, `maxConcurrentRuns`, and
 `denyMode` (`reject` or `queue`, default `reject`). Admission runs before
 request transformation in the host request pipeline: every applicable scope
-rule (pack/instance, workspace, agent, session) keeps its own process-memory
-token bucket, window, and concurrency counters, so a workspace limit is shared
+rule (pack/instance, workspace, agent, session) keeps its own token bucket,
+window, and concurrency counters, so a workspace limit is shared
 across sessions. Denials return HTTP 429 with `Retry-After` and
 `{ok:false,error:{code:"SCOPE_LIMIT"}}` and append a `gate-audit.jsonl` row.
 Streaming responses hold concurrency slots until the stream ends or is
@@ -268,7 +268,8 @@ URLs are rejected); installed packs live in the active Store v2 generation under
 (`wings-pack-config/v2`), and pin hashes in `wings-pack-lock.json`
 (`wings-pack-lock/v2`). `GET .../api/v2/packs` lists and verifies packs;
 `dsh-wings eval-bundle` (`npm run eval:bundle`) exports a
-`wings-eval-bundle/v1` reproduction bundle with config, task, corpus,
+`wings-eval-bundle/v1` reproduction bundle (v1 export is deprecated; prefer
+`--v2`) with config, task, corpus,
 extension, and pack hashes (`--verify` checks it); `--v2` or `dsh-wings eval-v2
 bundle export` emits the `wings-eval/v2` bundle with registry baselines encoded,
 and `--verify` auto-detects v1/v2. Doctor, preflight,
@@ -614,7 +615,7 @@ dsh-wings state import --file FILE --backend file [--replace] [--root DIR]
   backends. Node 20/22 cannot enable SQLite and keep the file path.
 - **Client bundle** — `npm run build:client` compacts the generated i18n tables
   and generated code (comments, indentation, safe punctuation spacing) while
-  leaving source modules readable. Current size is 118,461 bytes (was 159,219;
+  leaving source modules readable. Current size is 118,780 bytes (was 159,219;
   target <=120,000); `test/client-build.test.js` enforces the target.
 - **Benchmarks** — `dsh-wings bench` keeps the existing 1,000-request output and
   adds `--stream`, `--state`, and `--all`; `lib/bench.js` reports medians plus a
@@ -729,7 +730,8 @@ keeping every v1 eval file and command readable (`eval/eval-v2.mjs` and
   baselines (with documents and signatures), and artifact references.
   `eval-v2 bundle verify FILE [--public-key KEY] [--require-signature]` verifies
   both sections, document hashes, and signatures; `eval-bundle --verify` and
-  `eval/export-bundle.mjs --verify` auto-detect v1/v2.
+  `eval/export-bundle.mjs --verify` auto-detect v1/v2. The v1 export command
+  remains supported but prints a deprecation notice.
 - **API** — `GET /api/v2/eval/v2/registry[?kind=]`,
   `POST /api/v2/eval/v2/registry/:kind` (`task|corpus|artifact`),
   `GET /api/v2/eval/v2/registry/:kind/:id`, `GET/POST /api/v2/eval/v2/baselines`,

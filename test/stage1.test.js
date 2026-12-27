@@ -146,6 +146,9 @@ test('migrateRoot copies the legacy default root into ~/.dsh/wings', async (t) =
   const dry = await migrateRoot({ env, dryRun: true });
   assert.equal(dry.ok, true);
   assert.equal(dry.copyFrom, oldRoot);
+  const dryAsset = dry.assets.find((asset) => asset.path === 'prompts/mine.md');
+  assert.equal(dryAsset.status, 'copy');
+  assert.match(dryAsset.sha256, /^[a-f0-9]{64}$/);
   await assert.rejects(() => fs.access(newRoot));
   const real = await migrateRoot({ env });
   assert.equal(real.ok, true, real.error);
@@ -155,9 +158,24 @@ test('migrateRoot copies the legacy default root into ~/.dsh/wings', async (t) =
   assert.equal(config.armed, false);
   assert.equal(config.policy.preset, 'creative');
   assert.equal(await fs.readFile(path.join(newRoot, 'prompts', 'mine.md'), 'utf8'), 'MINE');
+  assert.equal(real.assets.find((asset) => asset.path === 'prompts/mine.md').status, 'same');
   const after = resolveEffectiveConfig({ env });
   assert.equal(after.arm.armed, false);
   assert.equal(after.policy.preset, 'creative');
+});
+
+
+test('migration dry-run reports reference assets and missing referenced files', async (t) => {
+  const root = await tmp('wings-v3-assets-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'prompts'), { recursive: true });
+  await fs.writeFile(path.join(root, 'prompts', 'custom.md'), 'CUSTOM');
+  await fs.writeFile(path.join(root, 'arm.json'), JSON.stringify({ armed: true }));
+  await fs.writeFile(path.join(root, 'gate.json'), JSON.stringify({ authorization: { file: 'custom-scope.txt' } }));
+  const dry = await migrateRoot({ root, env: {}, dryRun: true });
+  assert.equal(dry.ok, true);
+  assert.equal(dry.assets.find((asset) => asset.path === 'prompts/custom.md').status, 'present');
+  assert.equal(dry.assets.find((asset) => asset.path === 'custom-scope.txt').status, 'missing');
 });
 
 test('CLI migrate without --root copies the legacy default root', async (t) => {

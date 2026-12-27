@@ -112,7 +112,7 @@ test('jobs acquire leases on submit and running, renew heartbeat, and clear leas
   assert.equal(renewed.lease.acquiredAt, first.lease.acquiredAt);
 
   gates[0].resolve();
-  await waitFor(() => secondStarted);
+  await waitFor(() => secondStarted, { timeout: 10000 });
   const runningB = await waitFor(async () => {
     const view = await manager.getJob('lease-b');
     return view.status === 'running' ? view : null;

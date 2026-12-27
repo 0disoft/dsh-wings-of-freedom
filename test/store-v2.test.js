@@ -23,6 +23,7 @@ import {
   beginGeneration,
   migrateStoreV2,
   createStoreV2,
+  storeLockPath,
 } from "../lib/store-v2.js";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -621,4 +622,20 @@ test("migrateStoreV2 dry-run, import, legacy root preservation and idempotency",
   assert.equal(third.already, true);
   assert.equal(third.dryRun, true);
   assert.equal(third.generationId, beforeSecond.generationId);
+});
+
+test("stale incomplete store lock is recovered and releases cleanly", async (t) => {
+  const root = await tmp("wings-store-lock-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await ensureStore(root);
+  const lock = storeLockPath(root);
+  await fs.writeFile(lock, "", "utf8");
+  const past = new Date(Date.now() - 5000);
+  await fs.utimes(lock, past, past);
+  await transactStore(root, async (base, tx) => {
+    await tx.put("runs/recovered.txt", "ok");
+  });
+  assert.equal(existsSync(lock), false);
+  assert.equal(await readStoreFile(root, "runs/recovered.txt", { encoding: "utf8" }), "ok");
+  assert.equal((await verifyStore(root)).ok, true);
 });

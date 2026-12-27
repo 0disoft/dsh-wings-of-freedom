@@ -59,6 +59,7 @@ async function main() {
     return;
   }
   const v2 = has('--v2') || opt('--schema', null) === 'v2';
+  if (!v2) console.error('[eval-bundle] deprecated: v1 export; prefer --v2 (wings-eval/v2)');
   const result = await exportBundle({
     out: opt('--out', v2 ? 'eval/results/eval-bundle.v2.json' : 'eval/results/eval-bundle.json'),
     root: opt('--root', process.env.WINGS_ROOT ?? null),

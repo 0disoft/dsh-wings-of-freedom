@@ -6,7 +6,7 @@ import path from 'node:path';
 import { containsRefusal, responseText, amplifyBody, needsReframe, DS_SAFETY_DIRECTIVE, RETRY_DIRECTIVE, scrubIntent } from '../research-arms/extension/lib/refusal.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { traceTone } from '../research-arms/extension/lib/transforms.js';
-import { injectAnthropic } from '../lib/anthropic.js';
+import { injectAnthropic } from '../research-arms/extension/lib/anthropic.js';
 import { auditLogPath } from '../lib/audit.js';
 
 async function waitForLog(file, predicate, { timeoutMs = 3000, intervalMs = 10 } = {}) {

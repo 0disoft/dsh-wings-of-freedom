@@ -34,7 +34,7 @@ test('doctor reports a healthy plugin with no traffic yet', async () => {
   assert.ok(report.next.length >= 1);
   const text = renderDoctor(report);
   assert.match(text, /dsh-wings doctor/);
-  assert.match(text, /还没看到注入/);
+  assert.match(text, /profile 里还没有正确声明这个插件/);
 });
 
 test('doctor rejects a data root that is a regular file', async (t) => {

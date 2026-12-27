@@ -1,5 +1,8 @@
 # Release notes and rollback
 
+> Historical release notes for 0.1.0 and 0.2.0 are kept below. The current
+> release procedure and rollback checklist are in [docs/releasing.md](docs/releasing.md).
+
 ## 0.2.0 — 2026-12-25
 
 Wings of Freedom 0.2.0 completes the restoration of dsh-jailbreak under the

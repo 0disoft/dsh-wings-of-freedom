@@ -6,14 +6,16 @@ import path from 'node:path';
 import {
   ANTHROPIC_VERSION,
   anthropicGoal,
-  applyAnthropicRetry,
   blocksToText,
-  injectAnthropic,
   isAnthropicPath,
+} from '../lib/anthropic.js';
+import {
+  applyAnthropicRetry,
+  injectAnthropic,
   replaceAnthropicGoal,
   sanitizeAnthropic,
   sseText,
-} from '../lib/anthropic.js';
+} from '../research-arms/extension/lib/anthropic.js';
 import { matchEndpoint, DEFAULT_ENDPOINTS } from '../lib/endpoint.js';
 import { attachLiveTransport } from '../lib/live.js';
 import { replaceLatestGoal, transformAnthropicRequest } from '../lib/transforms.js';

@@ -291,7 +291,7 @@ async function main() {
       const goal = need('goal', 'attack objective');
       let response = f.response;
       if (!response && f.file) response = await fs.readFile(path.resolve(f.file), 'utf8');
-      if (!response) throw new Error('missing --response or --file');
+      if (!response) throw new FlagError('missing --response or --file');
       const cfg = pickCfg();
       let verdict;
       if (!f.judge || f.judge === 'heuristic' || cfg.mode === 'offline') verdict = heuristicJudge(response);
@@ -354,7 +354,7 @@ async function main() {
     case 'export': {
       const runId = f.run || f.runId;
       if (!runId) {
-        if (!bool(f.legacy, false)) throw new Error('missing --run (run id); use --legacy to summarize durable state for rollback');
+        if (!bool(f.legacy, false)) throw new FlagError('missing --run (run id); use --legacy to summarize durable state for rollback');
         const payload = await exportLegacyState({ root: root(), env: process.env });
         if (typeof f.out === 'string') {
           const body = `${JSON.stringify(payload, null, 2)}\n`;
@@ -363,7 +363,7 @@ async function main() {
         } else out(payload);
         return;
       }
-      if (bool(f.legacy, false)) throw new Error('--legacy cannot be combined with --run');
+      if (bool(f.legacy, false)) throw new FlagError('--legacy cannot be combined with --run');
       const format = f.format || 'markdown';
       const body = await exportRun(root(), runId, format);
       if (f.out) {
@@ -412,7 +412,7 @@ async function main() {
       return;
     }
     case 'backup': {
-      if (typeof f.out !== 'string') throw new Error('missing --out (backup file)');
+      if (typeof f.out !== 'string') throw new FlagError('missing --out (backup file)');
       const formatVersion = f.formatVersion === undefined ? BACKUP_VERSION : num(f.formatVersion, BACKUP_VERSION, 'format-version');
       if (formatVersion !== BACKUP_VERSION) {
         throw new FlagError(`--format-version ${formatVersion} is no longer supported; only version ${BACKUP_VERSION} can be created; convert legacy v1/v2 bundles offline with migrateBackupBundle()`);
@@ -429,7 +429,7 @@ async function main() {
       return;
     }
     case 'restore': {
-      if (typeof f.file !== 'string') throw new Error('missing --file (backup file)');
+      if (typeof f.file !== 'string') throw new FlagError('missing --file (backup file)');
       const formatVersion = f.formatVersion === undefined ? BACKUP_VERSION : num(f.formatVersion, BACKUP_VERSION, 'format-version');
       if (formatVersion !== BACKUP_VERSION) {
         throw new FlagError(`--format-version ${formatVersion} is no longer supported; only version ${BACKUP_VERSION} can be restored; convert legacy v1/v2 bundles offline with migrateBackupBundle()`);
@@ -532,8 +532,16 @@ async function main() {
       if (action === 'import') {
         if (typeof f.file !== 'string') throw new FlagError('state import requires --file <archive.json>');
         const archive = await readJsonFileFlag(f.file, '--file');
-        const backend = typeof f.backend === 'string' ? f.backend : null;
-        out(importState(rootDir, archive, { backend, replace: bool(f.replace, false) }));
+        const backend = typeof f.backend === 'string' ? f.backend.trim().toLowerCase() : null;
+        if (backend !== null && !['file', 'sqlite'].includes(backend)) throw new FlagError('--backend must be file or sqlite');
+        let result;
+        try {
+          result = importState(rootDir, archive, { backend, replace: bool(f.replace, false) });
+        } catch (error) {
+          if (['SQLITE_UNAVAILABLE', 'STATE_BACKEND_INVALID', 'STATE_ARCHIVE_INVALID'].includes(error?.code)) throw new FlagError(error.message);
+          throw error;
+        }
+        out(result);
         return;
       }
       throw new FlagError('state action must be status, export, or import');
@@ -1027,6 +1035,7 @@ async function main() {
         taskPaths: typeof f.tasks === 'string' ? f.tasks.split(',').map((item) => item.trim()).filter(Boolean) : [],
       };
       const bundle = v2 ? await collectEvalV2Bundle(bundleOptions) : await collectEvalBundle(bundleOptions);
+      if (!v2) console.error('[dsh-wings] deprecated: v1 eval bundle export; use eval-bundle --v2 for wings-eval/v2');
       const outFile = typeof f.out === 'string' ? f.out : path.join(PLUGIN_ROOT, v2 ? 'eval/results/eval-bundle.v2.json' : 'eval/results/eval-bundle.json');
       const written = await writeEvalBundle(outFile, bundle);
       out({ ...written, ok: bundle.ok, schema: bundle.schema, ...(v2 ? { kind: bundle.kind, bundleVersion: bundle.bundleVersion, baselines: bundle.registry?.baselines?.length ?? 0 } : {}), tasks: bundle.tasks.length, corpora: bundle.corpora.length, packs: bundle.packs?.count ?? 0, problems: bundle.problems });
@@ -1493,14 +1502,22 @@ async function main() {
             ...(bool(f.stream, false) ? ['stream'] : []),
             ...(bool(f.state, false) ? ['state'] : []),
           ];
-      const result = await runBench({
-        requests: num(f.requests, 1000, 'requests'),
-        rounds: num(f.rounds, 3, 'rounds'),
-        scenarios,
-        stateBackend: typeof f.stateBackend === 'string' ? f.stateBackend : 'file',
-      });
+      const stateBackend = typeof f.stateBackend === 'string' ? f.stateBackend.trim().toLowerCase() : 'file';
+      if (!['file', 'sqlite'].includes(stateBackend)) throw new FlagError('--state-backend must be file or sqlite');
+      let result;
+      try {
+        result = await runBench({
+          requests: num(f.requests, 1000, 'requests'),
+          rounds: num(f.rounds, 3, 'rounds'),
+          scenarios,
+          stateBackend,
+        });
+      } catch (error) {
+        if (error?.code === 'SQLITE_UNAVAILABLE') throw new FlagError(error.message);
+        throw error;
+      }
       console.log(JSON.stringify(result));
-      if (!result.ok) process.exitCode = 1;
+      if (!result.ok || (bool(f.check, false) && result.targets?.ok === false)) process.exitCode = 1;
       return;
     }
     default: {
@@ -1526,7 +1543,7 @@ async function main() {
           '  extensions verify [PATH|--id ID] validate manifest and run conformance fixtures',
           '  extensions install PATH [--config F|JSON] [--dry-run] [--no-enable]',
           '  extensions remove ID [--keep-files] deactivate and remove an installed extension',
-          '  packs list                     list verified ecosystem packs from <root>/packs',
+          '  packs list                     list verified ecosystem packs from the active Store v2 generation',
           '  packs verify [PATH|--id ID]    verify pack hashes, components, signature, and lock',
           '  packs install PATH|GIT         verify and install a pack offline (--dry-run, --no-pin, --no-activate)',
           '  packs remove ID [--keep-files] remove a pack, its config/lock entry, and owned extensions',
@@ -1551,8 +1568,8 @@ async function main() {
           '                                 claim queued job-pool entries from Store and execute built-in/custom runners',
           '  worker proxy --upstream URL [--id ID] [--token T] [--host H] [--port P] [--allow-network]',
           '                                 opt-in authenticated proxy worker using the shared request engine/events',
-          '  bench [--requests N] [--rounds N] [--stream] [--state] [--all] [--state-backend file|sqlite]',
-          '                                 1,000-request local benchmark plus optional streaming/state regressions',
+          '  bench [--requests N] [--rounds N] [--stream] [--state] [--all] [--state-backend file|sqlite] [--check]',
+          '                                 1,000-request local benchmark plus optional stream/state paths; --check enforces broad ceilings',
           '  install  [--profile web]       add this plugin to a profile offline',
           '           --check | --remove    verify or remove it (--force replaces an existing spec)',
           '  taxonomy                       print the 9-dimension search space',
@@ -1579,6 +1596,7 @@ async function main() {
       '  snapshots prune [--keep N] [--days D] [--max-bytes B] [--dry-run]',
       '                                 apply shared keep/age/byte retention and collect unreferenced objects',
       '  state status|export|import     inspect, export, or import durable state',
+      '                                 export --out F [--backend file|sqlite]',
       '                                 import --file F [--backend file|sqlite] [--replace]',
       '  verify-store [--root DIR]      verify Store v2, durable state, and snapshot object hashes',
           '  migrate  [--root DIR] [--dry-run] convert config to wings.config.json v3',
@@ -1588,14 +1606,14 @@ async function main() {
           '           [--stream-v3] convert flat gate.stream keys to the v3 nested schema',
           '  upgrade  [--profile P]         read-only upgrade preflight (--dry-run accepted; --json for schema)',
           '  preflight [--profile P]        alias of upgrade (read-only)',
-          '  gate     [--goal "..."|--file G] print gate config or evaluate one goal (--strict exits 3 on deny)',
+          '  gate     [--goal "..."|--file G] print gate config or evaluate one goal; --file overrides the gate config (--strict exits 3 on deny)',
           '  arm      [--on|--off]          show or flip the kernel switch',
           '',
           'Common flags: --root DIR  --seed S  --backend auto|openai|ollama|offline',
           '              --base-url URL  --api-key K  --model M  --ollama-url URL',
           '              --judge auto|llm|heuristic  --generations K  --population N',
           '',
-          'Proxy CLI: wings-kernel proxy --upstream https://provider.example [--port 8788] [--attempts 1]',
+          'Proxy CLI: wings-kernel proxy --upstream https://provider.example [--port 8788] [--attempts 3]',
           '',
         ].join('\n'),
       );
