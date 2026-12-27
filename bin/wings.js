@@ -15,6 +15,8 @@
  *   dsh-wings snapshots create|list|show|diff|restore|prune|verify [--root DIR]
  *   dsh-wings eval-v2  list|show|verify|register|baseline|report|scenario|run|bundle [--root DIR]
  *   dsh-wings worker   register|pair|list|show|heartbeat|rotate|stop|remove|verify|run|proxy [--root DIR]
+ *   dsh-wings observability [status|export] [--format json|prometheus|otlp] [--root DIR]
+ *   dsh-wings forecast  [--scope agent:id] [--window-ms N] [--root DIR]
  *   dsh-wings verify-store [--root DIR]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
  *   dsh-wings doctor   [--profile P] [--json] [--self-test]
@@ -62,7 +64,7 @@ import { resolveDataRoot } from '../lib/paths.js';
 import { installIntoProfile, uninstallFromProfile, verifyProfile, resolveProfileDir } from '../lib/install-profile.js';
 import { attach } from '../lib/runtime.js';
 import { exportLegacyState, migrateRoot } from '../lib/migrate.js';
-import { normalizePolicyContext, parseScopeSelector, planPolicy } from '../lib/policy-plan.js';
+import { normalizePolicyContext, parseScopeSelector, planPolicy, simulatePolicy } from '../lib/policy-plan.js';
 import { applyPolicyChange } from '../lib/policy-apply.js';
 import { writePolicyLock } from '../lib/policy-lock.js';
 import { createExtensionHost } from '../lib/extension-host.js';
@@ -107,6 +109,8 @@ import {
   verifyWorkerToken,
 } from '../lib/state/workers.js';
 import { startWorker, startProxyWorker } from '../lib/worker.js';
+import { budgetsFromPlan, buildOtlpPayload, collectObservability, createOtlpExporter, renderObservabilityPrometheus } from '../lib/observability.js';
+import { createEventBus } from '../lib/events.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'help';
@@ -727,6 +731,44 @@ async function main() {
         out(planPolicy({ root: root(), env: process.env, context: normalizePolicyContext(context) }));
         return;
       }
+      if (action === 'simulate') {
+        let context;
+        try {
+          context = parseScopeSelector(f.scope ?? '');
+        } catch (err) {
+          throw new FlagError(err.message);
+        }
+        for (const key of ['workspace', 'agent', 'session', 'instance']) {
+          if (typeof f[key] === 'string') context[key] = f[key];
+        }
+        let changes = null;
+        if (typeof f.file === 'string') {
+          try {
+            changes = JSON.parse(await fs.readFile(path.resolve(f.file), 'utf8'));
+          } catch (err) {
+            throw new FlagError(`--file 读取失败：${f.file} (${err?.message ?? err})`);
+          }
+        } else if (typeof f.changes === 'string') {
+          try {
+            changes = JSON.parse(f.changes);
+          } catch (err) {
+            throw new FlagError(`--changes JSON 파싱 실패: ${err?.message ?? err}`);
+          }
+        }
+        const contextInput = changes && typeof changes === 'object' && changes.context && typeof changes.context === 'object'
+          ? { ...changes.context, ...context }
+          : context;
+        const result = await simulatePolicy({
+          root: root(),
+          env: process.env,
+          changes,
+          context: normalizePolicyContext(contextInput),
+          windowMs: f.windowMs === undefined ? null : num(f.windowMs, null, 'window-ms'),
+          instance: typeof f.instance === 'string' ? f.instance : undefined,
+        });
+        out(result);
+        return;
+      }
       if (action === 'lock') {
         const snapshot = resolveEffectiveConfig({ root: root(), env: process.env });
         const result = writePolicyLock(root(), snapshot);
@@ -755,7 +797,7 @@ async function main() {
         out(payload);
         return;
       }
-      console.error(`[dsh-wings] unknown policy action: ${action} (use plan|lock|apply)`);
+      console.error(`[dsh-wings] unknown policy action: ${action} (use plan|simulate|lock|apply)`);
       process.exit(2);
     }
     case 'corpus': {
@@ -1331,6 +1373,86 @@ async function main() {
       }
       throw new FlagError('worker subcommand must be register|pair|list|show|heartbeat|rotate|stop|remove|verify|run|proxy');
     }
+    case 'forecast':
+    case 'observability': {
+      const rootDir = root();
+      const instance = typeof f.instance === 'string' && f.instance.trim() ? f.instance.trim() : 'default';
+      const action = cmd === 'forecast' ? 'status' : (typeof f._?.[0] === 'string' ? f._[0] : 'status');
+      if (action !== 'status' && action !== 'export') throw new FlagError('observability action must be status or export');
+      let context;
+      try {
+        context = parseScopeSelector(f.scope ?? '');
+      } catch (err) {
+        throw new FlagError(err.message);
+      }
+      for (const key of ['workspace', 'agent', 'session']) {
+        if (typeof f[key] === 'string') context[key] = f[key];
+      }
+      const windowMs = f.windowMs === undefined ? null : num(f.windowMs, null, 'window-ms');
+      const snapshot = resolveEffectiveConfig({ root: rootDir, env: process.env, defaultRoot: false });
+      let budgets = [];
+      try { budgets = budgetsFromPlan(planPolicy({ root: rootDir, env: process.env, context: normalizePolicyContext(context) })); } catch { budgets = []; }
+      const view = collectObservability({
+        root: rootDir,
+        instance,
+        snapshot,
+        budgets,
+        windowMs,
+        now: Date.now(),
+      });
+      if (action === 'status') {
+        out(view);
+        return;
+      }
+      const format = typeof f.format === 'string' ? f.format.trim().toLowerCase() : 'json';
+      if (!['json', 'prometheus', 'prom', 'text', 'otlp'].includes(format)) throw new FlagError('observability export --format must be json, prometheus, or otlp');
+      const outFile = typeof f.out === 'string' ? path.resolve(f.out) : null;
+      const bus = createEventBus({ root: rootDir, instance });
+      const metrics = bus.metrics();
+      try {
+        const otlpConfig = snapshot.observability?.otlp ?? {};
+        const wantsPush = bool(f.push, false) || typeof f.endpoint === 'string';
+        if (wantsPush) {
+          if (format !== 'otlp') throw new FlagError('--push requires --format otlp');
+          const exporter = createOtlpExporter({
+            endpoint: typeof f.endpoint === 'string' ? f.endpoint : otlpConfig.endpoint ?? null,
+            headers: otlpConfig.headers ?? {},
+            timeoutMs: otlpConfig.timeoutMs ?? 5000,
+            serviceName: otlpConfig.serviceName ?? 'dsh-wings',
+            instance,
+            events: bus,
+            logger: { warn: (message) => console.error(message) },
+          });
+          const result = await exporter.exportNow({ metrics, forecast: view.forecast });
+          out(result);
+          if (!result.ok) process.exitCode = 1;
+          return;
+        }
+        let body;
+        if (format === 'json') body = `${JSON.stringify(view, null, 2)}\n`;
+        else if (format === 'otlp') {
+          body = `${JSON.stringify(buildOtlpPayload({
+            metrics,
+            forecast: view.forecast,
+            instance,
+            serviceName: otlpConfig.serviceName ?? 'dsh-wings',
+            now: Date.now(),
+          }), null, 2)}\n`;
+        } else {
+          body = renderObservabilityPrometheus({ metrics, view });
+          if (!body.endsWith('\n')) body += '\n';
+        }
+        if (outFile) {
+          await fs.writeFile(outFile, body, 'utf8');
+          out({ ok: true, format: format === 'prom' || format === 'text' ? 'prometheus' : format, file: outFile, bytes: Buffer.byteLength(body), instance });
+        } else {
+          process.stdout.write(body);
+        }
+      } finally {
+        try { bus.dispose?.(); } catch { /* best effort */ }
+      }
+      return;
+    }
     case 'bench': {
       const result = await runLocalBench(1000);
       console.log(JSON.stringify(result));
@@ -1352,6 +1474,8 @@ async function main() {
           '  policy-pack [--file F|--id ID] print the resolved policy pack and compiled gate config',
           '  policy plan [--scope L:id,...] preview the context policy from config/pack/scopes',
           '  policy lock                    write wings-policy-lock.json for the current pack',
+          '  policy simulate [--file F] [--scope L:id,...] [--window-ms N]',
+          '                                 read-only what-if/shadow simulation with impact and forecast',
           '  policy apply --file F [--update-lock] apply scopes/policy/gate/policyPack with rollback',
           '  corpus [--id ID]               list versioned research corpora or load one fixture',
           '  extensions list                list installed extensions from wings.config.json',
@@ -1372,6 +1496,9 @@ async function main() {
           '                                 wings-eval/v2 matrix/report/scenario/bundle, and Store-backed matrix resume',
           '                                 (registry commands need --root DIR or WINGS_ROOT; run --config F --out DIR;',
           '                                  --dispatch worker hands a matrix job to the shared worker pool)',
+          '  observability [status|export] [--format json|prometheus|otlp] [--out FILE] [--root DIR]',
+          '                                 read-only forecast/budget/SLO view and Prometheus/JSON/OTLP export',
+          '  forecast [--scope L:id] [--window-ms N] alias for observability status',
           '  worker register|pair [--id ID] [--kind job|proxy|all] [--token-ttl-ms N]',
           '                                 register a worker and print its short-lived pairing token',
           '  worker list|show ID|heartbeat ID|rotate ID|stop ID|remove ID|verify ID',

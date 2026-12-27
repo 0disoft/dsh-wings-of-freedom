@@ -1,5 +1,73 @@
 # Upgrading
 
+## v2.4.0 Stage 9 — policy simulation, budget forecasting, and observability
+
+Stage 9 is additive. v2.0.0–v2.3.0 configuration, API, engine, Store, durable
+state, snapshot, eval, and worker contracts are unchanged, and the package
+version moves to 2.4.0. No migration is required. Cost budgets, `rates`, and
+`observability` are opt-in; without them limits and request handling behave as
+before.
+
+- Rates and cost budgets: add `rates: {input, cached, output}` to
+  `wings.config.json` (per-million-token prices; all three are required to
+  estimate cost). Existing provider-reported `usage.cost` is used as-is. Scope
+  limits accept `maxCostUsdPerWindow` and `budgetStatus` (`402` default or
+  `429`); `windowSeconds` remains the shared window. When the current window
+  cost is already at/over the limit, admission returns 402 `BUDGET_EXCEEDED` or
+  429 `SCOPE_LIMIT` with `error.field: "maxCostUsdPerWindow"` and
+  `Retry-After`. A response that crosses the budget completes, charges its
+  cost into durable `wings-limits/v2` state, and emits durable
+  `budget.exceeded`; the next request is denied. Configure via
+  `POST /api/v2/scopes` (`limits: {maxCostUsdPerWindow, budgetStatus,
+  windowSeconds}`), `policy apply`, or policy packs. Without rates, budget
+  forecasting reports `costData: "missing"`; configure rates before relying on
+  cost enforcement.
+- Policy what-if: `dsh-wings policy simulate [--file changes.json] [--scope
+  agent:id] [--window-ms N] [--root DIR]` or `GET/POST /api/v2/policy/simulate`
+  accepts the same changes as `policy apply` and evaluates them without
+  writing config or mutating runtime state. Output (`wings-policy-sim/v1`,
+  `mode: "what-if"`, `shadow: true`, `readOnly: true`) includes current and
+  candidate plans, config/limit diffs, affected historical requests
+  (`impact`), candidate `forecast`, and warnings. The simulation uses durable
+  `response.completed` history from
+  `store/v2/state/events/<instance>.events.jsonl`; use `--window-ms`/`windowMs`
+  to bound it. Invalid changes return 400; the existing policy apply revision/
+  hash conflict rules are unchanged.
+- Forecast/SLO: `dsh-wings observability` (or `forecast`) and
+  `GET /api/v2/observability`/`/observability/forecast` return
+  `wings-observability/v1`/`wings-forecast/v1` with usage, token/cost totals,
+  burn rate, series, top scopes, budgets from live durable limits state, and
+  `wings-slo/v1`. Default SLO targets are availability 0.99, errorRate 0.01,
+  limitedRate 0.05, refusalRate 0.25, p95ElapsedMs 30000; override under
+  `observability.slo`. `observability.forecast` controls `windowSeconds`
+  (default 86400), `buckets`, `warnRatio` (0.8), and `criticalRatio` (0.95).
+- Exports: `GET /api/v2/observability/export?format=json|prometheus|otlp`
+  returns the JSON view, Prometheus text (event metrics plus `wings_forecast_*`,
+  `wings_budget_*`, and `wings_slo_*`), or an OTLP/HTTP JSON request
+  (`resourceMetrics`). `GET /api/v2/metrics?format=otlp` also emits OTLP and
+  Prometheus output gains token/cost/budget counters. CLI:
+  `observability export --format json|prometheus|otlp [--out FILE]`;
+  `--format otlp --endpoint URL` (or `--push` with configured endpoint) pushes
+  once. `POST /api/v2/observability/export` (or `/observability/otlp`) pushes
+  OTLP and returns `{ok, error, eventId}`; failures are recorded as durable
+  `otlp.export.failed` and do not fail proxied requests.
+- Periodic OTLP: add `observability.otlp: {enabled: true, endpoint, headers?,
+  intervalMs?, timeoutMs?, serviceName?}`. The runtime starts an unref'd timer
+  only when enabled with a valid `http(s)` endpoint; failures are logged and
+  published as durable events, and `dispose` clears the timer. Endpoint/header
+  values live in config and may contain secrets; exported results/events redact
+  URL credentials. Invalid observability/rates values warn and fall back to
+  defaults (`otlp` stays disabled).
+- Dashboard: Control now renders Observability & budget (cost, tokens, burn/
+  hour, SLO status, budget used/remaining/projected exhaustion/risk, top scopes)
+  behind an explicit Load forecast button and Simulate policy impact through
+  the scope editor draft. No new automatic fetch runs on tab mount.
+- Rollback: remove cost-budget fields and `rates`/`observability` from config
+  or delete the config fields; stop using observability commands/exporter. No
+  Store/state schema migration is needed; older releases ignore the new event
+  types (`budget.exceeded`, `otlp.exported`, `otlp.export.failed`). Simulation
+  and forecast are read-only and leave config/state unchanged.
+
 ## v2.3.0 Stage 8 — multi-process worker pool and remote proxy fleet
 
 Stage 8 is additive. v2.0.0/v2.1.0/v2.2.0 configuration, API, engine, Store,

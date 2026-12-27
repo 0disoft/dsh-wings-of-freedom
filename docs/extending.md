@@ -24,11 +24,13 @@ Only the exports listed here are covered by the version policy below.
 | `lib/arm.js` | `ARM_SECTION_NAME`, `armSectionName`, `armSectionStatus` | follows package version |
 | `lib/policy-pack.js` | `POLICY_PACK_SCHEMA`, `POLICY_PACK_VERSION`, `BUILTIN_POLICY_PACK`, `normalizePolicyPack`, `compilePolicyPack`, `resolvePolicyPack`, `loadPolicyPackFile`, `getPolicyPack`, `listPolicyPacks` | `1` |
 | `lib/policy-lock.js` | `POLICY_LOCK_FILE`, `POLICY_LOCK_SCHEMA`, `createPolicyLock`, `readPolicyLock`, `verifyPolicyLock`, `writePolicyLock` | follows package version |
-| `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy` | follows package version |
+| `lib/policy-plan.js` | `normalizePolicyContext`, `parseScopeSelector`, `planPolicy`, `simulatePolicy` | follows package version |
 | `lib/policy-apply.js` | `PolicyApplyError`, `applyPolicyChange` | follows package version |
 | `lib/stream.js` | `createSseParser`, `createStreamCollector`, `parseSseText`, `observeResponse` | follows package version |
 | `lib/pipeline.js` | `STREAM_RETRY_MODES`, `STREAM_DEFAULTS`, `normalizeStreamConfig`, `streamRetryEnabled`, `createStreamInspector`, `observeResponseStream`, `draftResponse`, `streamObservationOf`, `createNodeStreamObserver` | follows package version |
-| `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `LIMITS_SCHEMA`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | `wings-limits/v2` |
+| `lib/limits.js` | `LIMIT_FIELDS`, `LIMIT_DEFAULTS`, `DENY_MODES`, `BUDGET_STATUSES`, `LIMITS_SCHEMA`, `normalizeLimits`, `hasConfiguredLimits`, `createLimitManager`, `runWithLimitContext`, `noteUpstreamCall` | `wings-limits/v2` |
+| `lib/forecast.js` | `FORECAST_SCHEMA`, `SLO_SCHEMA`, `USAGE_SUMMARY_SCHEMA`, `DEFAULT_SLO`, `loadUsageEvents`, `summarizeUsage`, `forecastBudgets`, `buildSlo`, `buildForecast` | `wings-forecast/v1`, `wings-slo/v1` |
+| `lib/observability.js` | `OBSERVABILITY_SCHEMA`, `OTLP_EXPORT_SCHEMA`, `budgetsFromLimitsView`, `budgetsFromPlan`, `collectObservability`, `buildOtlpPayload`, `renderObservabilityPrometheus`, `createOtlpExporter` | `wings-observability/v1` |
 | `lib/events.js` | `EVENT_SCHEMA`, `METRICS_SCHEMA`, `EVENT_BUS_VERSION`, `EventBus`, `createEventBus`, `publishEvent`, `formatEventSse`, `renderPrometheusMetrics` | `2` (`wings-event/v2`, `wings-metrics/v2`) |
 | `lib/audit-ledger.js` | `AUDIT_SCHEMA`, `AUDIT_LEDGER_SCHEMA`, `AUDIT_FILES`, `buildAuditRecord`, `verifyAuditLedger`, `migrateAuditLedger` | `2` (`wings-audit/v2`) |
 | `lib/state/core.js` | `STATE_SCHEMA`, `STATE_VERSION`, `stateRoot`, `statePath`, `initState`, `ensureStateManifestSync`, `withStateLockSync`, `readStateJsonSync`, `writeStateJsonSync`, `updateStateJsonSync`, `appendStateLineSync`, `verifyState` | `2` (`wings-state/v2`) |
@@ -1196,6 +1198,57 @@ the active Store v2 generation:
   `state/workers/` while keeping job history. Stop workers before rolling back;
   unclaimed worker jobs remain queued in Store.
 
+## Policy simulation, budgets, and observability (v2.4.0)
+
+- `lib/forecast.js` is read-only over durable `response.completed` events. It
+  exposes `loadUsageEvents({root, instance, events, windowMs, now, limit})`,
+  `summarizeUsage` (requests, errors, limited/refused, tokens, cost with
+  `costEstimated`, bytes, elapsed percentiles, byScope/byModel/byProtocol,
+  series), `forecastBudgets` (window utilization, exhaustion, risk, burn rate),
+  `buildSlo` (availability/error/limited/refusal/p95 objectives), and
+  `buildForecast`. Schema identifiers are `wings-usage-summary/v1`,
+  `wings-forecast/v1`, and `wings-slo/v1`.
+- `lib/observability.js` composes forecasts with live limits budgets and emits
+  exports: `collectObservability` (`wings-observability/v1`),
+  `budgetsFromLimitsView`/`budgetsFromPlan`, `buildOtlpPayload` (OTLP/HTTP JSON
+  `resourceMetrics` with requests, tokens, cost, budget, SLO, and top-scope
+  metrics), `renderObservabilityPrometheus`, and `createOtlpExporter`. The
+  exporter publishes `otlp.exported`/`otlp.export.failed` on the supplied event
+  bus, redacts endpoint credentials, and returns failures instead of throwing.
+- `lib/limits.js` adds optional `maxCostUsdPerWindow` and `budgetStatus`
+  (`402`/`429`) without changing default limit shapes. Admission denials include
+  `status` and `code` (`BUDGET_EXCEEDED` for 402, `SCOPE_LIMIT` otherwise);
+  reservations expose `chargeCost(usd)`, update window `costUsd`, return
+  `{ok, exceeded, violations, status}`, and `usageFor` adds `usage.cost`.
+  Runtime charges provider-reported (or rate-estimated) cost after response
+  usage and publishes `budget.exceeded` on charge crossing or admission denial.
+- `lib/policy-plan.js` adds `simulatePolicy` (`wings-policy-sim/v1`,
+  `mode: "what-if"`, `shadow: true`, `readOnly: true`) and includes `limitScopes`
+  in `planPolicy` output. Candidate changes use `buildPolicyCandidate` from
+  `lib/policy-apply.js` and `resolveEffectiveConfig({rawConfig})`; no config or
+  runtime state is written. Impact compares current/candidate policy and limit
+  rules and reports matched historical requests/tokens/cost plus a candidate
+  forecast. `lib/routes/observability.js` adds owner routes:
+  `GET/POST /api/v2/policy/simulate`, `GET /api/v2/observability`,
+  `/observability/forecast`, `/observability/export` (json/Prometheus/OTLP),
+  and `POST /observability/export`/`/observability/otlp` pushes.
+- `lib/config.js` normalizes optional `rates` (`input`, `cached`, `output`) and
+  `observability` (`slo`, `forecast`, `otlp`) with warnings and safe defaults;
+  `resolveEffectiveConfig` accepts an internal `rawConfig` for candidate
+  simulation and snapshots include normalized rates/observability. Runtime
+  accepts `config.rates` or `snapshot.rates`, exposes `observability()` and
+  `exportOtlp()`, and starts/stops the opt-in periodic OTLP timer.
+- Events/metrics v2 add `tokens`, `cost`, `budget` aggregates and scope fields;
+  new event types are `budget.exceeded`, `otlp.exported`, and
+  `otlp.export.failed`. Existing event/token/cost consumers see additive fields
+  only. `GET /api/v2/metrics` accepts `format=otlp` and includes forecast gauges
+  for Prometheus when the runtime transport is attached.
+- Compatibility: unset cost budgets, rates, and observability preserve prior
+  behavior. Older releases ignore new event types and extra limits fields;
+  remove those config/limits fields to roll back. Simulation/forecast are
+  read-only; cost budgets are measured from reported usage and configured rates,
+  so missing rate data reports `costData: "missing"` instead of guessing.
+
 ## Backend contract
 
 Register a factory for AE-CoT, console, probe, and judge calls:
@@ -1331,7 +1384,8 @@ test suite runs the same kit against the example extension in
   evaluation v2 (`wings-eval/v2`, registry `wings-eval-registry/v2`, bundle
   version 2) while v1 eval files remain readable for import/compare,
   worker registry v2 (`wings-worker/v2`, token `wings-worker-token/v2`),
-  run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
+  forecast/SLO/observability (`wings-forecast/v1`, `wings-slo/v1`,
+  `wings-observability/v1`), run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
   adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
   and v1/v2 backups are rejected at runtime; there is no compatibility adapter
   (the migration command upgrades stored records).

@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -38,9 +38,17 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > off unless a worker is started explicitly or `workers.enabled` is true in
 > `wings.config.json`; the single-process path is unchanged. No migration is
 > needed.
+> v2.4.0 adds read-only policy what-if/shadow simulation over durable usage
+> history (`dsh-wings policy simulate`, `/api/v2/policy/simulate`), spend/token/
+> SLO forecasting and top-scope views (`lib/forecast.js`, `dsh-wings observability`,
+> `/api/v2/observability`), opt-in host cost budgets in scope limits
+> (`maxCostUsdPerWindow`, 402/429 policy), and Prometheus/JSON/OTLP exports
+> (periodic OTLP is opt-in and failures are non-blocking durable events).
+> Existing configs without `rates`, `observability`, or cost-budget fields keep
+> the prior behavior. No migration is needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.3.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.4.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -63,9 +71,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.3.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.4.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.3.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.4.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -96,7 +104,7 @@ sources into the single `client.js` factory; after editing any source, run
 current).
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
-`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`,
+`gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`,
 `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
 `reindex`, `backup`, `restore`, `snapshots`, `verify-store`, and `upgrade` (read-only preflight alias:
 `preflight`).
@@ -479,6 +487,91 @@ with the owner-authenticated web API, use the GitHub package source
 Do not stack multiple request-rewriting plugins: Wings detects a conflicting
 wrapper installed before or after its own, logs a warning, and disables its own
 injection. The panel reports the fetch conflict.
+
+### Policy simulation, budgets, and observability (v2.4.0)
+
+v2.4.0 adds read-only planning and operational visibility on top of durable
+events, metrics, and limits. Defaults are unchanged: without `rates`,
+`observability`, or `maxCostUsdPerWindow`, request handling and limits behave
+exactly as in 2.3.0.
+
+```sh
+dsh-wings policy simulate [--file changes.json] [--scope agent:id] [--window-ms N] [--root DIR]
+dsh-wings observability [--scope agent:id] [--window-ms N] [--root DIR]
+dsh-wings forecast [--scope agent:id] [--window-ms N] [--root DIR]
+dsh-wings observability export --format json|prometheus|otlp [--out FILE] [--root DIR]
+dsh-wings observability export --format otlp --endpoint URL [--root DIR]
+```
+
+- **Policy what-if/shadow simulation** — `dsh-wings policy simulate` and
+  `POST /api/v2/policy/simulate` (also `GET` for the current-policy shadow
+  baseline) accept the same changes as `policy apply` (`policy`, `gate`,
+  `policyPack`, `scopes`/`scope`, or a `context` object) and evaluate them
+  against the effective config without writing `wings.config.json` or mutating
+  runtime state. The result (`schema: "wings-policy-sim/v1"`, `mode:
+  "what-if"`, `shadow: true`, `readOnly: true`) contains the current and
+  candidate plans, config/limit diffs, `impact` (matched requests, tokens, cost,
+  changed policies, affected requests, limit changes), candidate `forecast`,
+  and warnings. Limits and forecast inputs come from durable
+  `store/v2/state/events/<instance>.events.jsonl` response usage history; old
+  audit/usage data remains readable. API v2 adds `GET/POST /policy/simulate`.
+- **Forecast and SLO** — `lib/forecast.js` loads durable events (or a supplied
+  event snapshot), aggregates `response.completed` usage into request/token/
+  cost totals, scope/model/protocol breakdowns, time buckets, top scopes, and
+  burn-rate projections (`wings-forecast/v1`). Forecast fields include
+  `requests`, `errors`, `limited`, `refused`, `tokens`, `costUsd`
+  (`costEstimated` when rates fill missing provider cost), `avgCostUsd`,
+  `burnRateUsdPerHour`, `projectedWindowCostUsd`, `series`, `byScope`,
+  `topScopes`, `budgets`, and `slo` (`wings-slo/v1`). SLO defaults are
+  availability 0.99, error rate 0.01, limited rate 0.05, refusal rate 0.25,
+  and p95 elapsed 30000 ms; override them under `observability.slo`.
+- **Host cost budgets** — scope/instance/workspace/agent/session limits accept
+  optional `maxCostUsdPerWindow` (non-negative USD) and `budgetStatus`
+  (`402` default or `429`) alongside existing `limits`, and `windowSeconds`
+  controls the shared window. Set `rates` (per-million-token `input`, `cached`,
+  `output`) in `wings.config.json` or runtime config so responses report cost.
+  Admission checks the current window cost; when it is already at/over the
+  limit, the request is rejected with HTTP `402` (`error.code:
+  "BUDGET_EXCEEDED"`) or `429` (`SCOPE_LIMIT`) according to `budgetStatus` and
+  `error.field: "maxCostUsdPerWindow"`. Responses that cross the budget finish
+  and charge their cost, emit durable `budget.exceeded`, and the next request
+  is denied; usage is exposed at `GET /api/v2/limits` (`usage.cost`) and
+  `limitsView`. Without a cost budget the existing 429 limit behavior is
+  unchanged. Cost budgets require rates or provider cost; missing rate data is
+  reported as `costData: "missing"` rather than assumed zero.
+- **Observability API and exports** — owner routes
+  `GET /api/v2/observability` and `GET /api/v2/observability/forecast` return
+  the current view/forecast with budgets from live limits state and effective
+  config. `GET /api/v2/observability/export?format=json|prometheus|otlp`
+  returns the envelope/view, Prometheus text (event metrics plus
+  `wings_forecast_*`, `wings_budget_*`, and `wings_slo_*` gauges), or an OTLP/HTTP
+  JSON metrics request (`resourceMetrics` with `wings.requests.*`,
+  `wings.tokens.*`, `wings.cost.usd`, `wings.budget.*`, `wings.slo.*`, and top
+  scope metrics). `GET /api/v2/metrics` remains Prometheus by default, JSON with
+  `format=json`, and now accepts `format=otlp`; event metrics add
+  `tokens`, `cost`, and `budget` counters/groups.
+- **OTLP exporter** — `observability.otlp` config accepts `{enabled, endpoint,
+  headers, intervalMs, timeoutMs, serviceName}`. The runtime starts an unref'd
+  periodic exporter only when enabled with a valid endpoint; export failures
+  are caught, logged, and recorded as durable `otlp.export.failed` events;
+  successes emit `otlp.exported`. `POST /api/v2/observability/export` with
+  `{format: "otlp", endpoint?, headers?}` (or CLI `observability export
+  --format otlp --endpoint URL`) pushes once and returns `{ok, error,
+  eventId}` without throwing; HTTP export failure does not block proxied
+  requests. `--push` requires `--format otlp`. Exported payloads redact
+  endpoint credentials in events/results.
+- **Dashboard** — the Control tab gains an Observability & budget section with
+  a Load forecast button (cost, tokens, burn/hour, SLO status, per-budget
+  used/remaining/projected exhaustion/risk, top scopes) and a Simulate policy
+  button that submits the current scope editor draft for read-only impact
+  analysis, showing affected requests, limit changes, estimated cost, and
+  warnings. No automatic fetch is added on tab mount.
+- **Rollback** — remove `maxCostUsdPerWindow`/`budgetStatus` from limits, remove
+  `rates`/`observability` from `wings.config.json`, and stop using the
+  simulation/export commands; no schema or Store migration is required. Durable
+  event logs keep the new `budget.exceeded`, `otlp.exported`, and
+  `otlp.export.failed` event types and older releases ignore unknown event
+  types.
 
 ## Evaluation
 
@@ -915,6 +1008,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.3.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.4.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

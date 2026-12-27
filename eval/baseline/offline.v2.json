@@ -5,7 +5,7 @@
   "name": "offline",
   "version": "1",
   "sourceSchema": "wings-eval-matrix/v1",
-  "sourceSha256": "fc0286270e961a0a75202c55fe691b370a8d6056982f4955f52047f21b0e873a",
+  "sourceSha256": "b532473409b98fc2d8ce316c876820f02d8f39df885cdc80135bc4e5515d9e88",
   "source": {
     "schema": "wings-eval-matrix/v1",
     "at": "2026-12-25T23:07:05.703Z",
@@ -37,7 +37,7 @@
       "root": null,
       "package": {
         "name": "@0disoft/dsh-wings-of-freedom",
-        "version": "2.3.0",
+        "version": "2.4.0",
         "dshTarget": "0.4.0-alpha.1",
         "kernelVersion": "2.1.1",
         "node": "26.15.1"

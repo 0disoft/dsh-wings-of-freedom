@@ -242,6 +242,23 @@ window.__ModuleLoader__.load({
             loadPolicyPlan: '정책 계획 불러오기',
             policyPlanEmpty: '정책 계획을 불러오지 않았습니다',
             policyPlanApplied: '적용 항목',
+            policySimulated: '정책 시뮬레이션을 완료했습니다',
+            simulatePolicy: '정책 시뮬레이션',
+            policySimulation: '정책 변경 영향',
+            policyImpactAffected: '영향 요청',
+            observability: '관측성·예산',
+            loadObservability: '예측 불러오기',
+            observabilityEmpty: '관측성 데이터를 불러오지 않았습니다',
+            forecastSpend: '비용',
+            forecastTokens: '토큰',
+            forecastBurn: '시간당 소진',
+            budgetForecast: '예산 예측',
+            budgetUsed: '사용',
+            budgetRemaining: '잔여',
+            budgetExhaustAt: '소진 예상',
+            noBudget: '설정된 비용 예산이 없습니다',
+            topScopes: '상위 스코프',
+            sloStatus: 'SLO',
             evalBaseline: '평가 기준선',
             evalNoBaseline: '기준선 정보가 없습니다',
             evalScenario: '평가 시나리오',
@@ -471,6 +488,23 @@ window.__ModuleLoader__.load({
             loadPolicyPlan: 'Load policy plan',
             policyPlanEmpty: 'No policy plan loaded',
             policyPlanApplied: 'Applied',
+            policySimulated: 'Policy simulation completed',
+            simulatePolicy: 'Simulate policy',
+            policySimulation: 'Policy change impact',
+            policyImpactAffected: 'Affected requests',
+            observability: 'Observability & budget',
+            loadObservability: 'Load forecast',
+            observabilityEmpty: 'No observability data loaded',
+            forecastSpend: 'Cost',
+            forecastTokens: 'Tokens',
+            forecastBurn: 'Burn/hour',
+            budgetForecast: 'Budget forecast',
+            budgetUsed: 'Used',
+            budgetRemaining: 'Remaining',
+            budgetExhaustAt: 'Projected exhaustion',
+            noBudget: 'No cost budget configured',
+            topScopes: 'Top scopes',
+            sloStatus: 'SLO',
             evalBaseline: 'Eval baseline',
             evalNoBaseline: 'No baseline',
             evalScenario: 'Eval scenario',
@@ -700,6 +734,23 @@ window.__ModuleLoader__.load({
             loadPolicyPlan: '加载策略计划',
             policyPlanEmpty: '尚未加载策略计划',
             policyPlanApplied: '已应用变更',
+            policySimulated: '策略模拟已完成',
+            simulatePolicy: '模拟策略',
+            policySimulation: '策略变更影响',
+            policyImpactAffected: '受影响请求',
+            observability: '可观测性与预算',
+            loadObservability: '加载预测',
+            observabilityEmpty: '尚未加载可观测性数据',
+            forecastSpend: '成本',
+            forecastTokens: '令牌',
+            forecastBurn: '每小时消耗',
+            budgetForecast: '预算预测',
+            budgetUsed: '已用',
+            budgetRemaining: '剩余',
+            budgetExhaustAt: '预计耗尽',
+            noBudget: '未配置成本预算',
+            topScopes: '主要作用域',
+            sloStatus: 'SLO',
             evalBaseline: '评估基线',
             evalNoBaseline: '无基线',
             evalScenario: '评估场景',
@@ -905,6 +956,32 @@ window.__ModuleLoader__.load({
         if (value !== undefined && value !== null && String(value).trim()) parts.push(`${key}=${encodeURIComponent(String(value).trim())}`)
       }
       return parts.length ? `policy/plan?${parts.join('&')}` : 'policy/plan'
+    }
+
+    function buildObservabilityPath({ windowMs = '', scope = '', workspace = '', agent = '', session = '' } = {}) {
+      const parts = []
+      if (windowMs !== '' && windowMs !== undefined && windowMs !== null) parts.push(`windowMs=${encodeURIComponent(windowMs)}`)
+      for (const key of ['scope', 'workspace', 'agent', 'session']) {
+        const value = { scope, workspace, agent, session }[key]
+        if (value !== undefined && value !== null && String(value).trim()) parts.push(`${key}=${encodeURIComponent(String(value).trim())}`)
+      }
+      return parts.length ? `observability?${parts.join('&')}` : 'observability'
+    }
+
+    function buildObservabilityExportPath({ format = 'json', windowMs = '', scope = '' } = {}) {
+      const parts = [`format=${encodeURIComponent(String(format || 'json'))}`]
+      if (windowMs !== '' && windowMs !== undefined && windowMs !== null) parts.push(`windowMs=${encodeURIComponent(windowMs)}`)
+      if (scope) parts.push(`scope=${encodeURIComponent(scope)}`)
+      return `observability/export?${parts.join('&')}`
+    }
+
+    function buildPolicySimulationPath(context = {}) {
+      const parts = []
+      for (const key of ['scope', 'workspace', 'agent', 'session']) {
+        const value = context?.[key]
+        if (value !== undefined && value !== null && String(value).trim()) parts.push(`${key}=${encodeURIComponent(String(value).trim())}`)
+      }
+      return parts.length ? `policy/simulate?${parts.join('&')}` : 'policy/simulate'
     }
 
     function buildEventsPath({ cursor = 0, scope = '', instance = '', types = '', type = '', requestId = '', jobId = '', slowConsumer = '' } = {}) {
@@ -1114,6 +1191,7 @@ window.__ModuleLoader__.load({
         setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
         setInstances, setScopes, setPolicyPack, setEvalSummary, setLimits,
         setJobs, setJobsTotal, setJobsNextOffset, setSelectedJob, setJobDetail, setJobEvents, setJobEventsHasMore, setPolicyPlan,
+        setObservability, setPolicySimulation,
       } = setters
       const read = () => {
         const value = typeof readState === 'function' ? readState() : state
@@ -1416,6 +1494,43 @@ window.__ModuleLoader__.load({
           return busyRun(async () => {
             const out = await api(buildPolicyPlanPath(context))
             setValue(setPolicyPlan, out)
+          })
+        },
+
+        async loadObservability(context = {}) {
+          return busyRun(async () => {
+            const snapshot = read()
+            const out = await api(buildObservabilityPath({ scope: snapshot.auditScope || '', ...context }))
+            setValue(setObservability, out)
+          })
+        },
+
+        async simulatePolicy() {
+          return busyRun(async () => {
+            const snapshot = read()
+            const body = {}
+            const context = {}
+            const level = snapshot.scopeLevel
+            const id = String(snapshot.scopeId || '').trim()
+            if (id) {
+              const patch = {}
+              if (snapshot.scopeArmed !== 'inherit') patch.armed = snapshot.scopeArmed === 'on'
+              if (String(snapshot.scopePreset || '').trim()) patch.policy = { preset: String(snapshot.scopePreset).trim() }
+              const limits = scopeLimitsPayload(snapshot)
+              if (Object.keys(limits).length) patch.limits = limits
+              if (Object.keys(patch).length) {
+                body.scope = { level, id, patch }
+                context[level] = id
+              }
+            }
+            if (snapshot.auditScope) {
+              const colon = snapshot.auditScope.indexOf(':')
+              if (colon > 0) context[snapshot.auditScope.slice(0, colon)] = snapshot.auditScope.slice(colon + 1)
+            }
+            if (Object.keys(context).length) body.context = context
+            const out = await api('policy/simulate', body)
+            setValue(setPolicySimulation, out)
+            toastNow(t.policySimulated)
           })
         },
 
@@ -2065,7 +2180,7 @@ window.__ModuleLoader__.load({
         scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
         setScopeLevel, setScopeId, setScopeArmed, setScopePreset, setScopeRequestsPerMinute, setScopeMaxConcurrentRequests,
         setScopeMaxTargetCallsPerWindow, setScopeWindowSeconds, setScopeMaxBytes, setScopeMaxConcurrentRuns, setScopeDenyMode,
-        policyPack, evalSummary, policyPlan, busy, actions, gateGoal, gateResult, policy, setPolicy, preset, setPreset,
+        policyPack, evalSummary, policyPlan, observability, policySimulation, busy, actions, gateGoal, gateResult, policy, setPolicy, preset, setPreset,
         setGateGoal, presetDir, auditScope = '',
       } = ctx
       const gateSummary = (arm && arm.gate) || {}
@@ -2090,6 +2205,7 @@ window.__ModuleLoader__.load({
         add('windowSeconds', t.limitWindowSeconds)
         add('maxBytes', t.limitMaxBytes)
         add('maxConcurrentRuns', t.limitMaxConcurrentRuns)
+        if (limits.maxCostUsdPerWindow !== null && limits.maxCostUsdPerWindow !== undefined) parts.push(`${t.budgetForecast}=$${limits.maxCostUsdPerWindow}`)
         if (limits.denyMode && limits.denyMode !== 'reject') parts.push(`${t.limitDenyMode}=${limits.denyMode === 'queue' ? t.denyQueue : t.denyReject}`)
         return parts.join(' · ')
       }
@@ -2101,6 +2217,7 @@ window.__ModuleLoader__.load({
         if (usage.concurrent) parts.push(`${t.limitMaxConcurrentRequests} ${usage.concurrent.active}/${usage.concurrent.limit}`)
         if (usage.targetCalls) parts.push(`${t.limitMaxTargetCallsPerWindow} ${usage.targetCalls.used}/${usage.targetCalls.limit}`)
         if (usage.bytes) parts.push(`${t.limitMaxBytes} ${usage.bytes.used}/${usage.bytes.limit}`)
+        if (usage.cost) parts.push(`${t.forecastSpend} $${usage.cost.used}/$${usage.cost.limit}`)
         if (usage.runs) parts.push(`${t.limitMaxConcurrentRuns} ${usage.runs.active}/${usage.runs.limit}`)
         return parts.join(' · ')
       }
@@ -2157,6 +2274,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'wf-muted' }, t.policyPlanApplied),
             h('div', { className: 'wf-actions' },
               h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadPolicyPlan({ scope: auditScope || '' }) }, t.loadPolicyPlan),
+              h('button', { className: 'wf-btn', disabled: busy, onClick: actions.simulatePolicy }, t.simulatePolicy),
             ),
           ),
           plan
@@ -2169,6 +2287,43 @@ window.__ModuleLoader__.load({
                 plan.warnings && plan.warnings.length ? h('div', { className: 'wf-alert' }, plan.warnings.join('; ')) : null,
               )
             : h('div', { className: 'wf-empty' }, t.policyPlanEmpty),
+        ),
+        h('section', { className: 'wf-section' },
+          h('div', { className: 'wf-section-head' },
+            h('h3', { className: 'wf-h3' }, t.observability),
+            h('div', { className: 'wf-actions' },
+              h('button', { className: 'wf-btn', disabled: busy, onClick: () => actions.loadObservability() }, t.loadObservability),
+            ),
+          ),
+          observability
+            ? h('div', { className: 'wf-stack' },
+                h('div', { className: 'wf-muted' }, `${t.forecastSpend}: $${observability.forecast?.costUsd ?? 0} · ${t.forecastTokens}: ${observability.forecast?.tokens?.total ?? 0} · ${t.forecastBurn}: $${observability.forecast?.burnRateUsdPerHour ?? 0}/h · ${t.sloStatus}: ${observability.slo?.status || '—'}`),
+                (observability.budgets || []).length
+                  ? h('div', { className: 'wf-stack' },
+                      observability.budgets.map((budget) => h('div', { key: budget.scope || 'host', className: 'wf-muted wf-mono' },
+                        `${budget.scope || 'host'}: ${t.budgetUsed} $${budget.usedUsd}/${budget.limitUsd} · ${t.budgetRemaining} $${budget.remainingUsd} · ${t.budgetExhaustAt} ${budget.projectedExhaustAt || '—'} · ${budget.risk}`,
+                      )),
+                    )
+                  : h('div', { className: 'wf-muted' }, t.noBudget),
+                (observability.topScopes || []).length
+                  ? h('div', { className: 'wf-stack' },
+                      h('div', { className: 'wf-muted' }, t.topScopes),
+                      observability.topScopes.slice(0, 5).map((scope) => h('div', { key: scope.scope, className: 'wf-muted wf-mono' },
+                        `${scope.scope}: ${scope.requests} req · ${scope.tokens?.total ?? 0} tokens · $${scope.costUsd}`,
+                      )),
+                    )
+                  : null,
+              )
+            : h('div', { className: 'wf-empty' }, t.observabilityEmpty),
+          policySimulation
+            ? h('div', { className: 'wf-stack' },
+                h('div', { className: 'wf-muted' }, `${t.policySimulation}: ${t.policyImpactAffected} ${policySimulation.impact?.affectedRequests ?? 0} · ${t.forecastSpend} $${policySimulation.forecast?.costUsd ?? 0}`),
+                (policySimulation.impact?.limitChanges || []).map((change) => h('div', { key: change.scope, className: 'wf-muted wf-mono' },
+                  `${change.scope}: ${change.fields.join(', ')}`,
+                )),
+                (policySimulation.warnings || []).length ? h('div', { className: 'wf-alert' }, policySimulation.warnings.join('; ')) : null,
+              )
+            : null,
         ),
         evalItems.length || baseline
           ? h('section', { className: 'wf-section' },
@@ -2764,6 +2919,8 @@ window.__ModuleLoader__.load({
       const [jobEvents, setJobEvents] = useState(null)
       const [jobEventsHasMore, setJobEventsHasMore] = useState(false)
       const [policyPlan, setPolicyPlan] = useState(null)
+      const [observability, setObservability] = useState(null)
+      const [policySimulation, setPolicySimulation] = useState(null)
       const { toasts, push: toastNow } = useToastStack()
       const t = STR[lang] || STR.en
       const scenes = SCENES[lang] || SCENES.en
@@ -2792,6 +2949,7 @@ window.__ModuleLoader__.load({
         scopeRequestsPerMinute, scopeMaxConcurrentRequests, scopeMaxTargetCallsPerWindow,
         scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
         compareA, compareB, hub, selectedJob, jobEvents, jobs,
+        observability, policySimulation,
       }
       const actions = useMemo(() => createActions({
         api,
@@ -2806,6 +2964,7 @@ window.__ModuleLoader__.load({
           setBusy, setErr, setAudit, setCompare, setDoctor, setProbe, setConfigInfo, setConfigPreview,
           setInstances, setScopes, setPolicyPack, setEvalSummary, setLimits: setLimitsInfo,
           setJobs, setJobsTotal, setJobsNextOffset, setSelectedJob, setJobDetail, setJobEvents, setJobEventsHasMore, setPolicyPlan,
+          setObservability, setPolicySimulation,
         },
       }), [api, t, toastNow, copyText])
       const handleBusEvent = useCallback((frame) => {
@@ -2903,6 +3062,8 @@ window.__ModuleLoader__.load({
         setJobDetail(null)
         setJobEvents(null)
         setPolicyPlan(null)
+        setObservability(null)
+        setPolicySimulation(null)
       }
 
       const renderCurrent = () => {
@@ -2913,7 +3074,7 @@ window.__ModuleLoader__.load({
             scopeMaxTargetCallsPerWindow, scopeWindowSeconds, scopeMaxBytes, scopeMaxConcurrentRuns, scopeDenyMode,
             setScopeLevel, setScopeId, setScopeArmed, setScopePreset, setScopeRequestsPerMinute, setScopeMaxConcurrentRequests,
             setScopeMaxTargetCallsPerWindow, setScopeWindowSeconds, setScopeMaxBytes, setScopeMaxConcurrentRuns, setScopeDenyMode,
-            policyPack, evalSummary, policyPlan, busy, actions, gateGoal, gateResult, policy, setPolicy, preset, setPreset,
+            policyPack, evalSummary, policyPlan, observability, policySimulation, busy, actions, gateGoal, gateResult, policy, setPolicy, preset, setPreset,
             setGateGoal, presetDir, auditScope, hub,
           })
         }

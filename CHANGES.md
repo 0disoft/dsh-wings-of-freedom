@@ -1,3 +1,63 @@
+# 2.4.0 — Stage 9 policy simulation, budget forecasting, and observability
+
+Additive release on the v2.0.0–v2.3.0 contracts; no migration is required and
+the release is untagged until you cut one. New cost budget, rates, and
+observability settings are opt-in; without them request handling and limits
+are unchanged.
+
+- New `lib/forecast.js`: read-only usage aggregation over durable
+  `response.completed` events (`wings-forecast/v1`) and SLO evaluation
+  (`wings-slo/v1`). It reports request/error/limited/refused counts, token and
+  cost totals (provider-reported or rate-estimated), by-scope/model/protocol
+  breakdowns, time buckets, top scopes, burn rate/projected window cost, and
+  per-budget utilization/exhaustion/risk with window/TTL handling.
+- New `lib/observability.js`: `collectObservability` (`wings-observability/v1`),
+  budget collection from runtime limits views and policy plans, OTLP/HTTP JSON
+  metric payload generation, Prometheus rendering with forecast/budget/SLO
+  gauges, and `createOtlpExporter`. OTLP failures are returned, never thrown
+  into request handling, and emit durable `otlp.export.failed`; successes emit
+  `otlp.exported`; endpoint credentials are redacted.
+- Cost budgets in `lib/limits.js`: optional `maxCostUsdPerWindow` and
+  `budgetStatus` (402 default or 429) limit fields, window `costUsd` tracking,
+  admission denial with `status`/`code`, `reservation.chargeCost`, cost usage in
+  `usageFor`/`usageAll`, and counters shared through durable `wings-limits/v2`.
+  Runtime charges response cost from provider usage and rates, returns 402
+  (`BUDGET_EXCEEDED`) or 429 (`SCOPE_LIMIT`) when the window budget is reached,
+  and publishes `budget.exceeded`. Unconfigured scopes keep existing behavior.
+- Event/metrics v2 additive fields: `tokens`, `cost` (`usd`, `requests`), and
+  `budget.exceeded` aggregates plus scope-level counterparts; Prometheus adds
+  token, cost, and budget counters; `EVENT_TYPES` includes `budget.exceeded`,
+  `otlp.exported`, and `otlp.export.failed`.
+- Policy simulation: `lib/policy-plan.js` adds `simulatePolicy` (read-only
+  what-if/shadow mode, `wings-policy-sim/v1`) and exposes `limitScopes` on
+  `planPolicy`. It reuses the pure `buildPolicyCandidate` extracted from
+  `lib/policy-apply.js`, resolves the candidate through
+  `resolveEffectiveConfig({ rawConfig })`, and returns current/candidate plans,
+  config and limit diffs, affected-request impact over durable history, and a
+  candidate forecast. `dsh-wings policy simulate` and owner API
+  `GET/POST /api/v2/policy/simulate` expose it; root config is never written.
+- Observability API/CLI: owner routes `GET /api/v2/observability`,
+  `/observability/forecast`, `/observability/export` (json, Prometheus, OTLP;
+  POST OTLP push) and `/observability/otlp`; `GET /api/v2/metrics` accepts
+  `format=otlp` and includes observability gauges when the runtime transport is
+  attached. CLI adds `dsh-wings observability [status|export]` and `forecast`.
+- Config: `wings.config.json` accepts optional `rates` (`input`, `cached`,
+  `output` per-million prices) and `observability` (`slo`, `forecast`, `otlp`).
+  Normalization warns and falls back to defaults for invalid values; snapshot
+  exposes normalized rates/observability. Runtime starts the periodic OTLP
+  exporter only when enabled with a valid endpoint and stops it on dispose.
+- Dashboard: the Control view adds Observability & budget (cost, tokens,
+  burn/hour, SLO, budgets, top scopes) and policy simulation impact, with
+  on-demand Load forecast and Simulate policy actions; `lib/client-api.js`
+  adds observability/simulation path builders and i18n keys cover ko/en/zh.
+- Contracts advertise `forecastSchema: 'wings-forecast/v1'`,
+  `sloSchema: 'wings-slo/v1'`, and `observabilitySchema:
+  'wings-observability/v1'`; `lib/extensions.js` exports `simulatePolicy` and
+  `BUDGET_STATUSES`. `test/stage9.test.js` covers forecast/budget/SLO
+  aggregation, 402/429 runtime budgets, read-only policy simulation (CLI/API),
+  observability exports/OTLP failures and periodic export, and config/client
+  paths. README, support matrix, upgrading guide, and extension docs updated;
+  package version is 2.4.0.
 # 2.3.0 — Stage 8 multi-process worker pool and remote proxy fleet
 
 Additive release on the v2.0.0/v2.1.0/v2.2.0 contracts; no migration is
