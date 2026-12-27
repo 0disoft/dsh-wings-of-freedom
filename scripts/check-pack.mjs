@@ -32,6 +32,8 @@ const required = [
   'lib/gate.js',
   'lib/command.js',
   'lib/store-v2.js',
+  'lib/snapshots.js',
+  'lib/routes/snapshots.js',
   'lib/audit-ledger.js',
   'lib/state/core.js',
   'lib/state/instances.js',

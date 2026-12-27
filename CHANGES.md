@@ -1,3 +1,57 @@
+# 2.1.0 — Stage 6 snapshots, incremental objects, and point-in-time restore
+
+Additive release on the v2.0.0 contracts; no migration is required and the
+release is untagged until you cut one.
+
+- New `lib/snapshots.js`: content-addressed snapshot store under
+  `<root>/store/v2/snapshots/` with `wings-snapshots/v2` manifest,
+  `wings-snapshot/v2` metadata, and `objects/<aa>/<sha256>` blobs. Snapshots
+  capture one Store v2 generation plus durable state as path -> sha256/bytes
+  maps; unchanged entries share objects (existing objects are hash-checked
+  before reuse) and new snapshots report
+  `newObjects`/`reusedObjects`/`newBytes`/`reusedBytes`. Creation validates
+  labels and the Store v2 manifest before creating the snapshot directory; a
+  rejected create does not leave an uninitialized snapshot store.
+- `dsh-wings snapshots create|list|show|diff|restore|prune|verify` and
+  `dsh-wings prune --snapshots`. `restore` validates every object hash, rebuilds
+  the generation in one store transaction with the state directory swapped in
+  the same transaction, reports a generation/state content diff, supports
+  `--dry-run`, `--overwrite`, `--at ISO` point-in-time selection,
+  `--backup-out FILE` safety backups, `--target-root DIR`, and
+  `--to-instance ID`; cross-root restores rewrite the state manifest root and
+  instance presence records to the target root and rebase root config/scope
+  absolute paths under the source root to relative paths. `--no-state`
+  snapshots leave target durable state untouched. A handled restore failure
+  rolls back the state swap; the state-directory swap is not crash-atomic
+  across a process kill (same as backup v3 restore), so run restores with the
+  runtime stopped and keep a v3 backup for crash recovery.
+- `pruneSnapshots` uses `lib/retention.js` keep/age/byte rules with unique
+  object ownership and garbage-collects unreferenced objects; dry-run predicts
+  the same removed snapshot ids, object count, and freed bytes. Prune refuses
+  to run while invalid snapshot metadata exists and does not delete objects
+  referenced by unreadable metadata. `dsh-wings prune --snapshots` selects only
+  the snapshot section unless `--runs`, `--profiles`, or `--jobs` are also
+  passed.
+- API v2 adds `GET/POST /api/v2/snapshots`, `GET /api/v2/snapshots/:id`,
+  `GET /api/v2/snapshots/diff?from=&to=`, `GET /api/v2/snapshots/verify`,
+  `POST /api/v2/snapshots/prune`, and `POST /api/v2/snapshots/:id/restore`
+  (`toInstance` resolves through the runtime instance registry; target roots
+  are not accepted from HTTP). `verify-store` verifies snapshot metadata and
+  object hashes; doctor adds a shallow `snapshots` check (manifest, metadata,
+  object presence). Contracts advertise `snapshotSchema: 'wings-snapshot/v2'`
+  and `snapshotStoreSchema: 'wings-snapshots/v2'`.
+- When durable state is restored, snapshot restore and backup v3 restore
+  recreate empty standard `wings-state/v2` subdirectories so restored state
+  verifies cleanly; a normal snapshot with no state removes the target state
+  directory. Backup v3 continues to cover one generation plus durable state and
+  does not include the snapshot store. Deleting `store/v2/snapshots/` restores
+  pre-2.1.0 behavior.
+- Tests: `test/snapshots.test.js`, `test/snapshots-api.test.js`,
+  `test/cli-snapshots.test.js`, `test/stage6.test.js`; contracts/docs updated.
+  Test timing hardening: the draft-buffer early-return fail-safe in
+  `test/streaming-stage4.test.js` now allows 3000 ms (upstream never closes, so
+  this only avoids loaded-run flakes). Package version is 2.1.0.
+
 # v2.0.0 — Stage 5 durable state plane and audit ledger (unreleased)
 
 Stage 5 completes the v2.0.0 breaking transition. The package version is 2.0.0;

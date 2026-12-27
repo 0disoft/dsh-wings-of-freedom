@@ -9,9 +9,10 @@
  *   dsh-wings status   [--run RUNID] [--root DIR]
  *   dsh-wings export   --run RUNID [--format markdown|jsonl|json]
  *   dsh-wings export   --legacy [--out FILE]
- *   dsh-wings prune    [--runs|--profiles|--jobs] [--keep N] [--days D] [--max-bytes B] [--dry-run] [--stale-claims]
+ *   dsh-wings prune    [--runs|--profiles|--jobs|--snapshots] [--keep N] [--days D] [--max-bytes B] [--dry-run] [--stale-claims]
  *   dsh-wings reindex  [--runs|--profiles]
  *   dsh-wings backup   --out FILE | restore --file FILE [--overwrite] [--dry-run] [--include-sensitive]
+ *   dsh-wings snapshots create|list|show|diff|restore|prune|verify [--root DIR]
  *   dsh-wings verify-store [--root DIR]
  *   dsh-wings preflight|upgrade [--profile P] [--dry-run] [--json]   (read-only)
  *   dsh-wings doctor   [--profile P] [--json] [--self-test]
@@ -34,6 +35,15 @@ import { listRuns, loadRun, exportRun, newRunId, runsRoot, pruneRuns, rebuildRun
 import { pruneJobs } from '../lib/jobs.js';
 import { pruneProfiles, rebuildProfileIndex } from '../lib/profile.js';
 import { BACKUP_VERSION, exportBackup, restoreBackup } from '../lib/backup.js';
+import {
+  createSnapshot,
+  diffSnapshots,
+  getSnapshot,
+  listSnapshots,
+  pruneSnapshots,
+  restoreSnapshot,
+  verifySnapshotStore,
+} from '../lib/snapshots.js';
 import { collectPreflight } from '../lib/preflight.js';
 import { verifyStore } from '../lib/store-v2.js';
 import { verifyState } from '../lib/state/core.js';
@@ -109,11 +119,12 @@ const num = (v, d, name) => {
 };
 const bool = (v, d) => (v === undefined ? d : v === true || v === 'true' || v === '1');
 const pickSections = () => {
-  const any = f.runs !== undefined || f.profiles !== undefined || f.jobs !== undefined;
+  const any = f.runs !== undefined || f.profiles !== undefined || f.jobs !== undefined || f.snapshots !== undefined;
   return {
     runs: any ? bool(f.runs, false) : true,
     profiles: any ? bool(f.profiles, false) : true,
     jobs: any ? bool(f.jobs, false) : true,
+    snapshots: any ? bool(f.snapshots, false) : false,
   };
 };
 
@@ -328,6 +339,14 @@ async function main() {
       }
       if (sections.jobs) result.jobs = await pruneJobs(rootDir, opts);
       if (sections.profiles) result.profiles = await pruneProfiles(rootDir, opts);
+      if (sections.snapshots) {
+        result.snapshots = await pruneSnapshots(rootDir, {
+          keep: opts.keep,
+          maxAgeDays: opts.maxAgeDays,
+          maxBytes: opts.maxBytes,
+          dryRun: opts.dryRun,
+        });
+      }
       out(result);
       return;
     }
@@ -375,12 +394,76 @@ async function main() {
       out(result);
       return;
     }
+    case 'snapshots': {
+      const rootDir = root();
+      const sub = f._[0] ?? 'list';
+      if (sub === 'create') {
+        out(await createSnapshot({
+          root: rootDir,
+          instance: typeof f.instance === 'string' ? f.instance : 'default',
+          label: typeof f.label === 'string' ? f.label : null,
+          reason: typeof f.reason === 'string' ? f.reason : 'cli',
+          includeState: !bool(f.noState, false),
+        }));
+        return;
+      }
+      if (sub === 'list') {
+        const limit = f.limit === undefined ? null : num(f.limit, null, 'limit');
+        out(await listSnapshots(rootDir, { limit }));
+        return;
+      }
+      if (sub === 'show') {
+        if (typeof f._[1] !== 'string') throw new FlagError('missing snapshot id');
+        out(await getSnapshot(rootDir, f._[1]));
+        return;
+      }
+      if (sub === 'diff') {
+        const from = typeof f._[1] === 'string' ? f._[1] : (typeof f.from === 'string' ? f.from : null);
+        const to = typeof f._[2] === 'string' ? f._[2] : (typeof f.to === 'string' ? f.to : 'latest');
+        out(await diffSnapshots(rootDir, from, to));
+        return;
+      }
+      if (sub === 'restore') {
+        const id = typeof f._[1] === 'string' ? f._[1] : null;
+        const at = typeof f.at === 'string' ? f.at : null;
+        if (id && at) throw new FlagError('snapshots restore accepts a snapshot id or --at, not both');
+        if (!id && !at) throw new FlagError('missing snapshot id or --at ISO timestamp');
+        out(await restoreSnapshot({
+          root: rootDir,
+          id,
+          at,
+          dryRun: bool(f.dryRun, false),
+          overwrite: bool(f.overwrite, false),
+          toInstance: typeof f.toInstance === 'string' ? f.toInstance : null,
+          targetRoot: typeof f.targetRoot === 'string' ? path.resolve(f.targetRoot) : null,
+          backupFile: typeof f.backupOut === 'string' ? path.resolve(f.backupOut) : null,
+        }));
+        return;
+      }
+      if (sub === 'prune') {
+        out(await pruneSnapshots(rootDir, {
+          keep: f.keep === undefined ? undefined : num(f.keep, undefined, 'keep'),
+          maxAgeDays: f.days === undefined ? undefined : num(f.days, undefined, 'days'),
+          maxBytes: f.maxBytes === undefined ? undefined : num(f.maxBytes, undefined, 'max-bytes'),
+          dryRun: bool(f.dryRun, false),
+        }));
+        return;
+      }
+      if (sub === 'verify') {
+        const result = await verifySnapshotStore(rootDir, { deep: !bool(f.shallow, false) });
+        out(result);
+        if (!result.ok) process.exitCode = 1;
+        return;
+      }
+      throw new FlagError('snapshots subcommand must be create|list|show|diff|restore|prune|verify');
+    }
     case 'verify-store': {
       const rootDir = root();
       const result = await verifyStore(rootDir, { deep: !bool(f.shallow, false) });
       const state = verifyState(rootDir);
-      const ok = result.ok && state.ok;
-      out({ root: rootDir, ...result, ok, state });
+      const snapshots = await verifySnapshotStore(rootDir, { deep: !bool(f.shallow, false) });
+      const ok = result.ok && state.ok && snapshots.ok;
+      out({ root: rootDir, ...result, ok, state, snapshots });
       if (!ok) process.exitCode = 1;
       return;
     }
@@ -874,7 +957,7 @@ async function main() {
           '  status   [--run ID]            list or read run history',
           '  export   --run ID [--out F]    export report/corpus/best',
           '  export   --legacy [--out F]    summarize durable state, cursors, limits, audit, and instances for rollback',
-          '  prune    [--runs|--profiles|--jobs] apply keep/day/byte retention (--dry-run previews)',
+          '  prune    [--runs|--profiles|--jobs|--snapshots] apply keep/day/byte retention (--dry-run previews)',
           '           [--stale-claims]       recover stale runs/<id>/.claim files (--claim-age-minutes N)',
           '  reindex  [--runs|--profiles]   rebuild run/profile indexes from existing files',
           '  backup   --out FILE            snapshot the Store v2 generation (config, prompts, runs, profiles, jobs,',
@@ -882,7 +965,15 @@ async function main() {
           '           [--format-version 3]    v3 Store v2 generation snapshot only; legacy v1/v2 bundles need migrateBackupBundle()',
           '  restore  --file FILE           atomically replace the Store v2 generation (requires --overwrite if data exists)',
           '           [--dry-run] [--overwrite] [--backup-out FILE] [--include-sensitive]',
-          '  verify-store [--root DIR]      verify the Store v2 manifest and generation file hashes',
+          '  snapshots create [--label TEXT] [--instance ID] [--no-state]',
+      '                                 content-addressed snapshot of the generation and durable state',
+      '  snapshots list|show ID|diff [FROM] [TO]|verify',
+      '                                 inspect, verify, or diff snapshots (latest is the default TO)',
+      '  snapshots restore ID|--at ISO [--overwrite] [--dry-run] [--target-root DIR] [--to-instance ID]',
+      '                                 restore a generation+state point in time atomically; --backup-out FILE saves a safety backup',
+      '  snapshots prune [--keep N] [--days D] [--max-bytes B] [--dry-run]',
+      '                                 apply shared keep/age/byte retention and collect unreferenced objects',
+      '  verify-store [--root DIR]      verify Store v2, durable state, and snapshot object hashes',
           '  migrate  [--root DIR] [--dry-run] convert config to wings.config.json v3',
           '           [--to v3] [--store]    migrate legacy data into Store v2 and upgrade runs/profiles/jobs/extensions/packs',
           '           [--state]              import legacy audit into the v2 ledger and initialize state manifest/dirs',
@@ -918,7 +1009,7 @@ main().catch((err) => {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }
-  if (err?.name === 'PackError' || err?.name === 'EvalBundleError') {
+  if (err?.name === 'PackError' || err?.name === 'EvalBundleError' || err?.name === 'SnapshotError') {
     console.error(`[dsh-wings] ${err.message}`);
     process.exit(1);
   }

@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition — Stages 1–5 (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -22,9 +22,12 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > `<root>/store/v2/state/` and generation `audit/` (event schema v2, metrics
 > v2, limits `wings-limits/v2`, audit `wings-audit/v2`). Backup v3 snapshots one
 > generation plus durable state and includes jobs, extensions, packs, audit, and
-> lock files. Run `dsh-wings migrate --to v3 --store --state` before starting; it
+> lock files. v2.1.0 adds an optional content-addressed snapshot store under
+> `<root>/store/v2/snapshots/` with incremental objects, generation+state point-in-time
+> restore, `dsh-wings snapshots`, and `/api/v2/snapshots`; no migration is needed.
+> Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.0.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.1.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -47,9 +50,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.0.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.1.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.0.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.1.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -82,7 +85,7 @@ current).
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`,
 `taxonomy`, `render`, `judge`, `run`, `status`, `export`, `prune`,
-`reindex`, `backup`, `restore`, `verify-store`, and `upgrade` (read-only preflight alias:
+`reindex`, `backup`, `restore`, `snapshots`, `verify-store`, and `upgrade` (read-only preflight alias:
 `preflight`).
 `dsh-wings install --profile <name|dir>` links this package into a profile
 without network access, and `dsh-wings install --profile <name|dir> --check`
@@ -112,7 +115,7 @@ upgrades run/profile/job/extension/pack records to their v2 schemas, writes a
 v3 backup (`wings-pre-2.0.0-backup.json` by default), and leaves the old files in
 place for rollback; legacy files are read only by the migration command and are
 not a runtime fallback. `dsh-wings verify-store` checks the Store v2 manifest,
-generation hashes, and durable state;
+generation hashes, durable state, and snapshot objects;
 `dsh-wings doctor` reports the active config source and warnings.
 
 Protocol adapters, rules, backends, policy packs, and corpora live in a runtime
@@ -299,6 +302,12 @@ dsh-wings prune --runs --stale-claims --dry-run
 dsh-wings reindex --runs --profiles
 dsh-wings backup --out wings-backup.json
 dsh-wings restore --file wings-backup.json --dry-run
+dsh-wings snapshots create --label before-upgrade
+dsh-wings snapshots list
+dsh-wings snapshots diff <from> <to>
+dsh-wings snapshots restore <id> --dry-run
+dsh-wings snapshots restore <id> --overwrite
+dsh-wings snapshots prune --keep 20 --days 30 --dry-run
 dsh-wings verify-store
 dsh-wings upgrade --profile web --json   # read-only upgrade preflight
 ```
@@ -317,6 +326,59 @@ generation and state directory: existing store/root data is refused unless `rest
 Legacy v1/v2 bundles are rejected at runtime; convert them offline with
 `readLegacyBackup`/`migrateBackupBundle` in code. `--backup-out FILE` with
 `--overwrite` saves the current state before replacing it.
+
+v2.1.0 adds content-addressed snapshots for frequent, incremental point-in-time
+captures. Each snapshot records one Store v2 generation plus the durable state
+directory (`state/...`) as path -> sha256/bytes maps; file contents live once in
+`store/v2/snapshots/objects/<aa>/<sha256>`, so a new snapshot writes only new or
+changed objects. Snapshot metadata and the store manifest live under
+`store/v2/snapshots/`; nothing changes for roots that never create snapshots.
+Generation capture is atomic against Store commits; durable state is read
+file-by-file, so quiesce runtime writes when you need a byte-consistent state
+point.
+
+```sh
+dsh-wings snapshots create [--label TEXT] [--instance ID] [--no-state]
+dsh-wings snapshots list [--limit N]
+dsh-wings snapshots show <id>
+dsh-wings snapshots diff [FROM] [TO]
+dsh-wings snapshots restore <id> --dry-run
+dsh-wings snapshots restore <id> --overwrite
+dsh-wings snapshots restore --at 2026-12-27T09:00:00Z --overwrite
+dsh-wings snapshots restore <id> --to-instance review --overwrite
+dsh-wings snapshots restore <id> --target-root /var/lib/wings-review
+dsh-wings snapshots verify [--shallow]
+dsh-wings snapshots prune [--keep N] [--days D] [--max-bytes B] [--dry-run]
+```
+
+`restore` rebuilds the generation in one store transaction and swaps the durable
+state directory in the same transaction, so a handled failure rolls back the
+state swap and leaves the previous generation published. Run restores with the
+runtime stopped; the state-directory swap is not crash-atomic across a process
+kill, so keep a v3 backup for crash recovery. Existing target data requires
+`--overwrite`; `--dry-run` reports the
+content diff (added/removed/changed across `generation` and `state` scopes)
+without writing, and `--backup-out FILE` writes a full v3 safety backup first.
+`--at <ISO>` selects the newest snapshot created at or before that time
+(point-in-time restore). `--to-instance ID` resolves another instance's root
+from the source root's durable instance registry (or `--target-root DIR`);
+restoring to a different root rewrites the state manifest root and instance
+presence records to the target root, marks restored presences inactive, and
+rebases root config/scope absolute paths under the source root to relative paths.
+`--no-state` omits durable state from the snapshot, and restoring such a
+snapshot leaves the target's existing state untouched; a normal snapshot with no
+state directory removes target state on restore. Snapshots are additive and
+indexed under `store/v2/snapshots/`; delete that directory to roll back to
+pre-2.1.0 behavior. `snapshots prune` and `dsh-wings prune --snapshots` use the
+shared keep/age/byte retention rules, delete expired metadata, and collect
+unreferenced objects. `prune --snapshots` selects snapshots like an explicit
+`--runs`/`--profiles`/`--jobs` section; those sections run only when their flags
+are also passed. The panel API exposes `GET/POST /api/v2/snapshots`,
+`GET /api/v2/snapshots/:id`, `GET /api/v2/snapshots/diff?from=&to=`,
+`GET /api/v2/snapshots/verify`, `POST /api/v2/snapshots/prune`, and
+`POST /api/v2/snapshots/:id/restore` (body `{dryRun, overwrite, toInstance}`).
+Restart a running profile/runtime after a restore so it reloads the restored
+config and durable state.
 
 The benchmark sends 1,000 synthetic requests to an in-process mock. It measures
 local overhead only. To evaluate the plugin in a separate Harness web profile
@@ -419,8 +481,9 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   `store/v2/state/`: event logs/snapshots/seq under `events/`, scope limits under
   `limits/`, instance presence under `instances/`, plus the `wings-state/v2`
   manifest; seq/cursor, quota counters, reservations, and lease/fencing state
-  survive restart and are shared across processes. Tests can place fixture files
-  only through the migration command or Store v2 APIs; legacy root `runs/`,
+  survive restart and are shared across processes. Optional snapshots live under
+  `store/v2/snapshots/` (metadata and content-addressed `objects/`). Tests can
+  place fixture files only through the migration command or Store v2 APIs; legacy root `runs/`,
   `profiles/`, `jobs/`, `extensions/`, and `packs/` are ignored by the runtime.
   Gate, endpoints, and audit settings live in `wings.config.json`; scope.local.txt
   extends the scope entries. Prompt and audit logs stay off
@@ -694,6 +757,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.0.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.1.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

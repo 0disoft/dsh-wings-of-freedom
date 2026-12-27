@@ -16,7 +16,7 @@ import { listRuns } from '../lib/store.js';
 import { listProfiles } from '../lib/profile.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 import { loadPreset } from '../lib/presets.js';
-import { appendStateLineSync, initState, statePath, writeStateJsonSync } from '../lib/state/core.js';
+import { appendStateLineSync, initState, statePath, verifyState, writeStateJsonSync } from '../lib/state/core.js';
 
 const BIN = path.join(import.meta.dirname, '..', 'bin', 'wings.js');
 
@@ -564,6 +564,8 @@ test('backup v3 snapshots durable state and restore replaces the state directory
   assert.equal(restored.safetyBackup, safetyFile);
   assert.equal(restored.skipped.length, 0);
   assert.equal((await verifyStore(target)).ok, true);
+  const state = verifyState(target);
+  assert.equal(state.ok, true, JSON.stringify(state.problems));
   const manifest = JSON.parse(await fs.readFile(statePath(target, 'manifest.json'), 'utf8'));
   assert.equal(manifest.schema, 'wings-state/v2');
   assert.equal((await fs.readFile(statePath(target, 'events/default.events.jsonl'), 'utf8')).trim().split('\n').length, 2);

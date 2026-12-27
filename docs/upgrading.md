@@ -1,5 +1,57 @@
 # Upgrading
 
+## v2.1.0 Stage 6 — snapshots, incremental objects, and point-in-time restore
+
+Stage 6 is additive: v2.0.0 configuration, API, engine, Store, and durable
+state contracts are unchanged, and the package version moves to 2.1.0. No
+migration is required for an existing root.
+
+- `lib/snapshots.js` adds a content-addressed snapshot store under
+  `<root>/store/v2/snapshots/`: a `wings-snapshots/v2` manifest, per-snapshot
+  `wings-snapshot/v2` metadata under `snapshots/`, and file contents under
+  `objects/<aa>/<sha256>`. A snapshot captures the active Store v2 generation
+  and durable state (unless `--no-state`) as path -> sha256/bytes maps;
+  unchanged objects are shared, so new snapshots write only changed content.
+- `dsh-wings snapshots create|list|show|diff|restore|prune|verify` and
+  `dsh-wings prune --snapshots` operate on the store; `verify-store` verifies
+  snapshot metadata and object hashes, and doctor adds a shallow `snapshots`
+  check (manifest, metadata, and object presence).
+  Snapshots are independent of the generation, so no conversion is needed.
+- `restore` validates object hashes, rebuilds the generation inside one Store
+  transaction, and swaps the state directory in the same transaction (state
+  rollback if commit fails). Existing target data requires `--overwrite`;
+  `--dry-run` previews added/removed/changed entries across `generation` and
+  `state` scopes; `--backup-out FILE` writes a v3 safety backup before replacing
+  data. `--at ISO` performs point-in-time selection by choosing the newest
+  snapshot created at or before the timestamp. `--to-instance ID` resolves the
+  target root from the source root's durable instance registry, and
+  `--target-root DIR` restores into another instance/root directly; cross-root
+  restores rewrite the state manifest root and instance presence records to the
+  target root, mark those presences inactive (snapshot instance ids are
+  preserved), and rebase root config/scope absolute paths under the source root
+  to relative paths. Run restores with the runtime stopped: the
+  state-directory swap is not crash-atomic across a process kill (the same
+  caveat as backup v3 restore), so keep a v3 backup for crash recovery.
+- Snapshots created with `--no-state` leave target durable state untouched on
+  restore; a full snapshot whose source had no state directory removes target
+  state to reproduce that point in time. A state restore recreates the standard
+  `wings-state/v2` subdirectories. Restored state and generation are verified;
+  the result reports `verified` and `verification` (store and state).
+- `prune` uses `lib/retention.js` keep/age/byte selection and
+  garbage-collects objects no kept snapshot references; `--dry-run` predicts the
+  same removed snapshots, object count, and freed bytes without deleting.
+- API v2 adds `/api/v2/snapshots` routes (list/create/show/diff/verify/prune and
+  `POST /snapshots/:id/restore`). The API accepts `toInstance` resolved through
+  the registered runtime instances and never accepts a filesystem target root.
+  Restart a running profile/runtime after restoring so config and durable state
+  are reloaded from disk.
+- Rollback: delete `store/v2/snapshots/` or point 2.0.0 at a root whose
+  generations are intact; 2.0.0 ignores the snapshot directory and leaves it as
+  residue. Backup v3 still covers one generation plus `store/v2/state` and does
+  not include snapshots; use snapshots as a complementary local history, not as
+  a replacement for a v3 backup before destructive changes. Restoring a
+  generation+state snapshot under 2.0.0 is unsupported.
+
 ## v2.0.0 Stage 5 — durable state plane and tamper-evident audit ledger
 
 Stage 5 moves events, metrics, scope limits, job leases, instance presence, and

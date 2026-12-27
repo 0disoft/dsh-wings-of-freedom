@@ -13,6 +13,7 @@ Only the exports listed here are covered by the version policy below.
 | `lib/extension-lifecycle.js` | `EXTENSION_INSTALL_SCHEMA`, `extensionsRoot`, `extensionInstallDir`, `findLegacyExtensionInstalls`, `readConfiguredExtensions`, `writeConfiguredExtensions`, `readStoredExtension`, `writeStoredExtension`, `deleteStoredExtension`, `runConformance`, `installExtension`, `removeExtension`, `verifyExtension`, `inspectExtensionStore`, `listExtensions`, `syncInstalledExtensions` | follows package version (install schema v3; `writeConfiguredExtensions` is async) |
 | `lib/store-v2.js` | `STORE_V2_SCHEMA`, `STORE_V2_VERSION`, `STORE_V2_DIR`, `createStoreV2`, `beginGeneration`, `transactStore`, `withStoreRead`, `readStoreManifest`, `readStoreFile`, `listStoreFiles`, `storeCurrentDir`, `verifyStore`, `migrateStoreV2`, `refreshStoreManifestConfig` | `2` (`wings-store/v2`) |
 | `lib/backup.js` | `BACKUP_FORMAT`, `BACKUP_VERSION` (3), `createBackup`, `exportBackup`, `writeBackup`, `readBackup`, `readLegacyBackup`, `migrateBackupBundle`, `restoreBackup` | `3` |
+| `lib/snapshots.js` | `SNAPSHOT_SCHEMA`, `SNAPSHOT_STORE_SCHEMA`, `SNAPSHOT_DIFF_SCHEMA`, `SnapshotError`, `snapshotsRoot`, `snapshotStoreInfo`, `createSnapshot`, `listSnapshots`, `getSnapshot`, `resolveSnapshotRef`, `diffSnapshots`, `restoreSnapshot`, `resolveSnapshotTarget`, `pruneSnapshots`, `verifySnapshotStore` | `2` (`wings-snapshot/v2`, `wings-snapshots/v2`) |
 | `lib/adapters.js` | `PROTOCOL_ADAPTER_API_VERSION`, `getProtocolAdapter`, `transformForProtocol`, `transformForUrl`, `protocolAdapterNames` | `3` |
 | `lib/endpoint.js` | `protocolRuleEntries`, `detectProtocol`, `matchProtocolRule`, `matchEndpoint`, `normalizeEndpoints` | follows package version |
 | `lib/backends.js` | `BACKEND_API_VERSION`, `backendNames`, `createBackend`, `createJudgeBackend`, `redactConfig`, `withTimeout` | `2` |
@@ -918,7 +919,7 @@ lock file serializes writers. Runtime modules (`store.js`, `profile.js`,
 and initializes durable state, preserving the old root.
 
 `dsh-wings verify-store` verifies the manifest, current pointer, entry format,
-and every file hash. `dsh-wings backup` creates backup v3 from a generation
+and every file hash, plus durable state and snapshot objects. `dsh-wings backup` creates backup v3 from a generation
 snapshot plus the current root config/prompts, including jobs, extensions,
 packs, audit logs, lock files, and the source store manifest; `restore`
 validates every hash and replaces the whole generation in one transaction.
@@ -928,6 +929,66 @@ backup. v1/v2 bundles are rejected at runtime and converted offline with
 `readLegacyBackup`/`migrateBackupBundle`. Audit logs live under `audit/`
 (`audit/scopes/<scope>/` for scoped audit); legacy root JSONL files are imported
 by migration only.
+
+## Snapshots and point-in-time restore
+
+v2.1.0 adds an optional content-addressed snapshot store beside generations:
+`store/v2/snapshots/manifest.json` (`wings-snapshots/v2`, version 2),
+`store/v2/snapshots/snapshots/<id>.json` (`wings-snapshot/v2`), and
+`store/v2/snapshots/objects/<aa>/<sha256>`. A snapshot records the active
+generation (`entries`) and durable state (`state`) as path -> sha256/bytes
+maps, plus `generation`, `generationId`, `parent`, `instance`, `label`,
+`reason`, and `totals`. Only objects not already present are written, so an
+unchanged entry or state file is stored once across snapshots. Generation
+capture is atomic against Store commits; durable state is read file-by-file
+under its own locks, so quiesce runtime writes for a byte-consistent state
+point. Snapshots never alter the generation; deleting `store/v2/snapshots/`
+returns to 2.0.0 behavior, and 2.0.0 ignores the directory.
+
+The module is package-internal (not an exported subpath); use the CLI and API
+below, or the module directly inside the repository:
+
+- `dsh-wings snapshots create [--label TEXT] [--instance ID] [--no-state]`
+  creates a snapshot under a snapshot-store lock and fails with
+  `STORE_MIGRATION_REQUIRED` when Store v2 is not initialized.
+- `list` / `show <id>` / `diff [FROM] [TO]` / `verify [--shallow]` are
+  read-only. `diff` compares content hashes across `generation` and `state`
+  scopes and defaults `FROM` to the target snapshot's parent.
+- `restore <id>|--at <ISO> [--dry-run] [--overwrite] [--target-root DIR]
+  [--to-instance ID] [--backup-out FILE]` validates every referenced object
+  hash, rewrites the generation in one `transactStore` transaction, and swaps
+  the durable state directory inside that transaction (rollback hooks restore
+  the state directory if the commit fails). Existing target data requires
+  `--overwrite`; `--at` picks the newest snapshot created at or before the
+  timestamp. `--to-instance` resolves the target root from the source root's
+  durable instance registry, or `--target-root DIR` selects it directly.
+  Restoring to a different root rewrites `state/manifest.json`'s `root` and
+  instance presence records to the target root, marks them inactive, and
+  rebases root config/scope absolute paths under the source root to relative
+  paths; when state is restored, the standard `wings-state/v2` subdirectories
+  are recreated, and a normal snapshot with no state removes the target state
+  directory. Instance ids recorded in snapshot state are preserved. Run
+  restores with the runtime stopped: the state-directory swap is not
+  crash-atomic across a process kill, so keep a v3 backup for crash recovery.
+  `--no-state` snapshots leave target state untouched.
+- `prune [--keep N] [--days D] [--max-bytes B] [--dry-run]` uses
+  `retentionOptions`/`selectRetention` from `lib/retention.js` over unique
+  object ownership, removes expired metadata, and garbage-collects objects no
+  kept snapshot references. `dsh-wings prune --snapshots` runs the same
+  retention with the general prune flags.
+- `verifySnapshotStore` / `dsh-wings snapshots verify` / `verify-store`
+  check the store manifest, snapshot metadata, referenced object hashes, and
+  missing objects (`snapshots verify` defaults to deep hash checks); doctor
+  reports a shallow `snapshots` check (manifest, metadata, and object presence).
+
+API v2 adds `GET /snapshots`, `POST /snapshots`, `GET /snapshots/:id`,
+`GET /snapshots/diff?from=&to=`, `GET /snapshots/verify`,
+`POST /snapshots/prune`, and `POST /snapshots/:id/restore` with body
+`{dryRun, overwrite, toInstance}`. The API never accepts a filesystem target
+root; `toInstance` is resolved through the registered runtime instances and
+defaults to the selected instance's own root. Restart a running runtime after a
+restore so config and durable state are reloaded from disk. Backup v3 remains
+generation+state and does not include the snapshot store.
 
 ## Ecosystem packs
 
@@ -1145,6 +1206,7 @@ test suite runs the same kit against the example extension in
   manifests and `wings-extension-install/v3` install records), adapter API v3,
   backend API v2, Store v2 (`wings-store/v2`), durable state (`wings-state/v2`),
   event/metrics v2, limits v2, instance presence v2, audit ledger v2, backup v3,
+  snapshot schema v2 (`wings-snapshot/v2`, store `wings-snapshots/v2`),
   run/profile/job schema v2, and pack v2 (`wings-pack/v2`, config/lock/install v2). Earlier
   adapter/backend versions and v1 manifests, v1/v2 install records, v1 packs,
   and v1/v2 backups are rejected at runtime; there is no compatibility adapter
