@@ -92,6 +92,23 @@ test('durable manager persists wings-limits/v2 state and exposes metadata while 
   assert.ok(weird.statePath.startsWith(stateRoot(root)));
 });
 
+test('usageView batches scope usage, tracked counters, and recent events in one state read', async (t) => {
+  const root = await tmp('wings-limits-view-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const manager = createLimitManager({ root, instance: 'view', now: () => 1_000_000 });
+  const scopeA = makeScopeState('view-a', { requestsPerMinute: 10 });
+  const scopeB = makeScopeState('view-b', { maxConcurrentRequests: 2 });
+  const held = manager.admitRequest({ scopeState: scopeB, bytes: 0 });
+  assert.equal(held.ok, true);
+  manager.admitRequest({ scopeState: scopeA, bytes: 5 }).reservation.release();
+  const view = manager.usageView({ scopeStates: [scopeA, scopeB], recent: 10 });
+  assert.deepEqual(view.scopes, [manager.usageFor(scopeA), manager.usageFor(scopeB)]);
+  assert.deepEqual(view.tracked, manager.usageAll());
+  assert.deepEqual(view.recent, manager.recent(10));
+  assert.deepEqual(manager.usageView({ recent: 0 }), { scopes: [], tracked: view.tracked, recent: [] });
+  held.reservation.release();
+});
+
 test('sanitized instance names keep colliding and truncated ids on separate state files', async (t) => {
   const root = await tmp('wings-limits-collision-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
