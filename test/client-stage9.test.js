@@ -29,7 +29,7 @@ const textOf = (node) => {
   return typeof node === 'object' ? textOf(node.children) : '';
 };
 
-function bootClient({ sse = 'open' } = {}) {
+function bootClient({ sse = 'open', instances = [{ id: 'default', instanceId: 'default', root: '/tmp/wings-fixture', active: true, scopedAudit: false, scopeCount: 0 }] } = {}) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let mod;
   const states = [];
@@ -90,7 +90,7 @@ function bootClient({ sse = 'open' } = {}) {
       b: { id: 'run-1', bestScore: 1, targetCalls: 7, tokens: { total: 60 }, artifactCount: 2, artifacts: [{ kind: 'amplified', label: 'amp' }] },
     });
     if (path === 'probe') return json({ backend: 'auto', chars: 12, elapsedMs: 5, head: 'ok' });
-    if (path === 'instances') return json({ active: 'default', items: [{ id: 'default', instanceId: 'default', root: '/tmp/wings-fixture', active: true, scopedAudit: false, scopeCount: 0 }] });
+    if (path === 'instances') return json({ active: 'default', items: instances });
     if (path === 'scopes') return json({ instance: 'default', scopes: { instance: 'default', levels: {}, entries: [] }, resolved: null, auditScopes: [] });
     if (path === 'policy-pack') return json({ policyPack: { id: 'builtin', version: 1, source: 'builtin', rules: { enforce: true, dryRun: false, retryAttempts: 3 }, scope: { targets: { mode: 'warn' } }, categories: { hardDeny: ['a'], alwaysAllow: ['b', 'c'] } }, gate: { enforce: true } });
     if (path === 'policy/plan') return json({ context: { instance: 'default' }, armed: true, policy: { strategy: 'portable', preset: 'route' }, policyPack: { id: 'builtin', version: 1 }, applied: { 'rules.retryAttempts': 3 }, warnings: ['policy warning'] });
@@ -398,6 +398,38 @@ test('client subscribes to SSE for live status and jobs and falls back to pollin
   assert.ok(fallbackApp.fetchCalls.some((call) => call.url.includes('/events?cursor=0')));
   assert.ok(fallbackApp.fetchCalls.some((call) => call.url.includes('/wings/status')));
   assert.match(textOf(fallbackApp.tree), /Polling/);
+});
+
+test('config.reloaded refreshes the active instance after an instance switch', async () => {
+  const app = bootClient({
+    sse: 'open',
+    instances: [
+      { id: 'default', instanceId: 'default', root: '/tmp/wings-fixture', active: true, scopedAudit: false, scopeCount: 0 },
+      { id: 'alpha', instanceId: 'alpha', root: '/tmp/wings-alpha', active: false, scopedAudit: false, scopeCount: 0 },
+    ],
+  });
+  await flush(20);
+  app.requestRender();
+  const instanceSelect = walk(app.tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'Instance');
+  assert.ok(instanceSelect);
+  instanceSelect.props.onChange({ target: { value: 'alpha' } });
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  const before = app.fetchCalls.filter((call) => call.url.includes('/config')).length;
+  app.pushSse({
+    id: 5,
+    event: 'config.reloaded',
+    data: {
+      schema: 'wings-event/v1', seq: 5, id: 5, type: 'config.reloaded', event: 'config.reloaded',
+      instance: 'alpha', requestId: null, jobId: null, data: { reason: 'settings-apply' },
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const refreshed = app.fetchCalls.filter((call) => call.url.includes('/config')).slice(before);
+  assert.ok(refreshed.some((call) => call.url.includes('instance=alpha')), 'config event refreshes the selected instance');
+  app.closeSse();
 });
 
 test('request inspector keeps the chosen ID through live inserts and filters without touching audit', async () => {

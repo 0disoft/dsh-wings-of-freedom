@@ -1031,7 +1031,7 @@ if(!existing)return[jobEvent.patch,...list]
 return list.map((item)=>item.id===jobEvent.jobId?{...item,...jobEvent.patch}:item)})
 setJobsTotal((prev)=>Math.max(Number(prev)||0,1))
 if(selectedJobRef.current===jobEvent.jobId){setJobEvents((prev)=>({...(prev||{cursor:0,events:[]}),events:[...((prev&&prev.events)||[]),jobEvent.envelope]}))
-setJobDetail((prev)=>prev&&prev.id===jobEvent.jobId?{...prev,...jobEvent.patch}:prev)}}},[])
+setJobDetail((prev)=>prev&&prev.id===jobEvent.jobId?{...prev,...jobEvent.patch}:prev)}}},[actions])
 const handlePollStatus=useCallback((next)=>{if(next)setStatus(next)},[])
 const liveMode=useLiveBridge({api,instanceId,onEvent:handleBusEvent,onStatus:handlePollStatus})
 const auditItems=(audit&&audit.items)||[]
