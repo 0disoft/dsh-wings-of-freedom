@@ -1,3 +1,37 @@
+# 2.7.1 — Request-boundary hardening, test coverage, performance, and refactors
+
+Patch release on the v2.7.0 tree; the v3 config schema, API v2 envelope,
+Store v2, eval, worker, and existing routes stay compatible. No data migration
+is required.
+
+- Runtime and transport safety: release reservations when response observation
+  fails, bound proxy shutdown drains for active streams, keep the previous
+  runtime on arm reload failure, report `/state` run-list failures, redact URL
+  credentials from request errors, strip pairing credentials from worker
+  forwarding, pin absolute-form proxy targets to the upstream origin, and
+  restore config/policy lock when `/policy/apply` runtime reload fails.
+- Settings, gate, policy, and forecast: preserve raw config bytes on rollback,
+  accept scope policy presets in auto-apply, fix inherited limit removal and
+  effective window scaling, handle gate top-level envelopes and `until`
+  directives, use the explicit instance in policy simulation, exclude undated
+  events from budget windows, and align inferred event-log paths with EventBus.
+- Console and state: ignore stale instance responses, gate undo while
+  auto-apply is pending, keep queued research runs active, refresh preset state
+  after delete, keep config-reload actions current, prune stale reservations in
+  memory mode, validate state archives, and make worker recovery tests
+  load-tolerant.
+- Performance: reuse the active bus lock for durable event-log appends, skip
+  no-op durable quota charge/release, read forecast event logs from the tail
+  and precompute budget inputs, and batch limits-view usage reads under one
+  state lock.
+- Maintainability: share safe path/event-log helpers, process liveness/sleep
+  helpers, filesystem accounting/upgrade helpers, canonical JSON and policy-pack
+  digest, backup/snapshot state swap helpers, and Prometheus label escaping;
+  remove the unreachable runtime preset transform branch.
+- Tests: add regression coverage for policy-apply reload rollback, SSE route
+  failure cleanup, budget derivation, non-SSE draft replay, state archive
+  validation, and event-path alignment; full suite 1039 tests.
+
 # 2.7.0 — Settings simplification, transactional automation, and live insights
 
 Feature release on the v2.6.0 tree; the v3 config schema, API v2 envelope,

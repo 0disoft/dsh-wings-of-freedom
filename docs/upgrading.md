@@ -1,5 +1,13 @@
 # Upgrading
 
+## v2.7.1 — hardening, test coverage, performance, and refactors
+
+v2.7.1 is a patch release on the v2.7.0 tree. The v3 config schema, API v2
+envelope, Store v2, eval, worker, and existing routes are unchanged; no
+migration is required. It includes request-boundary and console fixes,
+state/quota hardening, broader regression coverage, durable path and budget
+performance work, and shared-helper refactors. See `CHANGES.md` for details.
+
 ## v2.7.0 — settings simplification, transactional automation, and live insights
 
 v2.7.0 is additive: the v3 config schema, API v2 envelope, Store v2, eval,

@@ -64,9 +64,12 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > event-driven insights with safe limit proposals, raw config editing, and
 > auto-apply exceptions. The v3 config schema, API v2, Store v2, and existing
 > manual routes stay compatible. No migration is needed.
+> v2.7.1 is a patch release on 2.7.0 with request/runtime/console/state
+> hardening, broader regression coverage, performance work, and shared-helper
+> refactors; see `CHANGES.md`. No migration is needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.7.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.7.1; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -89,9 +92,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.7.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.7.1
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.7.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.7.1
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -1138,6 +1141,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.7.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.7.1).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.
