@@ -114,10 +114,9 @@ sources (shared, requests, control, research) plus the `client.js` template.
 sources into the single `client.js` factory; after editing any source, run
 `npm run build:client` (the test suite checks that the checked-in bundle is
 current). The panel and package metadata support Korean, English, Simplified
-Chinese, Hindi, Spanish, and French. English and Korean dictionaries are
-embedded in `client.js`; other languages load from
-`GET .../api/v2/i18n?lang=<code>`. DSH `locale/*.json` files provide localized
-plugin titles and descriptions.
+Chinese, Hindi, Spanish, and French. The English dictionary is embedded in
+`client.js`; other languages load from `GET .../api/v2/i18n?lang=<code>`. DSH
+`locale/*.json` files provide localized plugin titles and descriptions.
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`, `state`,

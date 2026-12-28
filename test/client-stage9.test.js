@@ -297,6 +297,9 @@ test('control view renders policy plan also records baseline and scenario evalua
   button(app.tree, 'Control').props.onClick();
   await flush();
   app.requestRender();
+  button(app.tree, 'Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
   assert.match(textOf(app.tree), /Eval baseline/);
   assert.match(textOf(app.tree), /offline-scenario/);
   assert.match(textOf(app.tree), /2\.1\.1/);
@@ -429,6 +432,9 @@ test('control index targets visible headings and leaves the fields mounted', asy
   const app = bootClient();
   await flush();
   button(app.tree, 'Control').props.onClick();
+  await flush();
+  app.requestRender();
+  button(app.tree, 'Advanced settings').props.onClick();
   await flush();
   app.requestRender();
   const headings = walk(app.tree).filter(node => node.props?.['data-section']);

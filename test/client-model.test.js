@@ -34,6 +34,9 @@ test('client i18n dictionaries have matching keys and six scenes per language', 
   for (const [code] of LANGS) {
     assert.deepEqual(Object.keys(STR[code]).sort(), base, `${code} keys diverge from en`);
     assert.equal(SCENES[code].length, 6, `${code} scene count`);
+    for (const key of ['advancedSettings', 'simpleView', 'attention', 'allGood', 'evalUnavailable']) {
+      assert.ok(STR[code][key], `${code} is missing ${key}`);
+    }
   }
   assert.equal(detectLang('ko-KR'), 'ko');
   assert.equal(detectLang('zh-Hans'), 'zh');
