@@ -181,6 +181,20 @@ test('forecast aggregates durable usage, budgets, trends, and SLOs', async (t) =
   assert.equal(durableForecast.requests, 1);
   assert.equal(durableForecast.tokens.total, 15);
   assert.equal(durableForecast.costUsd, 0.0001);
+
+  const budgetRoot = await tmp('wings-stage9-budget-window-');
+  t.after(() => fs.rm(budgetRoot, { recursive: true, force: true }));
+  const budgetEvents = path.join(budgetRoot, 'store/v2/state/events/default.events.jsonl');
+  await fs.mkdir(path.dirname(budgetEvents), { recursive: true });
+  const budgetNow = Date.UTC(2026, 11, 29, 3, 0, 0);
+  await fs.writeFile(budgetEvents, [
+    JSON.stringify({ type: 'response.completed', at: new Date(budgetNow - 2 * 3600000).toISOString(), scope: 'agent-a', data: { status: 200, usage: { input: 10, cached: 0, output: 5, total: 15, cost: 0.002 } } }),
+    JSON.stringify({ type: 'response.completed', at: new Date(budgetNow - 10 * 60000).toISOString(), scope: 'agent-a', data: { status: 200, usage: { input: 10, cached: 0, output: 5, total: 15, cost: 0.001 } } }),
+  ].join('\n') + '\n');
+  const budgetForecast = buildForecast({ root: budgetRoot, windowMs: 3600000, now: budgetNow, budgets: [{ scope: 'agent-a', limitUsd: 0.01, windowSeconds: 6 * 3600 }] });
+  assert.equal(budgetForecast.requests, 1);
+  assert.equal(budgetForecast.budgets[0].usedUsd, 0.003);
+  assert.equal(budgetForecast.budgets[0].matchedRequests, 2);
 });
 
 test('runtime cost budgets enforce 402/429 policy, charge usage, and expose observability', async (t) => {
