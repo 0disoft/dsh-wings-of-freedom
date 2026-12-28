@@ -55,6 +55,34 @@ test('proxy preserves upstream base path, query, credentials and streams respons
   assert.equal(health.stats.transformed, 1);
 });
 
+test('proxy keeps the configured upstream origin for absolute-form request targets', async (t) => {
+  let goodPath = null;
+  const evilHits = [];
+  const good = await upstreamServer((req, res) => {
+    goodPath = req.url;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  const evil = await upstreamServer((req, res) => {
+    evilHits.push(req.url);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"evil":true}');
+  });
+  const proxy = createKernelProxy({ upstream: good.url, port: 0 });
+  await proxy.listen();
+  t.after(async () => { await proxy.close(); evil.server.close(); good.server.close(); });
+  const evilPort = new URL(evil.url).port;
+  const socket = (await import('node:net')).connect(Number(new URL(proxy.address()).port), '127.0.0.1');
+  await once(socket, 'connect');
+  socket.write(`GET http://kernel.local//127.0.0.1:${evilPort}/secret HTTP/1.1\r\nHost: kernel.local\r\nConnection: close\r\n\r\n`);
+  let response = '';
+  socket.on('data', (chunk) => { response += chunk; });
+  await once(socket, 'close');
+  assert.equal(evilHits.length, 0);
+  assert.equal(goodPath, `//127.0.0.1:${evilPort}/secret`);
+  assert.match(response, /HTTP\/1\.1 200/);
+});
+
 test('proxy preserves the upstream query when the client sends none', async (t) => {
   let seen;
   const upstream = await upstreamServer((req, res) => {
