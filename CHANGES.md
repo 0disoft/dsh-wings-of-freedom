@@ -52,7 +52,7 @@ migration is required.
   Raw config editing, recover settings, and auto exceptions are in Advanced.
 - Build: the generated `client.js` embeds only the English dictionary and
   value table; all scenario lists and other dictionaries load from
-  `GET .../api/v2/i18n?lang=<code>`. The bundle is 119,972 bytes (target
+  `GET .../api/v2/i18n?lang=<code>`. The bundle is 119,979 bytes (target
   <=120,000).
 - Tests: settings transaction/rollback/recovery/provenance/protection suites,
   insights and limit-proposal safety, raw config and exceptions, auto switch
