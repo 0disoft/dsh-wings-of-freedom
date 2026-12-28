@@ -213,6 +213,7 @@ let runPickSeq=0
 let autoTail=Promise.resolve()
 let autoLast=null
 let autoOrigin=null
+const resetAuto=()=>{autoLast=autoOrigin=null}
 let insightSeq=0
 let insightController=null
 const inFlightLoads=new Map()
@@ -467,11 +468,10 @@ if(instanceKey()===instance&&loadEpoch===epoch&&typeof setRawConfig==='function'
 return undefined}
 const current=read().rawConfig||{}
 return busyRun(async()=>{const out=await api('config/raw',{text,base:{revision:current.revision,hash:current.hash}})
-autoLast=autoOrigin=null
+resetAuto()
 applyConfigOut(out)
 if(out&&out.raw&&typeof setRawConfig==='function')setRawConfig(out.raw)
-return out})},async applyAuto(payload={}){setErr('')
-const send=async()=>{let body=payload
+return out})},async applyAuto(payload={}){return busyRun(async()=>{const send=async()=>{let body=payload
 const base=payload.base
 if(base&&autoLast){const matchesBefore=base.revision===autoLast.before.revision&&base.hash===autoLast.before.hash
 const matchesOrigin=autoOrigin&&base.revision===autoOrigin.revision&&base.hash===autoOrigin.hash
@@ -486,35 +486,34 @@ if(limits)setLimits(limits)}}catch{}}
 return out}
 const pending=autoTail.then(send,send)
 autoTail=pending.catch(()=>{})
-try{return await pending}catch(error){autoLast=autoOrigin=null
+try{return await pending}catch(error){resetAuto()
 setError(error)
 try{const cfg=await api('config')
 if(cfg)setConfigInfo(cfg)}catch{}
-return undefined}},async undoAuto(){setErr('')
+return undefined}})},async undoAuto(){setErr('')
 try{const out=await api('settings/undo',{})
-autoLast=null
-autoOrigin=null
+resetAuto()
 applyConfigOut(out)
 return out}catch(error){setError(error)
 return undefined}},async setAutoApply(enabled){return busyRun(async()=>{const out=await api('settings/auto',{enabled:Boolean(enabled)})
 if(out)applyConfigOut({auto:out})
-if(out&&out.enabled===false)autoLast=autoOrigin=null
+if(out&&out.enabled===false)resetAuto()
 return out})},async setAutoException(path,source){return busyRun(async()=>{const out=await api('settings/exceptions',{path,source})
 if(out)applyConfigOut({auto:out})
 return out})},async restoreAuto(){setErr('')
 try{const out=await api('settings/restore',{})
-autoLast=autoOrigin=null
+resetAuto()
 applyConfigOut(out)
 return out}catch(error){setError(error)
 return undefined}},async retryAuto(){setErr('')
 try{const out=await api('settings/apply',{retry:true,confirm:true,auto:true})
-autoLast=autoOrigin=null
+resetAuto()
 applyConfigOut(out)
 return out}catch(error){setError(error)
 try{const cfg=await api('config')
 if(cfg)setConfigInfo(cfg)}catch{}
 return undefined}},async recoverAuto(){return busyRun(async()=>{const out=await api('settings/recover',{confirm:true})
-autoLast=autoOrigin=null
+resetAuto()
 applyConfigOut(out)
 return out})},async previewConfig(){return busyRun(async()=>{const out=await api('config/preview')
 setConfigPreview(out)

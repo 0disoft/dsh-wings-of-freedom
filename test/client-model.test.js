@@ -340,6 +340,30 @@ test('audit scope selector maps to audit ids while policy views keep level:id', 
   assert.equal(sim[1].context.agent, 'agent-a');
 });
 
+test('auto apply holds the busy flag until the queued request settles', async () => {
+  const pending = [];
+  const calls = [];
+  const api = async (...args) => {
+    calls.push(args);
+    return new Promise((resolve) => { pending.push(resolve); });
+  };
+  const sets = {};
+  const setters = {};
+  for (const name of ['Busy', 'Err', 'ConfigInfo', 'Scopes', 'Arm']) {
+    sets[name] = [];
+    setters['set' + name] = (value) => { sets[name].push(typeof value === 'function' ? value(undefined) : value); };
+  }
+  const actions = createActions({ api, state: {}, setters, t: STR.en, toast: () => {} });
+  const applying = actions.applyAuto({ kind: 'arm', intent: { armed: false }, base: { revision: 0, hash: 'before' } });
+  assert.deepEqual(sets.Busy, [true]);
+  await Promise.resolve();
+  assert.ok(calls.some((call) => call[0] === 'settings/apply'));
+  pending[0]({ after: { revision: 1, hash: 'after' }, config: { arm: { armed: false } }, reload: { revision: 1 } });
+  await applying;
+  assert.deepEqual(sets.Busy, [true, false]);
+  assert.equal(sets.ConfigInfo.at(-1).reload.revision, 1);
+});
+
 test('action controller reports failed requests and clears busy state', async () => {
   const sets = {};
   const setters = {};
