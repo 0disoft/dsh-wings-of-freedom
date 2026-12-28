@@ -20,7 +20,7 @@ const viewEndMarker = '    // </client-views>';
 export const CLIENT_MODEL_MODULES = ['client-i18n.js', 'client-api.js', 'client-selectors.js', 'client-actions.js'];
 /** Languages embedded in client.js; others are loaded from the host's /i18n route. */
 export const EMBEDDED_I18N_LANGS = ['en'];
-export const EMBEDDED_SCENE_LANGS = ['ko', 'en', 'zh'];
+export const EMBEDDED_SCENE_LANGS = [];
 export const CLIENT_VIEW_MODULES = ['client-views/shared.js', 'client-views/requests.js', 'client-views/control.js', 'client-views/research.js'];
 
 const stripModuleSyntax = (source) => source

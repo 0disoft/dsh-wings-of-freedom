@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { STR, SCENES } from '../lib/client-i18n.js';
 
-function bootClient({ language = 'en', responses = {}, document = undefined } = {}) {
+function bootClient({ language = 'en', responses = {}, document = undefined, timers = null } = {}) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let mod;
   const states = [];
@@ -20,6 +20,8 @@ function bootClient({ language = 'en', responses = {}, document = undefined } = 
   let dirty = false;
   const fetchCalls = [];
   const clipboard = [];
+  let timerSeq = 0;
+  const pendingTimers = [];
   async function mockFetch(url, options = {}) {
     fetchCalls.push({ url, options });
     if (String(url).endsWith('/panel.css')) return new Response('.wf{}', { status: 200, headers: { 'content-type': 'text/css' } });
@@ -149,8 +151,8 @@ function bootClient({ language = 'en', responses = {}, document = undefined } = 
     Request,
     URL,
     console,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
+    setTimeout: timers ? (fn, delay) => { const id = ++timerSeq; pendingTimers.push({ id, fn, delay: Number(delay) || 0, cleared: false }); return id } : () => 0,
+    clearTimeout: timers ? (id) => { const entry = pendingTimers.find((item) => item.id === id); if (entry) entry.cleared = true } : () => {},
     setInterval: () => 0,
     clearInterval: () => {},
   });
@@ -162,7 +164,14 @@ function bootClient({ language = 'en', responses = {}, document = undefined } = 
   });
   panel = mainRender().type;
   requestRender();
-  return { get tree() { return tree; }, requestRender, fetchCalls, clipboard };
+  return {
+    get tree() { return tree; }, requestRender, fetchCalls, clipboard,
+    runTimers(maxDelay = 1000) {
+      const due = pendingTimers.filter((item) => !item.cleared && item.delay <= maxDelay);
+      for (const item of due) { item.cleared = true; try { item.fn(); } catch { /* timer best effort */ } }
+      return due.length;
+    },
+  };
 }
 
 const walk = (node, out = []) => {
@@ -1106,6 +1115,52 @@ test('Control auto-saves preset text only when the editor loses focus', async ()
   assert.equal(body.intent.name, 'mine');
   assert.equal(body.intent.text, 'UPDATED');
   assert.equal(body.intent.mode, 'prepend');
+});
+
+test('Control auto-refreshes insights on entry and after config changes without manual buttons', async () => {
+  const autoIdle = { schema: 'wings-auto/v1', enabled: true, status: 'idle', runtimeConfirmed: false, lastTx: null, lastGood: null, undoAvailable: false, restoreAvailable: false, conflict: null, stopped: null, history: [] };
+  const reload = { revision: 0, configRevision: 5, configHash: 'base-hash', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const configValue = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload, auto: autoIdle };
+  const appliedResponse = { auto: { ...autoIdle, status: 'applied', runtimeConfirmed: true }, config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: { ...reload, revision: 1, configRevision: 6, configHash: 'next-hash' } };
+  const insights = {
+    schema: 'wings-insights/v1', generatedAt: '2026-12-28T00:00:01.000Z', plan: { policy: { strategy: 'portable' }, applied: [] }, simulation: {},
+    observability: { schema: 'wings-observability/v1', generatedAt: '2026-12-28T00:00:01.000Z', forecast: { costUsd: 1.25, tokens: { total: 100 }, burnRateUsdPerHour: 2.5 }, budgets: [], topScopes: [], slo: { status: 'ok' } },
+    limitProposals: [], alerts: [{ id: 'budget:a', level: 'warn', kind: 'budget', key: 'forecastSpend', value: 'a $9/10 (warn)' }], autoApplied: { updated: 0 },
+  };
+  const app = bootClient({ timers: [], responses: { config: configValue, insights, 'settings/apply': appliedResponse } });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.ok(app.runTimers(500) >= 1, 'insights debounce timer should be scheduled');
+  await flush(30);
+  app.requestRender();
+  const posts = () => app.fetchCalls.filter((call) => call.url.endsWith('/insights'));
+  assert.equal(posts().length, 1);
+  assert.equal(posts()[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(posts()[0].options.body), { scope: '' });
+  const summary = textOf(app.tree);
+  assert.ok(summary.includes('$1.25'));
+  assert.ok(summary.includes('$2.5/h'));
+  assert.ok(summary.includes('a $9/10 (warn)'));
+  assert.ok(!summary.includes('Load policy plan'));
+  assert.ok(!summary.includes('Simulate policy'));
+  assert.ok(!summary.includes('Load forecast'));
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const policySelect = walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'off'));
+  policySelect.props.onChange({ target: { value: 'off' } });
+  app.requestRender();
+  await flush(30);
+  app.requestRender();
+  assert.ok(app.runTimers(500) >= 1);
+  await flush(30);
+  app.requestRender();
+  assert.equal(posts().length, 2, 'a config change refreshes insights without a button');
 });
 
 test('language selector offers auto and six languages and loads translations on demand', async () => {

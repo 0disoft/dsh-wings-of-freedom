@@ -146,8 +146,18 @@ While recovery is stopped, every settings mutation is refused with
 known before/after state or the current config validates without a journal.
 The panel and package metadata support Korean, English, Simplified
 Chinese, Hindi, Spanish, and French. The English dictionary is embedded in
-`client.js`; other languages load from `GET .../api/v2/i18n?lang=<code>`. DSH
+`client.js`; other dictionaries and all scenario lists load from
+`GET .../api/v2/i18n?lang=<code>`. DSH
 `locale/*.json` files provide localized plugin titles and descriptions.
+
+`GET .../api/v2/insights` returns the current policy plan, simulation,
+observability, limit proposals, and alerts without writing. `POST
+.../api/v2/insights` recomputes them and applies only missing protection limits
+(`action: "tighten"`) through the settings coordinator; relaxations
+(`action: "relax"`) are proposals that require manual confirmation in Advanced
+settings. The Control tab refreshes insights automatically on entry, after
+config changes, and after observed events, keeps the last good result with an
+error when a refresh fails, and discards stale responses.
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`, `state`,

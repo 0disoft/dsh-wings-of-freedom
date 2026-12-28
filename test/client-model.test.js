@@ -386,3 +386,48 @@ test('action controller treats AbortError as cancellation without an error', asy
   assert.deepEqual(sets.Audit, []);
   assert.deepEqual(toasts, [STR.en.requestsCancelled]);
 });
+
+test('insights loader ignores stale responses and keeps last good data on failure', async () => {
+  const deferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+  const pending = [];
+  const calls = [];
+  const api = async (method, body, options) => {
+    calls.push({ method, body, options });
+    const gate = deferred();
+    pending.push(gate);
+    return gate.promise;
+  };
+  const sets = { PolicyPlan: [], PolicySimulation: [], Observability: [] };
+  const setters = {
+    setPolicyPlan: (value) => { sets.PolicyPlan.push(value); },
+    setPolicySimulation: (value) => { sets.PolicySimulation.push(value); },
+    setObservability: (value) => { sets.Observability.push(typeof value === 'function' ? value(sets.Observability.at(-1)) : value); },
+  };
+  const actions = createActions({ api, state: { auditScope: 'agent-a' }, setters, t: STR.en });
+  const first = actions.loadInsights({ scope: 'agent-a' });
+  const second = actions.loadInsights({ scope: 'agent-a' });
+  pending[0].resolve({ plan: { version: 1 }, simulation: { version: 1 }, observability: { forecast: { costUsd: 1 }, insights: null }, alerts: [] });
+  await first;
+  assert.equal(sets.PolicyPlan.length, 0, 'a superseded response must not overwrite newer data');
+  pending[1].resolve({ plan: { version: 2 }, simulation: { version: 2 }, observability: { forecast: { costUsd: 2 } }, limitProposals: [], alerts: [{ id: 'a', level: 'warn', key: 'forecastSpend', value: 'x' }] });
+  await second;
+  assert.equal(sets.PolicyPlan.at(-1).version, 2);
+  assert.equal(sets.PolicySimulation.at(-1).version, 2);
+  assert.equal(sets.Observability.at(-1).forecast.costUsd, 2);
+  assert.equal(sets.Observability.at(-1).insights.error, '');
+  assert.equal(sets.Observability.at(-1).insights.alerts.length, 1);
+  const third = actions.loadInsights({ scope: 'agent-a' });
+  pending[2].reject(new Error('insights failed'));
+  await third;
+  const last = sets.Observability.at(-1);
+  assert.equal(last.forecast.costUsd, 2, 'last good data is retained');
+  assert.equal(last.insights.error, 'insights failed');
+  assert.equal(sets.PolicyPlan.at(-1).version, 2);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[0].body, { scope: 'agent-a' });
+});
