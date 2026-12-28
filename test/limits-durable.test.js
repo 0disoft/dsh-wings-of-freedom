@@ -77,6 +77,14 @@ test('durable manager persists wings-limits/v2 state and exposes metadata while 
   assert.equal(disabled.statePath, null);
   await assert.rejects(fs.access(statePath(root, 'limits/memory-only.json')));
 
+  let ttlNow = 1_000_000;
+  const ttl = createLimitManager({ instance: 'memory-ttl', now: () => ttlNow, requestReservationTtlMs: 100 });
+  const ttlScope = makeScopeState('ttl-agent', { maxConcurrentRequests: 1 });
+  const stale = ttl.admitRequest({ scopeState: ttlScope });
+  assert.equal(stale.ok, true);
+  ttlNow += 500;
+  assert.equal(ttl.admitRequest({ scopeState: ttlScope }).ok, true);
+
   const weird = createLimitManager({ root, instance: '../escape/ id', now: () => now });
   assert.equal(path.dirname(weird.statePath), statePath(root, 'limits'));
   assert.match(path.basename(weird.statePath), /^\.\._escape__id-[0-9a-f]{12}\.json$/);
