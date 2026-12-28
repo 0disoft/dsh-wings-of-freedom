@@ -273,6 +273,31 @@ test('runtime admission returns 429 SCOPE_LIMIT with Retry-After, audit, and req
   await handle.dispose();
 });
 
+test('runtime releases a request reservation when response observation fails', async (t) => {
+  const root = await makeRoot(t);
+  let upstream = 0;
+  const host = {
+    fetch: async () => {
+      upstream += 1;
+      if (upstream === 1) {
+        const locked = new Response('data: held\n\n', {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+        locked.body.getReader();
+        return locked;
+      }
+      return jsonResponse();
+    },
+  };
+  const handle = attach(host, { root, audit: false, watch: false });
+  t.after(() => handle.dispose());
+  handle.setScope('agent', 'agent-a', { limits: { maxConcurrentRequests: 1 } });
+  await assert.rejects(() => sendChat(host, { 'x-deepseek-harness-agent-id': 'agent-a' }), /locked|read|body/i);
+  const next = await sendChat(host, { 'x-deepseek-harness-agent-id': 'agent-a' });
+  assert.equal(next.status, 200);
+});
+
 test('workspace limits apply across sessions and workspaces stay isolated', async (t) => {
   const root = await makeRoot(t);
   let upstream = 0;
