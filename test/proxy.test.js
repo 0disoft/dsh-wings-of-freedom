@@ -181,6 +181,37 @@ test('proxy ignores a client that disconnects during its request body', async (t
   });
 });
 
+test('proxy close force-closes active streams after the drain timeout', async (t) => {
+  let release;
+  const received = new Promise((resolve) => { release = resolve; });
+  const upstream = await upstreamServer((req, res) => {
+    req.resume();
+    release();
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: hold\n\n');
+  });
+  const proxy = createKernelProxy({ upstream: upstream.url, port: 0 });
+  await proxy.listen();
+  t.after(async () => {
+    await proxy.close().catch(() => {});
+    upstream.server.closeAllConnections?.();
+    upstream.server.close();
+  });
+  const abort = new AbortController();
+  const pending = fetch(`${proxy.address()}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+    signal: abort.signal,
+  }).catch(() => null);
+  await received;
+  const started = Date.now();
+  await proxy.close({ timeoutMs: 50 });
+  assert.ok(Date.now() - started < 1000, 'close must not wait for a stalled stream');
+  abort.abort();
+  await pending;
+});
+
 test('proxy stops retrying when the client disconnects during buffered escalation', async (t) => {
   let calls = 0;
   let firstSeen;
