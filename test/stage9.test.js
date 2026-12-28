@@ -18,6 +18,7 @@ import {
 import {
   buildOtlpPayload,
   budgetsFromLimitsView,
+  budgetsFromPlan,
   createOtlpExporter,
   collectObservability,
   renderObservabilityPrometheus,
@@ -202,6 +203,65 @@ test('forecast aggregates durable usage, budgets, trends, and SLOs', async (t) =
     budgets: [{ scope: 'agent-a', limitUsd: 1, windowSeconds: 3600 }],
   });
   assert.equal(undatedBudget[0].usedUsd, 0);
+});
+
+test('budget derivation maps runtime limits and plan scopes with deduplication and defaults', () => {
+  assert.deepEqual(budgetsFromLimitsView(null), []);
+  assert.deepEqual(budgetsFromLimitsView({ resolved: {}, configured: [] }), []);
+  const budgets = budgetsFromLimitsView({
+    resolved: {
+      scopes: [
+        {
+          key: 'agent-a', level: 'agent', id: 'a', matchedId: 'a',
+          limits: { maxCostUsdPerWindow: '0.5', windowSeconds: 120 },
+          usage: { cost: { used: 0.125, resetsAt: '2026-12-30T00:00:00.000Z' } },
+        },
+        { key: 'agent-skip', level: 'agent', id: 'skip', limits: { requestsPerMinute: 10 } },
+      ],
+    },
+    configured: [
+      {
+        level: 'agent', id: 'a', auditId: 'agent-a',
+        limits: { maxCostUsdPerWindow: 0.5, windowSeconds: 120 },
+        usage: { cost: { used: 999 } },
+      },
+      {
+        level: 'agent', id: 'b', auditId: 'agent-b',
+        limits: { maxCostUsdPerWindow: 1.25, windowSeconds: 0 },
+        usage: { cost: { used: '0.25', resetsAt: '2026-12-31T00:00:00.000Z' } },
+      },
+      { level: 'instance', id: 'default', limits: { maxCostUsdPerWindow: 'bad' } },
+      {
+        level: 'agent', id: 'c',
+        limits: { maxCostUsdPerWindow: 2 },
+        usage: { cost: { used: 'not-a-number' } },
+      },
+    ],
+  });
+  assert.deepEqual(budgets, [
+    {
+      scope: 'agent-a', scopeLevel: 'agent', scopeId: 'a', limitUsd: 0.5, windowSeconds: 120,
+      usedUsd: 0.125, resetsAt: '2026-12-30T00:00:00.000Z',
+    },
+    {
+      scope: 'agent-b', scopeLevel: 'agent', scopeId: 'b', limitUsd: 1.25, windowSeconds: 60,
+      usedUsd: 0.25, resetsAt: '2026-12-31T00:00:00.000Z',
+    },
+    { scope: 'agent:c', scopeLevel: 'agent', scopeId: 'c', limitUsd: 2, windowSeconds: 60 },
+  ]);
+
+  assert.deepEqual(budgetsFromPlan(null), []);
+  assert.deepEqual(budgetsFromPlan({
+    limitScopes: [
+      { key: 'agent-a', level: 'agent', matchedId: 'a', limits: { maxCostUsdPerWindow: 0.5, windowSeconds: 600 } },
+      { key: 'agent-b', level: 'agent', id: 'b', limits: { maxCostUsdPerWindow: '2', windowSeconds: 0 } },
+      { key: 'agent-no-cost', limits: { requestsPerMinute: 5 } },
+      { key: 'agent-bad-cost', limits: { maxCostUsdPerWindow: 'oops' } },
+    ],
+  }), [
+    { scope: 'agent-a', scopeLevel: 'agent', scopeId: 'a', limitUsd: 0.5, windowSeconds: 600 },
+    { scope: 'agent-b', scopeLevel: 'agent', scopeId: 'b', limitUsd: 2, windowSeconds: 60 },
+  ]);
 });
 
 test('runtime cost budgets enforce 402/429 policy, charge usage, and expose observability', async (t) => {
