@@ -264,6 +264,36 @@ test('budget derivation maps runtime limits and plan scopes with deduplication a
   ]);
 });
 
+test('loadUsageEvents reads the event-log tail while preserving window and limit filtering', async (t) => {
+  const root = await tmp('wings-stage9-tail-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const now = Date.parse('2026-12-30T00:00:00.000Z');
+  const logFile = path.join(root, 'store/v2/state/events/default.events.jsonl');
+  await fs.mkdir(path.dirname(logFile), { recursive: true });
+  const oldAt = new Date(now - 2 * 24 * 3600 * 1000).toISOString();
+  const lines = [];
+  for (let index = 0; index < 1500; index += 1) {
+    lines.push(JSON.stringify({ seq: index + 1, type: 'response.completed', at: oldAt, data: { pad: 'x'.repeat(120) } }));
+  }
+  lines.push('{not-json');
+  lines.push('');
+  const recent = [
+    { seq: 2001, type: 'response.completed', at: new Date(now - 30 * 60 * 1000).toISOString() },
+    { seq: 2002, type: 'response.completed' },
+    { seq: 2003, type: 'response.completed', at: new Date(now - 10 * 60 * 1000).toISOString() },
+    { seq: 2004, type: 'retry', at: new Date(now - 20 * 60 * 1000).toISOString() },
+    { seq: 2005, type: 'response.completed', at: new Date(now - 5 * 60 * 1000).toISOString() },
+  ];
+  for (const event of recent) lines.push(JSON.stringify(event));
+  const text = lines.join('\n') + '\n';
+  assert.ok(Buffer.byteLength(text) > 64 * 1024);
+  await fs.writeFile(logFile, text);
+  const all = loadUsageEvents({ root, instance: 'default', limit: 5000, windowMs: 3600000, now });
+  assert.deepEqual(all.map((event) => event.seq), [2001, 2002, 2003, 2004, 2005]);
+  const tail = loadUsageEvents({ root, instance: 'default', limit: 3, windowMs: 3600000, now });
+  assert.deepEqual(tail.map((event) => event.seq), [2003, 2004, 2005]);
+});
+
 test('runtime cost budgets enforce 402/429 policy, charge usage, and expose observability', async (t) => {
   const root = await makeRoot(t, 'wings-stage9-budget-', {
     rates: { input: 1, cached: 0, output: 1 },
