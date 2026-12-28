@@ -328,6 +328,29 @@ test('provider-reported cost wins over rates and rate estimates stay marked', ()
   assert.equal(partial.burnRateUsdPerHour, 2);
 });
 
+test('forecast budgets match by scope or context without double-counting events', () => {
+  const now = Date.parse('2026-12-27T12:00:00.000Z');
+  const at = new Date(now - 60000).toISOString();
+  const events = [
+    { type: 'response.completed', at, scope: 'agent-a', context: { agent: 'a' }, data: { usage: { input: 10, cached: 0, output: 5, total: 15, cost: 1 } } },
+    { type: 'response.completed', at, scope: 'host', context: { agent: 'a' }, data: { usage: { input: 10, cached: 0, output: 5, total: 15, cost: 2 } } },
+    { type: 'retry', at, data: { usage: { input: 10, cached: 0, output: 5, total: 15, cost: 10 } } },
+    { type: 'response.completed', data: { usage: { input: 10, cached: 0, output: 5, total: 15, cost: 10 } } },
+  ];
+  const out = forecastBudgets({
+    events,
+    budgets: [
+      { scope: 'agent-a', scopeLevel: 'agent', scopeId: 'a', limitUsd: 10, windowSeconds: 3600 },
+      { scope: 'other', scopeLevel: 'agent', scopeId: 'a', limitUsd: 10, windowSeconds: 3600 },
+    ],
+    now,
+    windowMs: 3600 * 1000,
+  });
+  assert.deepEqual(out.map((budget) => budget.matchedRequests), [2, 2]);
+  assert.deepEqual(out.map((budget) => budget.usedUsd), [3, 3]);
+  assert.deepEqual(out.map((budget) => budget.tokens), [30, 30]);
+});
+
 test('sqlite state backend serializes concurrent process writes', { skip: !SQLITE.available }, async (t) => {
   const root = await makeRoot(t, 'wings-stage10-sqlite-concurrent-');
   setStateBackend(root, 'sqlite');
