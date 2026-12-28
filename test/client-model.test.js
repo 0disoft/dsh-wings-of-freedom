@@ -364,6 +364,50 @@ test('auto apply holds the busy flag until the queued request settles', async ()
   assert.equal(sets.ConfigInfo.at(-1).reload.revision, 1);
 });
 
+test('stale audit and job list responses from another instance are ignored', async () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((res) => { resolve = res; });
+    return { promise, resolve };
+  };
+  const firstAudit = deferred();
+  const secondAudit = deferred();
+  const firstJobs = deferred();
+  const secondJobs = deferred();
+  let auditCalls = 0;
+  let jobCalls = 0;
+  const api = async (path) => {
+    if (String(path).startsWith('audit')) return (++auditCalls === 1 ? firstAudit : secondAudit).promise;
+    if (String(path).startsWith('jobs')) return (++jobCalls === 1 ? firstJobs : secondJobs).promise;
+    return null;
+  };
+  const state = { instanceId: 'default', jobs: [] };
+  const sets = {};
+  const setters = {};
+  for (const name of ['Audit', 'Jobs', 'JobsTotal', 'JobsNextOffset', 'Busy', 'Err']) {
+    sets[name] = [];
+    setters['set' + name] = (value) => { sets[name].push(value); };
+  }
+  const actions = createActions({ api, state, setters, t: STR.en });
+  const staleAudit = actions.loadAudit(0);
+  state.instanceId = 'alpha';
+  const currentAudit = actions.loadAudit(0);
+  secondAudit.resolve({ items: [{ requestId: 'alpha' }] });
+  await currentAudit;
+  firstAudit.resolve({ items: [{ requestId: 'default' }] });
+  await staleAudit;
+  assert.deepEqual(sets.Audit.at(-1).items.map((item) => item.requestId), ['alpha']);
+  const staleJobs = actions.loadJobs(0);
+  state.instanceId = 'default';
+  const currentJobs = actions.loadJobs(0);
+  secondJobs.resolve({ jobs: [{ id: 'current' }], total: 1, nextOffset: null });
+  await currentJobs;
+  firstJobs.resolve({ jobs: [{ id: 'stale' }], total: 99, nextOffset: 5 });
+  await staleJobs;
+  assert.deepEqual(sets.Jobs.at(-1).map((job) => job.id), ['current']);
+  assert.equal(sets.JobsTotal.at(-1), 1);
+});
+
 test('action controller reports failed requests and clears busy state', async () => {
   const sets = {};
   const setters = {};

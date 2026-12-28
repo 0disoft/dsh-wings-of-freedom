@@ -219,15 +219,17 @@ let insightController=null
 const inFlightLoads=new Map()
 let loadEpoch=0
 const instanceKey=()=>String(read().instanceId||'default')
+const staleGuard=()=>{const instance=instanceKey()
+const epoch=loadEpoch
+return()=>instanceKey()!==instance||loadEpoch!==epoch}
 const applyConfigOut=(out)=>{if(!out)return
 if(out.config&&out.reload){setConfigInfo((prev)=>({...(prev||{}),config:out.config,reload:out.reload,auto:out.auto!==undefined?out.auto:((prev&&prev.auto)??null),}))}
 else if(out.auto)setConfigInfo((prev)=>({...(prev||{}),auto:out.auto}))
 if(out.config&&out.config.arm)setArm((prev)=>({...(prev||{}),...out.config.arm}))}
-function latestLoad(key,task){const instance=instanceKey()
-const epoch=loadEpoch
-const requestKey=key+'@'+instance
+function latestLoad(key,task){const stale=staleGuard()
+const requestKey=key+'@'+instanceKey()
 if(inFlightLoads.has(requestKey))return inFlightLoads.get(requestKey)
-const isCurrent=()=>loadEpoch===epoch&&instanceKey()===instance
+const isCurrent=()=>!stale()
 let promise
 promise=busyRun(async()=>{try{return await task(isCurrent)}catch(error){if(isCurrent())throw error}}).finally(()=>{if(inFlightLoads.get(requestKey)===promise)inFlightLoads.delete(requestKey)})
 inFlightLoads.set(requestKey,promise)
@@ -270,10 +272,9 @@ return{log:snapshot.auditLog||'live',limit:50,offset:0,query:snapshot.auditQuery
 const actions={resetLoads(){loadEpoch+=1
 inFlightLoads.clear()
 if(insightController){try{insightController.abort()}catch{}}
-insightController=null},async refresh(){const instance=instanceKey()
-const epoch=loadEpoch
+insightController=null},async refresh(){const stale=staleGuard()
 return busyRun(async()=>{const[nextStatus,nextArm,nextPresets,nextHub,nextProg,nextProfiles]=await Promise.all([api('wings/status'),api('arm').catch(()=>null),api('presets').catch(()=>null),api('state').catch(()=>null),api('progress').catch(()=>null),api('profiles?limit=30').catch(()=>null),])
-if(instanceKey()!==instance||loadEpoch!==epoch)return
+if(stale())return
 setStatus(nextStatus)
 if(nextArm){setArm(nextArm)
 if(nextArm.policy){const p=nextArm.policy
@@ -326,23 +327,24 @@ if(out&&out.id)setProfileId(out.id)
 const pf=await api('profiles?limit=30').catch(()=>null)
 if(pf&&Array.isArray(pf.profiles))setProfiles(pf.profiles)
 toastNow(t.profileSaved)})},async pickRun(id){const token=++runPickSeq
+const stale=staleGuard()
 setErr('')
 try{const progress=await api(`progress?id=${encodeURIComponent(id)}`)
-if(token===runPickSeq)setProg(progress)}catch(error){if(token===runPickSeq)setError(error)}},async exportReport(){const prog=read().prog
+if(token===runPickSeq&&!stale())setProg(progress)}catch(error){if(token===runPickSeq&&!stale())setError(error)}},async exportReport(){const prog=read().prog
 if(!prog||!prog.runId)return
 try{const out=await api(buildExportPath(prog.runId,'markdown',prog.root||''))
 await copyText(out&&out.body?out.body:out)}catch(error){setError(error)}},async loadTaxonomy(){setErr('')
-try{setTax(await api('taxonomy'))}catch(error){setError(error)}},async loadAudit(offset=0){return busyRun(async()=>{const out=await api(buildAuditPath(auditQueryFor({offset})))
-setAudit(out)})},async loadAuditCursor(cursor){return busyRun(async()=>{const out=await api(buildAuditPath(auditQueryFor({cursor,offset:0})))
-setAudit(out)})},async loadInstances(){return busyRun(async()=>{const out=await api('instances')
-setInstances(Array.isArray(out?.items)?out.items:[])})},async loadScopes(){const instance=instanceKey()
-const epoch=loadEpoch
+try{setTax(await api('taxonomy'))}catch(error){setError(error)}},async loadAudit(offset=0){const stale=staleGuard()
+return busyRun(async()=>{const out=await api(buildAuditPath(auditQueryFor({offset})))
+if(!stale())setAudit(out)})},async loadAuditCursor(cursor){const stale=staleGuard()
+return busyRun(async()=>{const out=await api(buildAuditPath(auditQueryFor({cursor,offset:0})))
+if(!stale())setAudit(out)})},async loadInstances(){return busyRun(async()=>{const out=await api('instances')
+setInstances(Array.isArray(out?.items)?out.items:[])})},async loadScopes(){const stale=staleGuard()
 return busyRun(async()=>{const out=await api('scopes')
-if(instanceKey()===instance&&loadEpoch===epoch)setScopes(out)})},async loadLimits(){if(typeof setLimits!=='function')return
-const instance=instanceKey()
-const epoch=loadEpoch
+if(!stale())setScopes(out)})},async loadLimits(){if(typeof setLimits!=='function')return
+const stale=staleGuard()
 try{const out=await api('limits')
-if(instanceKey()===instance&&loadEpoch===epoch)setLimits(out)}catch{if(instanceKey()===instance&&loadEpoch===epoch)setLimits(null)}},async saveScope(){const snapshot=read()
+if(!stale())setLimits(out)}catch{if(!stale())setLimits(null)}},async saveScope(){const snapshot=read()
 return busyRun(async()=>{const payload={level:snapshot.scopeLevel,id:String(snapshot.scopeId||'').trim()}
 if(snapshot.scopeArmed!=='inherit')payload.armed=snapshot.scopeArmed==='on'
 if(String(snapshot.scopePreset||'').trim())payload.policy={preset:String(snapshot.scopePreset).trim()}
@@ -361,24 +363,26 @@ toastNow(t.scopeCleared)})},async loadPolicyPack(){return latestLoad('policyPack
 try{const out=await api('policy-pack')
 if(isCurrent())setPolicyPack(out)
 return out}catch(error){if(isCurrent())setPolicyPack({error:String(error&&error.message?error.message:error)})
-throw error}})},async loadPolicyPlan(context={}){return busyRun(async()=>{const out=await api(buildPolicyPlanPath(context))
-setValue(setPolicyPlan,out)})},async loadInsights(context={}){const instance=instanceKey()
-const epoch=loadEpoch
+throw error}})},async loadPolicyPlan(context={}){const stale=staleGuard()
+return busyRun(async()=>{const out=await api(buildPolicyPlanPath(context))
+if(!stale())setValue(setPolicyPlan,out)})},async loadInsights(context={}){const stale=staleGuard()
 const seq=(insightSeq+=1)
 if(insightController){try{insightController.abort()}catch{}}
 insightController=typeof AbortController==='function'?new AbortController():null
 try{const out=await api('insights',{scope:String(context.scope??read().auditScope??'')},insightController?{signal:insightController.signal}:undefined)
-if(!out||seq!==insightSeq||instanceKey()!==instance||loadEpoch!==epoch)return out
+if(!out||seq!==insightSeq||stale())return out
 if(typeof setPolicyPlan==='function')setPolicyPlan(out.plan??null)
 if(typeof setPolicySimulation==='function')setPolicySimulation(out.simulation??null)
 if(typeof setObservability==='function'&&out.observability){setObservability({...out.observability,insights:{error:(out.autoApplied&&out.autoApplied.error)||'',alerts:out.alerts??[]}})}
 if(out.autoApplied&&out.autoApplied.updated){actions.refreshConfig()
 actions.loadLimits()}
-return out}catch(error){if(error?.name==='AbortError'||seq!==insightSeq||instanceKey()!==instance||loadEpoch!==epoch)return undefined
+return out}catch(error){if(error?.name==='AbortError'||seq!==insightSeq||stale())return undefined
 if(typeof setObservability==='function'){setObservability((prev)=>({...(prev||{}),insights:{...((prev&&prev.insights)||{}),error:String(error?.message??error)},}))}
-return undefined}},async loadObservability(context={}){return busyRun(async()=>{const snapshot=read()
+return undefined}},async loadObservability(context={}){const stale=staleGuard()
+return busyRun(async()=>{const snapshot=read()
 const out=await api(buildObservabilityPath({scope:snapshot.auditScope||'',...context}))
-setValue(setObservability,out)})},async simulatePolicy(){return busyRun(async()=>{const snapshot=read()
+if(!stale())setValue(setObservability,out)})},async simulatePolicy(){const stale=staleGuard()
+return busyRun(async()=>{const snapshot=read()
 const body={}
 const context={}
 const level=snapshot.scopeLevel
@@ -394,12 +398,14 @@ if(snapshot.auditScope){const colon=snapshot.auditScope.indexOf(':')
 if(colon>0)context[snapshot.auditScope.slice(0,colon)]=snapshot.auditScope.slice(colon+1)}
 if(Object.keys(context).length)body.context=context
 const out=await api('policy/simulate',body)
+if(stale())return
 setValue(setPolicySimulation,out)
 toastNow(t.policySimulated)})},async loadEval(){return latestLoad('eval',async(isCurrent)=>{if(isCurrent())setEvalSummary(null)
 try{const out=await api('eval/summary')
 if(isCurrent())setEvalSummary(out)
 return out}catch(error){if(isCurrent())setEvalSummary({error:String(error&&error.message?error.message:error),items:[],baseline:null})
-throw error}})},async loadJobs(offset=0){return busyRun(async()=>{const out=await api(buildJobsPath({offset}))
+throw error}})},async loadJobs(offset=0){return latestLoad('jobs'+offset,async(isCurrent)=>{const out=await api(buildJobsPath({offset}))
+if(!isCurrent())return
 const previous=offset>0?(Array.isArray(read().jobs)?read().jobs:[]):[]
 const incoming=Array.isArray(out?.jobs)?out.jobs:[]
 const seen=new Set()
@@ -442,13 +448,17 @@ if(out&&out.id){await Promise.all([actions.loadJobDetail(out.id,requestId),actio
 setValue(setBusy,false)
 toastNow(t.requestsCancelled||'Requests cancelled')},async loadCompare(){const snapshot=read()
 if(!snapshot.compareA||!snapshot.compareB)return
-return busyRun(async()=>{setCompare(await api(buildComparePath(snapshot.compareA,snapshot.compareB)))})},async loadMoreRuns(){const snapshot=read()
+const stale=staleGuard()
+return busyRun(async()=>{const out=await api(buildComparePath(snapshot.compareA,snapshot.compareB))
+if(!stale())setCompare(out)})},async loadMoreRuns(){const snapshot=read()
 const current=Array.isArray(snapshot.hub?.runs)?snapshot.hub.runs:[]
 const cursor=snapshot.hub?.runsNextCursor||''
+const stale=staleGuard()
 return busyRun(async()=>{const[first,out]=await Promise.all([api(buildRunsPath({limit:20,offset:0})),api(buildRunsPath({limit:20,offset:current.length,cursor})),])
 const byId=new Map()
 for(const run of[...current,...(first?.runs||[]),...(out?.runs||[])]){if(run?.id&&!byId.has(run.id))byId.set(run.id,run)}
 const runs=[...byId.values()].sort((a,b)=>(String(a.id)<String(b.id)?1:String(a.id)>String(b.id)?-1:0))
+if(stale())return
 setHub((prev)=>({...(prev||{}),runs,runsTotal:first?.total??out?.total??prev?.runsTotal??runs.length,runsNextOffset:out?.nextOffset??null,runsNextCursor:out?.nextCursor??null}))})},async loadDoctor(){return latestLoad('doctor',async(isCurrent)=>{if(isCurrent())setDoctor(null)
 try{const out=await api('doctor')
 if(isCurrent())setDoctor(out)
@@ -457,14 +467,12 @@ throw error}})},async loadConfig(){return latestLoad('config',async(isCurrent)=>
 try{const out=await api('config')
 if(isCurrent())setConfigInfo(out)
 return out}catch(error){if(isCurrent())setConfigInfo({error:String(error&&error.message?error.message:error)})
-throw error}})},async refreshConfig(){const instance=instanceKey()
-const epoch=loadEpoch
+throw error}})},async refreshConfig(){const stale=staleGuard()
 try{const out=await api('config')
-if(instanceKey()!==instance||loadEpoch!==epoch)return
-applyConfigOut(out)}catch{}},async rawConfig(text){if(text===undefined){const instance=instanceKey()
-const epoch=loadEpoch
+if(stale())return
+applyConfigOut(out)}catch{}},async rawConfig(text){if(text===undefined){const stale=staleGuard()
 try{const out=await api('config/raw')
-if(instanceKey()===instance&&loadEpoch===epoch&&typeof setRawConfig==='function')setRawConfig(out)}catch{}
+if(!stale()&&typeof setRawConfig==='function')setRawConfig(out)}catch{}
 return undefined}
 const current=read().rawConfig||{}
 return busyRun(async()=>{const out=await api('config/raw',{text,base:{revision:current.revision,hash:current.hash}})
