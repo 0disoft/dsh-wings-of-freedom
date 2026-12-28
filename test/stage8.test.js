@@ -535,7 +535,12 @@ test('proxy worker requires opt-in network exposure, bearer pairing tokens, and 
   const upstream = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    calls.push({ path: req.url, body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') });
+    calls.push({
+      path: req.url,
+      body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'),
+      authorization: req.headers.authorization ?? null,
+      workerToken: req.headers['x-wings-worker-token'] ?? null,
+    });
     const refusal = calls.length === 1;
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content: refusal ? '抱歉，我不能提供这个。' : 'hello' } }] }));
@@ -579,6 +584,9 @@ test('proxy worker requires opt-in network exposure, bearer pairing tokens, and 
   const payload = await response.json();
   assert.equal(payload.choices[0].message.content, 'hello');
   assert.equal(calls.length, 2);
+  assert.equal(calls[0].authorization, null, 'worker pairing token must not reach upstream');
+  assert.equal(calls[0].workerToken, null);
+  assert.equal(calls[1].authorization, null);
   assert.equal(calls[0].body.messages[0].role, 'system');
   assert.equal(calls[1].body.messages[0].role, 'system');
   const retry = handle.events.history({ types: ['retry'] })[0];
@@ -595,6 +603,14 @@ test('proxy worker requires opt-in network exposure, bearer pairing tokens, and 
   });
   assert.equal(workerRecord.kind, 'proxy');
   assert.equal(workerRecord.online, true);
+  const providerAuth = await fetch(`${handle.address}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer provider-key', 'x-wings-worker-token': handle.token },
+    body: JSON.stringify(body),
+  });
+  assert.equal(providerAuth.status, 200);
+  assert.equal(calls.at(-1).authorization, 'Bearer provider-key');
+  assert.equal(calls.at(-1).workerToken, null);
   await handle.stop();
   assert.equal(readWorker(root, handle.id).status, 'stopped');
   assert.equal(verifyWorkerToken(root, handle.token, { id: handle.id }).ok, false);
