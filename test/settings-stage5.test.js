@@ -242,7 +242,6 @@ test('protection comparison accounts for inherited limits and avoids new-scope f
   const scopeAfter = { gate: { summary: {} }, policyPack: { limits: {} }, scopes: { levels: { agent: { team: { armed: false, policy: { preset: 'review' }, limits: { requestsPerMinute: 10 } } } } } };
   const scopeCodes = protectionViolations(scopeBefore, scopeAfter).map((item) => item.code);
   assert.ok(scopeCodes.includes('scope-armed-weakened'));
-  assert.ok(scopeCodes.includes('scope-policy-changed'));
   const nullLimitBefore = { gate: { summary: {} }, policyPack: { limits: { maxConcurrentRequests: 1, windowSeconds: 300 } }, scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10 } } } } } };
   const nullLimitAfter = { gate: { summary: {} }, policyPack: { limits: { maxConcurrentRequests: 1, windowSeconds: 300 } }, scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10, maxConcurrentRequests: null, windowSeconds: null } } } } } };
   const nullViolations = protectionViolations(nullLimitBefore, nullLimitAfter).map((item) => item.path);
@@ -253,6 +252,21 @@ test('protection comparison accounts for inherited limits and avoids new-scope f
 function limitingPack() {
   return { limits: { maxConcurrentRequests: 1 } };
 }
+
+test('auto-applying a scope policy preset is not rejected as protection weakening', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const base = bearer(root);
+  const applied = await routeCall(root, 'POST', '/settings/apply', {
+    kind: 'scope',
+    intent: { action: 'set', level: 'agent', id: 'team-a', patch: { policy: { preset: 'review' }, limits: { requestsPerMinute: 10 } } },
+    base,
+  });
+  assert.equal(applied.status, 200, applied.body);
+  const saved = readWingsConfig(root).config;
+  assert.equal(saved.scopes.levels.agent['team-a'].policy.preset, 'review');
+  assert.equal(saved.scopes.levels.agent['team-a'].limits.requestsPerMinute, 10);
+});
 
 test('corrupt settings state and journal stop mutations until explicit recovery', async (t) => {
   const root = await makeRoot();
