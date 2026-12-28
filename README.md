@@ -119,6 +119,22 @@ go through the serialized transaction coordinator in `lib/settings-apply.js`:
 `POST .../api/v2/settings/undo`, `POST .../api/v2/settings/restore`, and
 `POST .../api/v2/settings/auto` provide auto-save, conflict, undo, restore,
 and runtime-confirmation status while retaining the manual Advanced controls.
+`POST .../api/v2/settings/defaults` fills only absent default fields and
+`POST .../api/v2/settings/policy-pack` validates and applies an automatic
+pack selection. Default filling also runs atomically inside settings
+transactions; repeated defaults are no-ops and startup reads never write.
+Per-field `default`/`user`/`auto` provenance is stored in
+`wings-auto.json`; present legacy fields are user intent and explicit
+deletions are not resurrected. Automatic changes that weaken gate protection,
+endpoint reachability, or limits fail with `PROTECTION_WEAKENED`; system
+changes that would alter user-owned effective settings fail with
+`USER_SETTING_PRESERVED`. Explicit manual Advanced applies remain available.
+Automatic watch reloads reject weakening policy-pack changes and keep the last
+safe runtime snapshot. Policy locks are renewed only for a validated automatic
+pack transition from an already verified lock; pre-existing drift is never
+silently rebaselined. Domain preset routing stays deterministic
+(technical/general → universal, adult/creative → creative, unknown →
+universal), while explicit preset choices and `presetPinned` win.
 While recovery is stopped, every settings mutation is refused with
 `RECOVERY_STOPPED`; `POST .../api/v2/settings/recover` with
 `{"confirm":true}` clears the stop only after every journal file matches a
