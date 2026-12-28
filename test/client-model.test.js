@@ -149,6 +149,7 @@ test('pagination and audit filtering handle large and malformed rows', () => {
   assert.equal(progressPercent({ status: 'stopped', generations: 3, history: [{}] }), 33);
   assert.equal(progressPercent({ status: 'error', generations: 3, history: [{}] }), 33);
   assert.equal(progressPercent({ status: 'stopped', generations: 3, history: [] }), 0);
+  assert.equal(progressPercent({ status: 'queued', generations: 3, history: [] }), 0);
   assert.equal(progressPercent({ status: 'archived', generations: 3, history: [{}] }), 100);
 });
 

@@ -153,8 +153,8 @@ function bootClient({ language = 'en', responses = {}, document = undefined, tim
     console,
     setTimeout: timers ? (fn, delay) => { const id = ++timerSeq; pendingTimers.push({ id, fn, delay: Number(delay) || 0, cleared: false }); return id } : () => 0,
     clearTimeout: timers ? (id) => { const entry = pendingTimers.find((item) => item.id === id); if (entry) entry.cleared = true } : () => {},
-    setInterval: () => 0,
-    clearInterval: () => {},
+    setInterval: timers ? (fn, delay) => { const id = ++timerSeq; pendingTimers.push({ id, fn, delay: Number(delay) || 0, cleared: false, interval: true }); return id } : () => 0,
+    clearInterval: timers ? (id) => { const entry = pendingTimers.find((item) => item.id === id); if (entry) entry.cleared = true } : () => {},
   });
   let mainRender = null;
   const slots = { register: (desc, render) => { if (desc.name === 'main') mainRender = render; return () => {}; } };
@@ -168,7 +168,7 @@ function bootClient({ language = 'en', responses = {}, document = undefined, tim
     get tree() { return tree; }, requestRender, fetchCalls, clipboard,
     runTimers(maxDelay = 1000) {
       const due = pendingTimers.filter((item) => !item.cleared && item.delay <= maxDelay);
-      for (const item of due) { item.cleared = true; try { item.fn(); } catch { /* timer best effort */ } }
+      for (const item of due) { if (!item.interval) item.cleared = true; try { item.fn(); } catch { /* timer best effort */ } }
       return due.length;
     },
   };
@@ -273,6 +273,38 @@ test('Research tab compares two archived runs', async () => {
   assert.match(text, /\+2/);
   assert.match(text, /-40/);
   assert.ok(app.fetchCalls.some((call) => call.url.includes('/runs/compare?a=run-a&b=run-b')));
+});
+
+test('queued research runs stay active and poll for progress', async () => {
+  const queued = { runId: 'run-queued', status: 'queued', generations: 3, history: [], targetCalls: 0 };
+  let progressValue = null;
+  const app = bootClient({
+    timers: [],
+    responses: {
+      run: () => queued,
+      progress: () => progressValue,
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Research').props.onClick();
+  app.requestRender();
+  const target = walk(app.tree).find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Goal');
+  target.props.onChange({ target: { value: 'queued run goal' } });
+  app.requestRender();
+  progressValue = queued;
+  await button('Run').props.onClick();
+  await flush(20);
+  app.requestRender();
+  const bar = walk(app.tree).find((node) => node.props && node.props.role === 'progressbar');
+  assert.equal(bar.props['aria-valuenow'], 0, 'queued runs have not completed generations');
+  assert.equal(button('Run').props.disabled, true);
+  assert.equal(button('Stop').props.disabled, false);
+  const before = app.fetchCalls.filter((call) => call.url.includes('/progress')).length;
+  assert.ok(app.runTimers(2000) >= 1, 'queued runs should schedule progress polling');
+  await flush(20);
+  assert.ok(app.fetchCalls.filter((call) => call.url.includes('/progress')).length > before);
 });
 
 test('Control tab shows onboarding steps and model probe feedback', async () => {
