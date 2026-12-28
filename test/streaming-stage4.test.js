@@ -254,6 +254,57 @@ test('draftResponse retries bounded refusals and replays accepted bytes exactly'
   assert.equal(normalizeStreamConfig({ mode: 'pass-through', retryMode: 'draft-buffer' }).retryMode, 'pass-through');
 });
 
+test('draftResponse replays and streams non-SSE bodies with error and cancellation propagation', async () => {
+  const adapter = getProtocolAdapter('openai');
+  let limitController;
+  const limitedStream = new ReadableStream({ start(controller) { limitController = controller; } });
+  const limitedPromise = draftResponse(new Response(limitedStream, { headers: { 'content-type': 'application/json' } }), adapter, {
+    canRetry: true, maxDraftBytes: 4, firstTokenTimeoutMs: 500,
+  });
+  limitController.enqueue(encoder.encode('{"a":1}'));
+  const limited = await limitedPromise;
+  assert.equal(limited.retry, false);
+  assert.equal(limited.decision, 'limit');
+  limitController.enqueue(encoder.encode('{"b":2}'));
+  limitController.close();
+  assert.equal(await limited.response.text(), '{"a":1}{"b":2}');
+
+  let errorController;
+  const errorStream = new ReadableStream({ start(controller) { errorController = controller; } });
+  const timedOut = await draftResponse(new Response(errorStream, { headers: { 'content-type': 'text/plain' } }), adapter, {
+    canRetry: true, maxDraftBytes: 1024, firstTokenTimeoutMs: 20,
+  });
+  assert.equal(timedOut.decision, 'timeout');
+  const failedRead = timedOut.response.text();
+  errorController.error(new Error('upstream reset'));
+  await assert.rejects(failedRead, /upstream reset/);
+
+  let cancelSeen = false;
+  const cancelStream = new ReadableStream({
+    start() {},
+    cancel() { cancelSeen = true; },
+  });
+  const cancelled = await draftResponse(new Response(cancelStream, { headers: { 'content-type': 'text/plain' } }), adapter, {
+    canRetry: true, maxDraftBytes: 1024, firstTokenTimeoutMs: 20,
+  });
+  await cancelled.response.body.cancel('stop');
+  await waitFor(() => cancelSeen);
+
+  const abort = new AbortController();
+  let abortSeen = false;
+  const abortStream = new ReadableStream({
+    start() {},
+    cancel() { abortSeen = true; },
+  });
+  const abortable = await draftResponse(new Response(abortStream, { headers: { 'content-type': 'text/plain' } }), adapter, {
+    canRetry: true, maxDraftBytes: 1024, firstTokenTimeoutMs: 20, signal: abort.signal,
+  });
+  const abortedRead = abortable.response.text();
+  abort.abort();
+  await assert.rejects(abortedRead, (error) => error?.name === 'AbortError');
+  await waitFor(() => abortSeen);
+});
+
 test('host streaming is pass-through by default and retries refusals with stream.retryMode', async (t) => {
   const root = await tmp('wings-stream-host-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
