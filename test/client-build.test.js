@@ -48,6 +48,17 @@ test('client.js embeds the statically resolved lib/client-views bundle', async (
   }
 });
 
+test('package exports six localized metadata files', async () => {
+  const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.exports['./locale/*.json'], './locale/*.json');
+  assert.ok(pkg.files.includes('locale/*.json'));
+  for (const lang of ['en', 'ko', 'zh', 'hi', 'es', 'fr']) {
+    const doc = JSON.parse(await fs.readFile(path.join(root, 'locale', lang + '.json'), 'utf8'));
+    assert.equal(doc.meta.title, 'Wings of Freedom');
+    assert.ok(doc.meta.description.length > 10, lang + ' description is missing');
+  }
+});
+
 test('client.js retains accessible labels and toast alerts', async () => {
   const source = await fs.readFile(path.join(root, 'client.js'), 'utf8');
   assert.match(source, /aria-label/);

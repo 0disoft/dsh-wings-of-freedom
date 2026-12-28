@@ -160,6 +160,26 @@ test('console API: saving or deleting the active preset refreshes live state', a
   }
 })
 
+test('console API: six-language panel dictionaries load from /i18n', async () => {
+  const { call, cleanup } = await setup()
+  try {
+    for (const lang of ['ko', 'en', 'zh', 'hi', 'es', 'fr']) {
+      const out = await call('GET', '/i18n?lang=' + lang)
+      assert.equal(out.status, 200)
+      assert.equal(out.wire.value.lang, lang)
+      assert.ok(Object.keys(out.wire.value.dict).length > 100)
+      assert.equal(out.wire.value.scenes.length, 6)
+    }
+    const zhHans = await call('GET', '/i18n?lang=zh-Hans')
+    assert.equal(zhHans.status, 200)
+    assert.equal(zhHans.wire.value.lang, 'zh')
+    const unsupported = await call('GET', '/i18n?lang=ja')
+    assert.equal(unsupported.status, 404)
+  } finally {
+    await cleanup()
+  }
+})
+
 test('console API: hub state and preset save work under the unified prefix', async () => {
   const { root, call, cleanup } = await setup()
   try {

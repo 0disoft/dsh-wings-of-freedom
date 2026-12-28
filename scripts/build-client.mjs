@@ -18,6 +18,9 @@ const endMarker = '    // </client-model>';
 const viewStartMarker = '    // <client-views>\n';
 const viewEndMarker = '    // </client-views>';
 export const CLIENT_MODEL_MODULES = ['client-i18n.js', 'client-api.js', 'client-selectors.js', 'client-actions.js'];
+/** Languages embedded in client.js; others are loaded from the host's /i18n route. */
+export const EMBEDDED_I18N_LANGS = ['ko', 'en'];
+export const EMBEDDED_SCENE_LANGS = ['ko', 'en', 'zh'];
 export const CLIENT_VIEW_MODULES = ['client-views/shared.js', 'client-views/requests.js', 'client-views/control.js', 'client-views/research.js'];
 
 const stripModuleSyntax = (source) => source
@@ -26,17 +29,19 @@ const stripModuleSyntax = (source) => source
   .replace(/^export\s+(?=(?:async\s+)?function|const|let|var|class)/gm, '')
   .trim();
 
-/** Compact the STR dictionaries into shared key/value tables while keeping the public shape. */
+/** Compact embedded STR dictionaries into shared key/value tables; other languages load at runtime. */
 export async function compactI18nSource(source, projectRoot = root) {
   const start = source.indexOf('export const STR = {');
-  const end = source.indexOf('export const SCENES', start);
-  if (start < 0 || end < 0) throw new Error('client-i18n.js STR block is missing');
-  const { STR } = await import(pathToFileURL(path.join(projectRoot, 'lib', 'client-i18n.js')).href);
+  const scenesStart = source.indexOf('export const SCENES = {', start);
+  const scenesEnd = source.indexOf('export const SCOPE_TEMPLATE', scenesStart);
+  if (start < 0 || scenesStart < 0 || scenesEnd < 0) throw new Error('client-i18n.js STR block is missing');
+  const { STR, SCENES } = await import(pathToFileURL(path.join(projectRoot, 'lib', 'client-i18n.js')).href);
   const keys = Object.keys(STR.en ?? {});
   for (const lang of Object.keys(STR)) {
     for (const key of Object.keys(STR[lang] ?? {})) if (!keys.includes(key)) keys.push(key);
   }
-  const values = Object.fromEntries(Object.keys(STR).map((lang) => [lang, keys.map((key) => STR[lang]?.[key])]));
+  const embedded = Object.keys(STR).filter((lang) => EMBEDDED_I18N_LANGS.includes(lang));
+  const values = Object.fromEntries(embedded.map((lang) => [lang, keys.map((key) => STR[lang]?.[key])]));
   const compact = [
     'export const STR = (() => {',
     `  const keys = ${JSON.stringify(keys)}`,
@@ -44,9 +49,17 @@ export async function compactI18nSource(source, projectRoot = root) {
     '  return Object.fromEntries(Object.entries(values).map(([lang, items]) => [lang, Object.fromEntries(keys.map((key, index) => [key, items[index]]))]))',
     '})()',
     '',
-    '',
   ].join('\n');
-  return source.slice(0, start) + compact + source.slice(end);
+  const q = (value) => `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  const sceneLines = ['export const SCENES = {'];
+  for (const lang of EMBEDDED_SCENE_LANGS) {
+    if (!Array.isArray(SCENES[lang])) continue;
+    sceneLines.push(`  ${lang}: [`);
+    for (const row of SCENES[lang]) sceneLines.push(`    [${q(row[0])}, ${q(row[1])}],`);
+    sceneLines.push('  ],');
+  }
+  sceneLines.push('}', '');
+  return source.slice(0, start) + compact + sceneLines.join('\n') + '\n' + source.slice(scenesEnd);
 }
 
 /** Build the single-file client model from the focused lib/client-*.js modules. */

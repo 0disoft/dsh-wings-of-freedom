@@ -109,7 +109,11 @@ sources (shared, requests, control, research) plus the `client.js` template.
 `scripts/build-client.mjs` statically resolves relative imports in the view
 sources into the single `client.js` factory; after editing any source, run
 `npm run build:client` (the test suite checks that the checked-in bundle is
-current).
+current). The panel and package metadata support Korean, English, Simplified
+Chinese, Hindi, Spanish, and French. English and Korean dictionaries are
+embedded in `client.js`; other languages load from
+`GET .../api/v2/i18n?lang=<code>`. DSH `locale/*.json` files provide localized
+plugin titles and descriptions.
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`, `state`,
@@ -257,8 +261,8 @@ results. Audit and run lists use fixed-height virtualization; audit and runs
 support cursor pagination (`GET .../api/v2/runs?cursor=` adds
 `cursor`/`nextCursor`). The panel also adds request cancellation, a
 four-second toast stack, and keyboard-navigable tabs with `aria-controls` and
-`role="tabpanel"`. Slots, API paths, `{ok,value}` envelopes, three languages,
-and existing labels are unchanged.
+`role="tabpanel"`. Slots, API paths, `{ok,value}` envelopes, and existing
+labels are unchanged; the panel now ships six languages.
 
 From 1.9.0 ecosystem packs (`wings-pack/v2`, `wings-pack.json`) bundle one or
 more extensions, policy packs, corpora, and evaluation fixtures with per-file

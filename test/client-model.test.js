@@ -29,7 +29,7 @@ import {
 } from '../lib/client-model.js';
 
 test('client i18n dictionaries have matching keys and six scenes per language', () => {
-  assert.deepEqual(LANGS.map(([code]) => code), ['ko', 'en', 'zh']);
+  assert.deepEqual(LANGS.map(([code]) => code), ['ko', 'en', 'zh', 'hi', 'es', 'fr']);
   const base = Object.keys(STR.en).sort();
   for (const [code] of LANGS) {
     assert.deepEqual(Object.keys(STR[code]).sort(), base, `${code} keys diverge from en`);
@@ -37,7 +37,9 @@ test('client i18n dictionaries have matching keys and six scenes per language', 
   }
   assert.equal(detectLang('ko-KR'), 'ko');
   assert.equal(detectLang('zh-Hans'), 'zh');
-  assert.equal(detectLang('fr'), 'en');
+  assert.equal(detectLang('fr'), 'fr');
+  assert.equal(detectLang('hi-IN'), 'hi');
+  assert.equal(detectLang('ja'), 'en');
   assert.equal(detectLang(undefined), 'en');
 });
 

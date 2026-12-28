@@ -8,9 +8,11 @@
     "node": ">=20"
   },
   "main": "./index.js",
+  "icon": "./icon.svg",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
     "./host": "./index.js",
     "./extensions": "./lib/extensions.js",
     "./proxy": "./lib/proxy.js",
@@ -61,6 +63,8 @@
     "url": "https://github.com/0disoft/dsh-wings-of-freedom/issues"
   },
   "files": [
+    "icon.svg",
+    "locale/*.json",
     "index.js",
     "client.js",
     "lib",

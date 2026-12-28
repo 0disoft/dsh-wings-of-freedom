@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { STR, SCENES } from '../lib/client-i18n.js';
 
-function bootClient() {
+function bootClient({ language = 'en' } = {}) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let mod;
   const states = [];
@@ -25,6 +26,7 @@ function bootClient() {
     if (path === 'wings/status') value = { events: [{ session: 's', status: 200, protocol: 'openai', usage: { input: 1, cached: 0, output: 2, cost: 0.001 } }], presets: ['observe'], fallback: 'observe', sessions: {}, gate: true, armed: true };
     else if (path === 'arm') value = { armed: true, policy: { strategy: 'portable', goal: 'auto', seed: 0, ticketMode: 'none' }, section: true, gate: { enforce: true } };
     else if (path === 'presets') value = { active: { name: 'route' }, items: [{ name: 'route', editable: false }], editableDir: '' };
+    else if (path.startsWith('i18n?lang=')) { const lang = decodeURIComponent(path.slice('i18n?lang='.length).split('&')[0]); value = { lang, dict: STR[lang], scenes: SCENES[lang] }; }
     else if (path === 'state') value = {
       config: { root: '/tmp/wings-fixture' }, llmReady: true, providers: [{ id: 'p' }], models: {},
       backends: [{ id: 'auto', label: 'Auto' }, { id: 'offline', label: 'Offline' }],
@@ -111,7 +113,7 @@ function bootClient() {
   }
   vm.runInNewContext(source, {
     window: { __ModuleLoader__: { load: (spec) => { mod = spec; } } },
-    navigator: { language: 'en', clipboard: { writeText: async (text) => { clipboard.push(text); } } },
+    navigator: { language, clipboard: { writeText: async (text) => { clipboard.push(text); } } },
     fetch: mockFetch,
     Response,
     Request,
@@ -252,6 +254,27 @@ test('Control tab shows onboarding steps and model probe feedback', async () => 
   const clearPost = app.fetchCalls.filter((call) => call.url.endsWith('/scopes') && call.options?.method === 'POST').at(-1);
   assert.match(clearPost.options.body, /"action":"clear"/);
   assert.match(textOf(app.tree), /Scope cleared/);
+});
+
+test('language selector offers auto and six languages and loads translations on demand', async () => {
+  const app = bootClient({ language: 'fr-FR' });
+  await flush(20);
+  app.requestRender();
+  const options = walk(app.tree).filter((node) => node.type === 'option');
+  for (const code of ['', 'ko', 'en', 'zh', 'hi', 'es', 'fr']) {
+    assert.ok(options.some((option) => option.props.value === code), 'missing language option ' + (code || 'auto'));
+  }
+  assert.ok(app.fetchCalls.some((call) => call.url.includes('/i18n?lang=fr')));
+  assert.match(textOf(app.tree), /Requêtes/);
+  assert.match(textOf(app.tree), /Actualiser/);
+
+  const languageSelect = walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'hi'));
+  assert.ok(languageSelect, 'language selector missing');
+  languageSelect.props.onChange({ target: { value: 'hi' } });
+  await flush(20);
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.includes('/i18n?lang=hi')));
+  assert.match(textOf(app.tree), /अनुरोध/);
 });
 
 test('instance and scope selectors drive scoped API requests', async () => {

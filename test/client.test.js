@@ -44,7 +44,7 @@ test('three slots register, and a missing slots service exits quietly', async ()
     assert.equal(name, 'react');
     return reactStub();
   });
-  assert.deepEqual(exported.inject, ['slots']);
+  assert.deepEqual(exported.inject, ['slots', 'locale']);
   assert.equal(typeof exported.apply, 'function');
 
   exported.apply({ get: () => null, effect: () => { throw new Error('must not schedule without slots'); } });
