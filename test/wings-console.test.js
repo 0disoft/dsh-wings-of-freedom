@@ -155,7 +155,7 @@ test('console API: gate updates do not persist request envelope fields', async (
 })
 
 test('console API: saving or deleting the active preset refreshes live state', async () => {
-  const { call, cleanup } = await setup()
+  const { root, call, cleanup } = await setup()
   try {
     const saved = await call('POST', '/presets', { action: 'save', name: 'live-refresh', text: 'OLD', mode: 'append' })
     assert.equal(saved.status, 200)
@@ -171,6 +171,10 @@ test('console API: saving or deleting the active preset refreshes live state', a
 
     const deleted = await call('POST', '/presets', { action: 'delete', name: 'live-refresh' })
     assert.equal(deleted.wire.value.removed, true)
+    assert.equal(deleted.wire.value.active.name, 'auto')
+    assert.equal(deleted.wire.value.active.missing, true)
+    assert.equal(deleted.wire.value.editableDir, path.join(root, 'prompts'))
+    assert.ok(!deleted.wire.value.items.some((item) => item.name === 'live-refresh'))
     const after = await call('GET', '/presets')
     assert.equal(after.wire.value.active.missing, true)
   } finally {
