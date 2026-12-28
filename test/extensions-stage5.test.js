@@ -19,6 +19,7 @@ import {
 } from '../lib/extension-manifest.js';
 import {
   EXTENSION_INSTALL_SCHEMA,
+  extensionsRoot,
   findLegacyExtensionInstalls,
   installExtension,
   listExtensions,
@@ -287,6 +288,17 @@ test('install schema v3 upgrades v2 records and rejects legacy v1/v2 at runtime'
   const again = await transactStore(root, async (baseRoot) => upgradeLegacyExtensions(baseRoot), { reason: 'test-upgrade-2' });
   assert.deepEqual(again.migrated, []);
   assert.deepEqual(again.already, ['legacy-two']);
+});
+
+test('extension roots resolve under data roots whose path contains store/v2', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-ext-root-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const root = path.join(temp, 'store', 'v2', 'project');
+  const current = storeCurrentDir(root);
+  assert.equal(extensionsRoot(root), path.join(current, 'extensions'));
+  assert.equal(extensionsRoot(current), path.join(current, 'extensions'));
+  const generation = path.join(root, 'store', 'v2', 'generations', 'g1');
+  assert.equal(extensionsRoot(generation), path.join(generation, 'extensions'));
 });
 
 test('extension install and remove reuse an active store transaction', async (t) => {
