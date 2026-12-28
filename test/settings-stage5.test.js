@@ -243,6 +243,11 @@ test('protection comparison accounts for inherited limits and avoids new-scope f
   const scopeCodes = protectionViolations(scopeBefore, scopeAfter).map((item) => item.code);
   assert.ok(scopeCodes.includes('scope-armed-weakened'));
   assert.ok(scopeCodes.includes('scope-policy-changed'));
+  const nullLimitBefore = { gate: { summary: {} }, policyPack: { limits: { maxConcurrentRequests: 1, windowSeconds: 300 } }, scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10 } } } } } };
+  const nullLimitAfter = { gate: { summary: {} }, policyPack: { limits: { maxConcurrentRequests: 1, windowSeconds: 300 } }, scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10, maxConcurrentRequests: null, windowSeconds: null } } } } } };
+  const nullViolations = protectionViolations(nullLimitBefore, nullLimitAfter).map((item) => item.path);
+  assert.ok(nullViolations.some((item) => item.endsWith('.maxConcurrentRequests')));
+  assert.ok(nullViolations.some((item) => item.endsWith('.windowSeconds')));
 });
 
 function limitingPack() {
