@@ -19,6 +19,7 @@ import {
 import { STATE_SCHEMA } from '../lib/state/core.js';
 import { attach } from '../lib/runtime.js';
 import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
+import { eventRoutes } from '../lib/routes/events.js';
 import { createLimitManager } from '../lib/limits.js';
 import { createJobManager } from '../lib/jobs.js';
 import { readAuditLog } from '../lib/audit.js';
@@ -778,6 +779,76 @@ test('SSE route enforces slow-consumer disconnect and drop-oldest policies', asy
   assert.doesNotMatch(drained, /"requestId":"b"/);
   two.res.emit('close');
   assert.equal(dropBus.subscriberCount, 0);
+});
+
+test('event routes report unavailable buses and clean up SSE write and response errors', async () => {
+  const jsonResponseOf = (res) => {
+    res.setHeader = (key, value) => { res.headers[String(key).toLowerCase()] = String(value); };
+    res.end = (chunk) => { res.body += chunk ?? ''; };
+    return res;
+  };
+  const invoke = async (route, url, res) => {
+    await route.handler({ method: 'GET', url, headers: {} }, res, new URL('http://127.0.0.1' + url));
+  };
+  const noBus = eventRoutes({ transport: null, hub: null, bus: null, instanceId: 'default', logger: quietLogger });
+  const noBusSse = jsonResponseOf({ statusCode: 0, headers: {}, body: '' });
+  await invoke(noBus[0], '/events', noBusSse);
+  assert.equal(noBusSse.statusCode, 503);
+  assert.equal(JSON.parse(noBusSse.body).error.code, 'EVENTS_UNAVAILABLE');
+  const noBusMetrics = jsonResponseOf({ statusCode: 0, headers: {}, body: '' });
+  await invoke(noBus[1], '/metrics', noBusMetrics);
+  assert.equal(noBusMetrics.statusCode, 503);
+  assert.equal(JSON.parse(noBusMetrics.body).error.code, 'EVENTS_UNAVAILABLE');
+
+  const noMetrics = eventRoutes({ transport: null, hub: null, bus: { metrics: () => null }, instanceId: 'default', logger: quietLogger });
+  const metricsOff = jsonResponseOf({ statusCode: 0, headers: {}, body: '' });
+  await invoke(noMetrics[1], '/metrics', metricsOff);
+  assert.equal(metricsOff.statusCode, 503);
+  assert.equal(JSON.parse(metricsOff.body).error.code, 'METRICS_UNAVAILABLE');
+
+  const noWriter = eventRoutes({ transport: null, hub: null, bus: {}, instanceId: 'default', logger: quietLogger });
+  const unwritable = jsonResponseOf({ statusCode: 0, headers: {}, body: '' });
+  await invoke(noWriter[0], '/events', unwritable);
+  assert.equal(unwritable.statusCode, 500);
+  assert.match(JSON.parse(unwritable.body).error.message, /streaming response unavailable/);
+
+  const writeBus = createEventBus({ instance: 'default', limit: 10 });
+  writeBus.publish('retry', { requestId: 'write-error' });
+  const writeRoute = eventRoutes({ transport: null, hub: null, bus: writeBus, instanceId: 'default', logger: quietLogger })[0];
+  const writeReq = new EventEmitter();
+  writeReq.method = 'GET';
+  writeReq.headers = {};
+  const writeRes = new EventEmitter();
+  writeRes.statusCode = 0;
+  writeRes.writableEnded = false;
+  writeRes.writableLength = 0;
+  writeRes.setHeader = () => {};
+  writeRes.flushHeaders = () => {};
+  writeRes.write = () => { throw new Error('socket write failed'); };
+  writeRes.end = () => { writeRes.writableEnded = true; };
+  await invoke(writeRoute, '/events?cursor=0', writeRes);
+  writeBus.publish('retry', { requestId: 'after-write-error' });
+  assert.equal(writeBus.subscriberCount, 0);
+  assert.equal(writeRes.writableEnded, false);
+
+  const errorBus = createEventBus({ instance: 'default', limit: 10 });
+  const errorRoute = eventRoutes({ transport: null, hub: null, bus: errorBus, instanceId: 'default', logger: quietLogger })[0];
+  const errorReq = new EventEmitter();
+  errorReq.method = 'GET';
+  errorReq.headers = {};
+  const errorRes = new EventEmitter();
+  errorRes.statusCode = 0;
+  errorRes.writableEnded = false;
+  errorRes.writableLength = 0;
+  errorRes.setHeader = () => {};
+  errorRes.flushHeaders = () => {};
+  errorRes.write = () => true;
+  errorRes.end = () => { errorRes.writableEnded = true; };
+  await invoke(errorRoute, '/events', errorRes);
+  assert.equal(errorBus.subscriberCount, 1);
+  errorRes.emit('error', new Error('transport reset'));
+  assert.equal(errorBus.subscriberCount, 0);
+  assert.equal(errorRes.writableEnded, false);
 });
 
 test('proxy and kernel CLI add correlating request IDs and proxy publishes retry events', async (t) => {
