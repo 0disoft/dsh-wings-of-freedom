@@ -12,6 +12,7 @@ import {
   buildForecast,
   buildSlo,
   forecastBudgets,
+  forecastEventLogPath,
   loadUsageEvents,
   summarizeUsage,
 } from '../lib/forecast.js';
@@ -292,6 +293,23 @@ test('loadUsageEvents reads the event-log tail while preserving window and limit
   assert.deepEqual(all.map((event) => event.seq), [2001, 2002, 2003, 2004, 2005]);
   const tail = loadUsageEvents({ root, instance: 'default', limit: 3, windowMs: 3600000, now });
   assert.deepEqual(tail.map((event) => event.seq), [2003, 2004, 2005]);
+});
+
+test('forecast and event bus share hashed instance event paths', async (t) => {
+  const root = await tmp('wings-stage9-event-path-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const instance = 'agent/team with spaces ' + 'x'.repeat(80);
+  const bus = createEventBus({ root, instance, snapshotEvery: 0 });
+  publishEvent(bus, 'response.completed', {
+    status: 200,
+    usage: { input: 10, cached: 0, output: 5, total: 15, cost: 0.1 },
+  }, { scope: 'host' });
+  const logRel = bus.state.files.log;
+  bus.dispose();
+  assert.equal(forecastEventLogPath(instance), logRel);
+  const loaded = loadUsageEvents({ root, instance, limit: 10 });
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].type, 'response.completed');
 });
 
 test('runtime cost budgets enforce 402/429 policy, charge usage, and expose observability', async (t) => {
