@@ -295,6 +295,9 @@ test('policy simulation is read-only and reports impact over durable history', a
   assert.equal(await fs.readFile(configPath, 'utf8'), configBefore);
   assert.equal(readWingsConfig(root).config.revision, beforeHash);
 
+  const instanceSim = await simulatePolicy({ root, env: {}, instance: 'prod', context: { agent: 'agent-a' }, changes, windowMs: 3600000 });
+  assert.equal(instanceSim.current.context.instance, 'prod');
+
   const policySim = await simulatePolicy({ root, env: {}, context: { agent: 'agent-a' }, changes: { policy: { strategy: 'off' } } });
   assert.equal(policySim.candidate.policy.strategy, 'off');
   assert.ok(policySim.impact.policyChanges.some((change) => change.path === 'policy.strategy'));
