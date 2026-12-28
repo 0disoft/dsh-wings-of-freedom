@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../index.js'
+import { configHashOf, readWingsConfig } from '../lib/config-schema.js'
 
 const owner = { principal: { kind: 'owner' } }
 
@@ -131,6 +132,23 @@ test('console API: preset read/delete/select, policy, and gate endpoints', async
 
     const gate = await call('POST', '/gate', { goal: 'ctf lab target' })
     assert.equal(gate.wire.value.decision.allow, true)
+  } finally {
+    await cleanup()
+  }
+})
+
+test('console API: gate updates do not persist request envelope fields', async () => {
+  const { root, call, cleanup } = await setup()
+  try {
+    await call('POST', '/arm', { on: true })
+    const found = readWingsConfig(root)
+    const base = { revision: found.config.revision ?? 0, hash: configHashOf(found.config) }
+    const updated = await call('POST', '/gate', { enforce: false, base })
+    assert.equal(updated.status, 200)
+    const saved = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'))
+    assert.equal(saved.gate.base, undefined)
+    assert.equal(saved.gate.goal, undefined)
+    assert.equal(saved.gate.enforce, false)
   } finally {
     await cleanup()
   }
