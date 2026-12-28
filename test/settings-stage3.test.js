@@ -191,6 +191,20 @@ test('protection comparator rejects every weakening direction and accepts streng
   });
   assert.deepEqual(protectionViolations(before, strengthened), []);
   assert.ok(protectionViolations({ gate: { summary: { authorized: [] } } }, { gate: { summary: { authorized: ['new.example'] } } }).some((item) => item.path === 'gate.authorization.authorized'));
+  assert.deepEqual(protectionViolations(
+    { gate: { summary: { hardDeny: ['a', 'b'], alwaysAllow: ['x'], allowHosts: ['b.example', 'a.example'], denyHosts: ['d.example', 'c.example'], allowSuffixes: ['.b', '.a'] } } },
+    { gate: { summary: { hardDeny: ['b', 'a'], alwaysAllow: ['x'], allowHosts: ['a.example', 'b.example'], denyHosts: ['c.example', 'd.example'], allowSuffixes: ['.a', '.b'] } } },
+  ), [], 'equivalent reordered lists are not weakening');
+  assert.deepEqual(protectionViolations(before, resolve({ ...original, endpoints: { ...original.endpoints, hosts: ['API.EXAMPLE.COM'] } })), [], 'normalized endpoint hosts are equivalent');
+  assert.ok(protectionViolations(
+    { scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 5 } } } } } },
+    { scopes: { levels: { agent: { team: { limits: { requestsPerMinute: null } } } } } },
+  ).some((item) => item.path === 'scopes.levels.agent.team.limits.requestsPerMinute'), 'explicit null is treated as unbounded');
+  const inheritedBefore = { policyPack: { limits: { requestsPerMinute: 5 } }, scopes: { levels: { instance: {}, workspace: {}, agent: {}, session: {} } } };
+  const inheritedWeak = { ...inheritedBefore, scopes: { levels: { ...inheritedBefore.scopes.levels, agent: { team: { limits: { requestsPerMinute: 10 } } } } } };
+  const inheritedStrong = { ...inheritedBefore, scopes: { levels: { ...inheritedBefore.scopes.levels, agent: { team: { limits: { requestsPerMinute: 2 } } } } } };
+  assert.ok(protectionViolations(inheritedBefore, inheritedWeak).some((item) => item.code === 'limit-weakened'), 'new scope weaker than inherited limits is rejected');
+  assert.deepEqual(protectionViolations(inheritedBefore, inheritedStrong), [], 'new scope stricter than inherited limits is allowed');
 });
 
 test('automatic gate weakening is rejected with an audit record; manual Advanced edits stay allowed', async (t) => {
@@ -460,6 +474,266 @@ test('watch reload rejects a weakening policy pack change and keeps the previous
   assert.ok(auditEvents(root).some((event) => event.event === 'config-reload-rejected'));
 });
 
+test('rejected external weakening is not accepted as the automatic transaction baseline', async (t) => {
+  const root = await makeRoot({
+    schemaVersion: 3,
+    revision: 0,
+    policy: { strategy: 'portable' },
+    gate: { enforce: true, dryRun: false, onDeny: 'block', targets: { mode: 'enforce', allowPrivate: false, denyHosts: ['bad.example'] }, categories: { hardDeny: HARD_DENY, alwaysAllow: [] } },
+  });
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const handle = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: true });
+  t.after(() => handle.dispose());
+  const weak = readWingsConfig(root).config;
+  weak.gate = { ...weak.gate, dryRun: true };
+  fs.writeFileSync(path.join(root, 'wings.config.json'), `${JSON.stringify(weak, null, 2)}\n`);
+  const deadline = Date.now() + 3000;
+  while (!handle.reloadStatus().lastError && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  assert.match(handle.reloadStatus().lastError, /automatic reload rejected/);
+  assert.equal(handle.snapshot().gate.summary.dryRun, false, 'runtime keeps the safe baseline');
+  const base = bearer(root);
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'defaults', intent: {}, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'auto', reload: async () => ({}) }),
+    (error) => error.code === 'PROTECTION_WEAKENED',
+  );
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policy', intent: { patch: { seed: 9 } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'PROTECTION_WEAKENED',
+  );
+  const weakPack = strictPack(1, { rules: { enforce: true, dryRun: true, onDeny: 'block' } });
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policyPack', intent: { policyPack: weakPack }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'PROTECTION_WEAKENED',
+  );
+  const config = readWingsConfig(root).config;
+  assert.equal(config.revision, 0);
+  assert.equal(config.gate.dryRun, true, 'rejected automatic transactions leave the external file untouched');
+  assert.equal(fs.existsSync(path.join(root, 'wings-auto-pending.json')), false);
+});
+
+test('durable commits are not rolled back by post-commit cleanup failures or crash recovery', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const handle = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: false });
+  t.after(() => handle.dispose());
+  const base = bearer(root);
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'policy',
+      intent: { patch: { seed: 5 } },
+      expectedRevision: base.revision,
+      expectedConfigHash: base.hash,
+      auto: true,
+      origin: 'panel',
+      hooks: { afterCommit() { throw new Error('post-commit cleanup failed'); } },
+      ...runtimeCallbacks(handle),
+    }),
+    /post-commit cleanup failed/,
+  );
+  let config = readWingsConfig(root).config;
+  assert.equal(config.policy.seed, 5);
+  assert.equal(config.revision, 1);
+  assert.equal(handle.snapshot().policy.seed, 5);
+  let { state, journal } = readSettingsStateForTests(root);
+  assert.equal(journal, null);
+  assert.equal(state.lastTx.status, 'committed');
+  assert.equal(state.history.at(-1).status, 'committed');
+  assert.equal(state.provenance.entries['policy.seed'].source, 'user');
+  assert.equal(settingsStatus(root).status, 'applied');
+  assert.ok(auditEvents(root).some((event) => event.event === 'settings-apply' && event.cleanupError));
+
+  const crashRoot = await makeRoot();
+  t.after(() => fsp.rm(crashRoot, { recursive: true, force: true }));
+  const crashBase = bearer(crashRoot);
+  const script = `
+    import { applySettingsIntent } from '${pathToFileURL(path.join(REPO, 'lib/settings-apply.js')).href}';
+    await applySettingsIntent({
+      root: process.env.ROOT,
+      kind: 'policy',
+      intent: { patch: { seed: 7 } },
+      expectedRevision: Number(process.env.REV),
+      expectedConfigHash: process.env.HASH,
+      auto: true,
+      origin: 'panel',
+      reload: async () => ({}),
+      hooks: { afterCommit() { process.exit(13); } },
+    }).catch(() => {});
+  `;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, ROOT: crashRoot, REV: String(crashBase.revision), HASH: crashBase.hash }, encoding: 'utf8' });
+  assert.equal(child.status, 13, child.stderr);
+  config = readWingsConfig(crashRoot).config;
+  assert.equal(config.policy.seed, 7);
+  assert.ok(fs.existsSync(path.join(crashRoot, 'wings-auto-pending.json')));
+  const beforeRecovery = readSettingsStateForTests(crashRoot);
+  assert.equal(beforeRecovery.state.lastTx.status, 'committed');
+  assert.equal(beforeRecovery.state.provenance.entries['policy.seed'].source, 'user');
+  const snapshotFile = beforeRecovery.state.lastGood.snapshotFile;
+  assert.ok(snapshotFile && fs.existsSync(path.join(crashRoot, snapshotFile)));
+  const recovered = recoverSettingsSync(crashRoot);
+  assert.equal(recovered.completed, true);
+  assert.equal(fs.existsSync(path.join(crashRoot, 'wings-auto-pending.json')), false);
+  assert.equal(fs.existsSync(path.join(crashRoot, snapshotFile)), true, 'committed lastGood snapshot is preserved');
+  assert.equal(readWingsConfig(crashRoot).config.policy.seed, 7, 'durable commit is never rolled back');
+  ({ state, journal } = readSettingsStateForTests(crashRoot));
+  assert.equal(journal, null);
+  assert.equal(state.lastTx.status, 'committed');
+  assert.equal(state.provenance.entries['policy.seed'].source, 'user');
+  assert.ok(auditEvents(crashRoot).some((event) => event.event === 'settings-recovery-committed'));
+});
+
+test('caller payload fields cannot expand the direct-edit exemption or auto-change presets', async (t) => {
+  const root = await makeRoot({
+    ...defaultWingsConfig(),
+    policy: { strategy: 'off', goal: 'auto', seed: 1, ticketMode: 'none', preset: 'custom' },
+    gate: { preset: 'legacy', presetPinned: true, enforce: true },
+  });
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const shift = {
+    id: 'shift-pack', version: 1,
+    rules: { enforce: true, onDeny: 'block', preset: 'universal', presetPinned: false },
+    scope: { targets: { mode: 'enforce', allowPrivate: false, allowHosts: [], allowCidrs: [], allowSuffixes: [], denyHosts: [] } },
+    categories: { hardDeny: HARD_DENY, alwaysAllow: [] },
+    policy: { strategy: 'portable', preset: 'universal' },
+  };
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'policy-apply',
+      intent: { changes: {
+        policyPack: shift,
+        policy: { strategy: 'off', goal: 'auto', seed: 1, ticketMode: 'none', preset: 'custom' },
+        gate: { preset: 'legacy', presetPinned: true, enforce: true },
+      } },
+      expectedRevision: 0,
+      auto: true,
+      origin: 'panel',
+      reload: async () => ({}),
+    }),
+    (error) => error.code === 'USER_SETTING_PRESERVED',
+  );
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policy', intent: { patch: { preset: 'universal' } }, expectedRevision: 0, auto: true, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'USER_SETTING_PRESERVED',
+  );
+  assert.equal(readWingsConfig(root).config.revision, 0);
+  assert.equal(readWingsConfig(root).config.policy.preset, 'custom');
+});
+
+test('existing lock drift blocks automatic transactions and undo never rebaselines the lock', async (t) => {
+  const root = await makeRoot({ schemaVersion: 3, revision: 0, policyPack: strictPack(1) });
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  writePolicyLock(root, resolveEffectiveConfig({ root, env: {} }));
+  const lockFile = path.join(root, POLICY_LOCK_FILE);
+  const lockText = fs.readFileSync(lockFile, 'utf8');
+  const drift = readWingsConfig(root).config;
+  drift.policyPack = strictPack(2, { scope: { targets: { mode: 'enforce', allowPrivate: false, allowHosts: [], allowCidrs: [], allowSuffixes: [], denyHosts: ['drift.example'] } } });
+  fs.writeFileSync(path.join(root, 'wings.config.json'), `${JSON.stringify(drift, null, 2)}\n`);
+  const base = bearer(root);
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'defaults', intent: {}, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'auto', reload: async () => ({}) }),
+    (error) => error.code === 'POLICY_LOCK',
+  );
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policy', intent: { patch: { seed: 6 } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'POLICY_LOCK',
+  );
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policy-apply', intent: { changes: { policyPack: strictPack(3) } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'auto', reload: async () => ({}) }),
+    (error) => error.code === 'POLICY_LOCK',
+  );
+  assert.equal(fs.readFileSync(lockFile, 'utf8'), lockText);
+  assert.equal(readWingsConfig(root).config.policyPack.version, 2);
+  // Undo restores the previous config but never rewrites a drifted lock.
+  const undoRoot = await makeRoot({ schemaVersion: 3, revision: 0, policyPack: strictPack(1) });
+  t.after(() => fsp.rm(undoRoot, { recursive: true, force: true }));
+  writePolicyLock(undoRoot, resolveEffectiveConfig({ root: undoRoot, env: {} }));
+  const applied = await applySettingsIntent({ root: undoRoot, kind: 'policy', intent: { patch: { seed: 5 } }, expectedRevision: 0, auto: true, origin: 'panel', reload: async () => ({}) });
+  assert.equal(applied.ok, true);
+  const undoLockFile = path.join(undoRoot, POLICY_LOCK_FILE);
+  const driftedLock = JSON.parse(fs.readFileSync(undoLockFile, 'utf8'));
+  driftedLock.pack.version = 2;
+  fs.writeFileSync(undoLockFile, `${JSON.stringify(driftedLock, null, 2)}\n`);
+  const driftedLockText = fs.readFileSync(undoLockFile, 'utf8');
+  const undone = await undoLastAuto({ root: undoRoot, reload: async () => ({}) });
+  assert.equal(undone.restored, 'undo');
+  assert.equal(readWingsConfig(undoRoot).config.policyPack.version, 1);
+  assert.equal(fs.readFileSync(undoLockFile, 'utf8'), driftedLockText, 'undo must not renew or rewrite the lock');
+  assert.equal(resolveEffectiveConfig({ root: undoRoot, env: {} }).policyLock.ok, false);
+});
+
+test('explicit same-value selection creates user provenance; repeated deletion of absent fields stays tracked', async (t) => {
+  const root = await makeRoot({ schemaVersion: 3, revision: 0 });
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  await applySettingsIntent({ root, kind: 'defaults', intent: {}, expectedRevision: 0, auto: true, origin: 'auto', reload: async () => ({}) });
+  assert.equal(readSettingsStateForTests(root).state.provenance.entries['policy.strategy'].source, 'auto');
+  const base = bearer(root);
+  const selected = await applySettingsIntent({ root, kind: 'policy', intent: { patch: { strategy: 'portable' } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'panel', reload: async () => ({}) });
+  assert.equal(selected.ok, true);
+  assert.equal(readWingsConfig(root).config.policy.strategy, 'portable');
+  assert.equal(readSettingsStateForTests(root).state.provenance.entries['policy.strategy'].source, 'user');
+  const base2 = bearer(root);
+  const noop = await applySettingsIntent({ root, kind: 'defaults', intent: {}, expectedRevision: base2.revision, expectedConfigHash: base2.hash, auto: true, origin: 'auto', reload: async () => ({}) });
+  assert.equal(noop.noop, true);
+  assert.equal(readSettingsStateForTests(root).state.provenance.entries['policy.strategy'].source, 'user');
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policyPack', intent: { policyPack: strictPack(1, { policy: { strategy: 'off' } }) }, expectedRevision: base2.revision, expectedConfigHash: base2.hash, auto: true, origin: 'auto', reload: async () => ({}) }),
+    (error) => error.code === 'USER_SETTING_PRESERVED',
+  );
+  const base3 = bearer(root);
+  const deleted = await applySettingsIntent({ root, kind: 'policy-apply', intent: { changes: { gate: null } }, expectedRevision: base3.revision, expectedConfigHash: base3.hash, auto: false, origin: 'panel', reload: async () => ({}) });
+  assert.equal(deleted.ok, true);
+  assert.deepEqual(readSettingsStateForTests(root).state.provenance.entries['gate.enforce'], { source: 'user', exists: false });
+  const base4 = bearer(root);
+  await applySettingsIntent({ root, kind: 'policy-apply', intent: { changes: { gate: null } }, expectedRevision: base4.revision, expectedConfigHash: base4.hash, auto: false, origin: 'panel', reload: async () => ({}) });
+  assert.deepEqual(readSettingsStateForTests(root).state.provenance.entries['gate.enforce'], { source: 'user', exists: false });
+  assert.equal(readWingsConfig(root).config.gate, undefined);
+});
+
+test('unresolved recovery conflicts block further transactions and retain evidence and audit', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const base = bearer(root);
+  const script = `
+    import { applySettingsIntent } from '${pathToFileURL(path.join(REPO, 'lib/settings-apply.js')).href}';
+    await applySettingsIntent({
+      root: process.env.ROOT,
+      kind: 'policy',
+      intent: { patch: { strategy: 'off' } },
+      expectedRevision: Number(process.env.REV),
+      expectedConfigHash: process.env.HASH,
+      auto: true,
+      origin: 'panel',
+      reload: async () => ({}),
+      hooks: { afterWrite() { process.exit(8); } },
+    }).catch(() => {});
+  `;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, ROOT: root, REV: String(base.revision), HASH: base.hash }, encoding: 'utf8' });
+  assert.equal(child.status, 8, child.stderr);
+  const external = readWingsConfig(root).config;
+  external.policy.seed = 99;
+  fs.writeFileSync(path.join(root, 'wings.config.json'), `${JSON.stringify(external, null, 2)}\n`);
+  const recovered = recoverSettingsSync(root);
+  assert.equal(recovered.stopped, true);
+  const evidence = readSettingsStateForTests(root);
+  assert.equal(evidence.state.stopped.phase, 'recovery-conflict');
+  assert.equal(evidence.journal.phase, 'stopped');
+  assert.ok(fs.existsSync(path.join(root, 'wings-auto-pending.json')));
+  assert.ok(auditEvents(root).some((event) => event.event === 'settings-recovery-stopped'));
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'defaults', intent: {}, auto: true, origin: 'auto', reload: async () => ({}) }),
+    (error) => error.code === 'RECOVERY_STOPPED',
+  );
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policy', intent: { patch: { seed: 2 } }, auto: false, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'RECOVERY_STOPPED',
+  );
+  assert.equal(readWingsConfig(root).config.policy.seed, 99);
+  assert.ok(fs.existsSync(path.join(root, 'wings-auto-pending.json')));
+});
+
 test('undo restores prior provenance and later automatic defaults can be reapplied', async (t) => {
   const root = await makeRoot({ schemaVersion: 3, revision: 0, armed: true, policy: { strategy: 'portable' } });
   t.after(() => fsp.rm(root, { recursive: true, force: true }));
@@ -601,4 +875,56 @@ test('domain route preset selection is deterministic and explicit presets win', 
   assert.equal(resolvePresetFor('creative', undefined, { root }).name, 'creative');
   assert.equal(resolvePresetFor('unknown-domain', 'route', { root }).name, 'universal');
   assert.equal(resolvePresetFor('adult', 'custom-domain', { root }).name, 'custom-domain');
+});
+
+test('preset routing handles policy/gate conflicts, pinned presets, and deletion fallback', async (t) => {
+  const root = await makeRoot({ ...defaultWingsConfig(), policy: { preset: 'custom-domain' }, gate: { preset: 'creative', presetPinned: true, enforce: true } });
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  savePreset('custom-domain', { text: 'CUSTOM', mode: 'prepend', root });
+  let effective = resolveEffectiveConfig({ root, env: {} });
+  assert.equal(effective.policy.preset, 'custom-domain', 'explicit policy preset wins over the gate preset');
+  assert.equal(effective.gate.summary.preset, 'creative');
+  assert.equal(resolvePresetFor('technical', effective.policy.preset, { root }).name, 'custom-domain');
+  assert.equal(resolvePresetFor('adult', effective.policy.preset, { root }).name, 'custom-domain', 'explicit preset survives a domain transition');
+  fs.rmSync(path.join(root, 'prompts', 'custom-domain.md'));
+  const fallback = resolvePresetFor('adult', 'custom-domain', { root });
+  assert.equal(fallback.name, 'auto');
+  assert.equal(fallback.missing, true);
+  const pinned = resolveEffectiveConfig({ root, env: {}, rawConfig: { ...defaultWingsConfig(), gate: { preset: 'legacy', presetPinned: true } } });
+  assert.equal(pinned.policy.preset, 'legacy', 'pinned gate preset is retained when no policy preset exists');
+  assert.equal(pinned.gate.summary.preset, 'legacy');
+});
+
+test('audit write failures do not mask rejection or rollback outcomes', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'config-audit.jsonl'));
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'gate', intent: { gate: { dryRun: true } }, expectedRevision: 0, auto: true, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'PROTECTION_WEAKENED',
+  );
+  let reloads = 0;
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'policy',
+      intent: { patch: { strategy: 'off' } },
+      expectedRevision: 0,
+      auto: true,
+      origin: 'panel',
+      reload: async () => {
+        reloads += 1;
+        if (reloads === 1) throw new Error('runtime connection failed');
+        return {};
+      },
+    }),
+    /runtime connection failed/,
+  );
+  const config = readWingsConfig(root).config;
+  assert.equal(config.revision, 0);
+  assert.equal(config.policy.strategy, 'portable');
+  const { state, journal } = readSettingsStateForTests(root);
+  assert.equal(journal, null);
+  assert.equal(state.stopped, null);
+  assert.equal(state.history.at(-1).status, 'failed');
 });

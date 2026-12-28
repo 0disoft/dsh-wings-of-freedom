@@ -125,7 +125,12 @@ pack selection. Default filling also runs atomically inside settings
 transactions; repeated defaults are no-ops and startup reads never write.
 Per-field `default`/`user`/`auto` provenance is stored in
 `wings-auto.json`; present legacy fields are user intent and explicit
-deletions are not resurrected. Automatic changes that weaken gate protection,
+deletions are not resurrected. Same-value explicit panel selections still
+record user ownership. Automatic changes compare against both the config file
+and the live runtime protection baseline, so a rejected external weakening
+cannot become the baseline of a later automatic change. Pre-existing policy
+lock drift blocks every automatic transaction; only an explicit manual lock
+update or config repair resolves it. Automatic changes that weaken gate protection,
 endpoint reachability, or limits fail with `PROTECTION_WEAKENED`; system
 changes that would alter user-owned effective settings fail with
 `USER_SETTING_PRESERVED`. Explicit manual Advanced applies remain available.
