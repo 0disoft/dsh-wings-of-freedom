@@ -25,6 +25,7 @@ import {
   compareRunRows,
   buildDiagnostics,
   buildOnboardingSteps,
+  addAttentionIssue,
   createActions,
 } from '../lib/client-model.js';
 
@@ -34,7 +35,11 @@ test('client i18n dictionaries have matching keys and six scenes per language', 
   for (const [code] of LANGS) {
     assert.deepEqual(Object.keys(STR[code]).sort(), base, `${code} keys diverge from en`);
     assert.equal(SCENES[code].length, 6, `${code} scene count`);
-    for (const key of ['advancedSettings', 'simpleView', 'attention', 'allGood', 'evalUnavailable']) {
+    for (const key of base) {
+      assert.equal(typeof STR[code][key], 'string', `${code}.${key} is not a string`);
+      assert.ok(STR[code][key].length > 0, `${code}.${key} is empty`);
+    }
+    for (const key of ['advancedSettings', 'simpleView', 'attention', 'allGood', 'evalUnavailable', 'evalStale']) {
       assert.ok(STR[code][key], `${code} is missing ${key}`);
     }
   }
@@ -44,6 +49,17 @@ test('client i18n dictionaries have matching keys and six scenes per language', 
   assert.equal(detectLang('hi-IN'), 'hi');
   assert.equal(detectLang('ja'), 'en');
   assert.equal(detectLang(undefined), 'en');
+});
+
+test('attention issue dedupe keeps the highest severity', () => {
+  const issues = [];
+  addAttentionIssue(issues, 'same', 'warn', 'warning text', 'setup');
+  addAttentionIssue(issues, 'same', 'fail', 'failure text', 'eval');
+  assert.deepEqual(issues, [{ id: 'same', severity: 'fail', text: 'failure text', target: 'eval' }]);
+  addAttentionIssue(issues, 'same', 'warn', 'later warning', 'setup');
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].severity, 'fail');
+  assert.equal(issues[0].text, 'failure text');
 });
 
 test('createApi sends same-origin GET and action-header POST requests', async () => {

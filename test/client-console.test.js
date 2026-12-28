@@ -126,7 +126,11 @@ function bootClient({ language = 'en', responses = {}, document = undefined } = 
       const previous = effectSlots[item.index];
       const changed = !previous || !item.deps || !previous.deps || item.deps.length !== previous.deps.length
         || item.deps.some((value, index) => value !== previous.deps[index]);
-      if (changed) { effectSlots[item.index] = { deps: item.deps }; item.effect(); }
+      if (changed) {
+        if (previous && typeof previous.cleanup === 'function') previous.cleanup();
+        const cleanup = item.effect();
+        effectSlots[item.index] = { deps: item.deps, cleanup };
+      }
     }
     return next;
   }
@@ -186,6 +190,11 @@ const deferred = () => {
   let reject;
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
+};
+
+const sequence = (...values) => {
+  let index = 0;
+  return () => values[Math.min(index++, values.length - 1)];
 };
 
 function fakeDocument({ missing = [] } = {}) {
@@ -266,7 +275,7 @@ test('Control tab shows onboarding steps and model probe feedback', async () => 
   await flush(20);
   app.requestRender();
   assert.match(textOf(app.tree), /Status/);
-  assert.match(textOf(app.tree), /All checks passed/);
+  assert.match(textOf(app.tree), /No issues found/);
   assert.match(textOf(app.tree), /Advanced settings/);
   assert.doesNotMatch(textOf(app.tree), /Setup steps/);
   await button('Advanced settings').props.onClick();
@@ -335,7 +344,7 @@ test('Control defaults to a compact summary and auto-loads doctor and eval', asy
   assert.match(summary, /Active preset/);
   assert.match(summary, /Config reload/);
   assert.match(summary, /Needs attention/);
-  assert.match(summary, /All checks passed/);
+  assert.match(summary, /No issues found/);
   assert.doesNotMatch(summary, /Setup steps/);
   assert.doesNotMatch(summary, /Load policy plan/);
   assert.equal(app.fetchCalls.filter((call) => call.url.endsWith('/doctor')).length, 1);
@@ -364,13 +373,13 @@ test('Control waits for diagnostics and does not report success without eval res
   app.requestRender();
   let text = textOf(app.tree);
   assert.match(text, /Loading/);
-  assert.doesNotMatch(text, /All checks passed/);
+  assert.doesNotMatch(text, /No issues found/);
   doctor.resolve(okDoctor());
   await flush(20);
   app.requestRender();
   text = textOf(app.tree);
   assert.match(text, /No eval results/);
-  assert.doesNotMatch(text, /All checks passed/);
+  assert.doesNotMatch(text, /No issues found/);
 });
 
 test('Control reports failed diagnostics and failed evaluations as attention items', async () => {
@@ -391,7 +400,7 @@ test('Control reports failed diagnostics and failed evaluations as attention ite
   assert.match(text, /Diagnosis failed/);
   assert.match(text, /diagnostics offline/);
   assert.match(text, /Request failed/);
-  assert.doesNotMatch(text, /All checks passed/);
+  assert.doesNotMatch(text, /No issues found/);
   const issueButtons = walk(app.tree).filter((node) => node.type === 'button' && String(node.props.className || '').includes('wf-run-item'));
   assert.equal(issueButtons.length, 2);
 });
@@ -415,7 +424,7 @@ test('Control shows an intentional disarm and gate-off state without reporting a
   const text = textOf(app.tree);
   assert.match(text, /Disarmed/);
   assert.match(text, /Off/);
-  assert.match(text, /All checks passed/);
+  assert.match(text, /No issues found/);
   assert.equal(walk(app.tree).filter((node) => node.type === 'button' && String(node.props.className || '').includes('wf-run-item')).length, 0);
 });
 
@@ -432,7 +441,7 @@ test('Control issue links open advanced sections and restore focus on Back', asy
   await flush(20);
   app.requestRender();
   assert.match(textOf(app.tree), /Config warnings/);
-  assert.doesNotMatch(textOf(app.tree), /All checks passed/);
+  assert.doesNotMatch(textOf(app.tree), /No issues found/);
   const issue = walk(app.tree).find((node) => node.type === 'button' && String(node.props.className || '').includes('wf-run-item') && textOf(node).includes('Config warnings'));
   assert.ok(issue);
   await issue.props.onClick();
@@ -469,6 +478,31 @@ test('Control issue links fall back when a conditional section is absent', async
   assert.equal(walk(app.tree).some((node) => node.props && node.props['data-jump'] === 'eval'), false);
 });
 
+test('Control handles a missing Back focus target without breaking the summary', async () => {
+  const doc = fakeDocument({ missing: ['[data-focus="issue-configWarnings"]'] });
+  const doctor = okDoctor();
+  doctor.config.warnings = ['bad config'];
+  const app = bootClient({ document: doc, responses: { doctor } });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  const issue = walk(app.tree).find((node) => node.type === 'button' && String(node.props.className || '').includes('wf-run-item') && textOf(node).includes('Config warnings'));
+  assert.ok(issue);
+  await issue.props.onClick();
+  app.requestRender();
+  await flush();
+  await button('Simple view').props.onClick();
+  app.requestRender();
+  await flush();
+  assert.match(textOf(app.tree), /Advanced settings/);
+  assert.doesNotMatch(textOf(app.tree), /Setup steps/);
+  assert.equal(doc.focusCalls.some((call) => call.selector === '[data-focus="issue-configWarnings"]'), false);
+});
+
 test('Advanced toggle keeps drafts and resets to the summary after tab or instance changes', async () => {
   const app = bootClient();
   await flush(20);
@@ -491,7 +525,7 @@ test('Advanced toggle keeps drafts and resets to the summary after tab or instan
   await button('Simple view').props.onClick();
   await flush();
   app.requestRender();
-  assert.match(textOf(app.tree), /All checks passed/);
+  assert.match(textOf(app.tree), /No issues found/);
   await button('Advanced settings').props.onClick();
   await flush();
   app.requestRender();
@@ -508,7 +542,7 @@ test('Advanced toggle keeps drafts and resets to the summary after tab or instan
   await flush(20);
   app.requestRender();
   assert.doesNotMatch(textOf(app.tree), /Setup steps/);
-  assert.match(textOf(app.tree), /All checks passed/);
+  assert.match(textOf(app.tree), /No issues found/);
   await button('Advanced settings').props.onClick();
   await flush();
   app.requestRender();
@@ -543,12 +577,12 @@ test('late diagnostics from a previous instance do not overwrite the current sum
   await flush(20);
   app.requestRender();
   assert.match(textOf(app.tree), /alpha diagnostics failed/);
-  assert.doesNotMatch(textOf(app.tree), /All checks passed/);
+  assert.doesNotMatch(textOf(app.tree), /No issues found/);
   previous.resolve(okDoctor());
   await flush(20);
   app.requestRender();
   assert.match(textOf(app.tree), /alpha diagnostics failed/);
-  assert.doesNotMatch(textOf(app.tree), /All checks passed/);
+  assert.doesNotMatch(textOf(app.tree), /No issues found/);
 });
 
 test('re-entering Control reuses an in-flight diagnostics request', async () => {
@@ -573,7 +607,226 @@ test('re-entering Control reuses an in-flight diagnostics request', async () => 
   doctor.resolve(okDoctor());
   await flush(20);
   app.requestRender();
-  assert.match(textOf(app.tree), /All checks passed/);
+  assert.match(textOf(app.tree), /No issues found/);
+});
+
+test('returning to an instance starts fresh loads and ignores earlier-visit responses', async () => {
+  const resources = ['config', 'policy-pack', 'eval/summary', 'doctor'];
+  const pending = {
+    default: Object.fromEntries(resources.map((name) => [name, [deferred(), deferred()]])),
+    alpha: Object.fromEntries(resources.map((name) => [name, [deferred()]])),
+  };
+  const calls = { default: {}, alpha: {} };
+  const responses = {};
+  for (const instance of ['default', 'alpha']) {
+    for (const resource of resources) {
+      responses[resource + '@' + instance] = () => {
+        const index = calls[instance][resource] || 0;
+        calls[instance][resource] = index + 1;
+        return pending[instance][resource][Math.min(index, pending[instance][resource].length - 1)].promise;
+      };
+    }
+  }
+  const app = bootClient({ responses });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  const instanceSelect = () => walk(app.tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'Instance');
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush();
+  assert.equal(calls.default.doctor, 1);
+  instanceSelect().props.onChange({ target: { value: 'alpha' } });
+  app.requestRender();
+  await flush();
+  assert.equal(calls.alpha.doctor, 1);
+  instanceSelect().props.onChange({ target: { value: 'default' } });
+  app.requestRender();
+  await flush();
+  for (const resource of resources) {
+    assert.equal(calls.default[resource], 2, resource + ' must reload on the second default visit');
+    assert.equal(calls.alpha[resource], 1, resource + ' must load once for alpha');
+  }
+  assert.match(textOf(app.tree), /Loading/);
+  const resolveVisit = (instance, index, values) => {
+    for (const resource of resources) pending[instance][resource][index].resolve(values[resource]);
+  };
+  resolveVisit('default', 1, {
+    config: { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: { revision: 2, watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} } },
+    'policy-pack': { policyPack: { id: 'current-pack', version: 2, source: 'test', rules: { enforce: true, dryRun: false, retryAttempts: 2 }, scope: { targets: { mode: 'warn' } }, categories: { hardDeny: [], alwaysAllow: [] } }, gate: { enforce: true } },
+    'eval/summary': { items: [{ id: 'offline', ok: true, runs: 1, at: '2026-12-28T01:00:00.000Z' }], baseline: null },
+    doctor: okDoctor(),
+  });
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /No issues found/);
+  const staleDoctor = okDoctor();
+  staleDoctor.config.warnings = ['stale warning'];
+  resolveVisit('default', 0, {
+    config: { config: { root: { path: '/tmp/stale' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: { revision: 1, watching: false, lastReloadAt: '2020-01-01T00:00:00.000Z', lastReason: 'old', lastError: null, files: {} } },
+    'policy-pack': { policyPack: { id: 'stale-pack', version: 1, source: 'stale', rules: { enforce: true, dryRun: false, retryAttempts: 1 }, scope: { targets: { mode: 'warn' } }, categories: { hardDeny: [], alwaysAllow: [] } }, gate: { enforce: true } },
+    'eval/summary': { items: [{ id: 'offline', ok: false, failed: 2 }], baseline: null },
+    doctor: staleDoctor,
+  });
+  await flush(20);
+  app.requestRender();
+  const summary = textOf(app.tree);
+  assert.match(summary, /No issues found/);
+  assert.doesNotMatch(summary, /stale warning/);
+  assert.doesNotMatch(summary, /2020-01-01/);
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.match(textOf(app.tree), /current-pack/);
+  assert.doesNotMatch(textOf(app.tree), /stale-pack/);
+});
+
+test('refresh after success never shows stale success during pending, failed, or empty results', async () => {
+  const doctor = okDoctor();
+  const goodConfig = (revision) => ({
+    config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] },
+    reload: { revision, watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} },
+  });
+  const goodPack = { policyPack: { id: 'builtin', version: 1, source: 'builtin', rules: { enforce: true, dryRun: false, retryAttempts: 2 }, scope: { targets: { mode: 'warn' } }, categories: { hardDeny: [], alwaysAllow: [] } }, gate: { enforce: true } };
+  const goodEval = { items: [{ id: 'offline', ok: true, runs: 1, at: '2026-12-28T01:00:00.000Z' }], baseline: null };
+  const second = { config: deferred(), 'policy-pack': deferred(), doctor: deferred(), 'eval/summary': deferred() };
+  const app = bootClient({
+    responses: {
+      config: sequence(goodConfig(1), second.config.promise, goodConfig(2)),
+      'policy-pack': sequence(goodPack, second['policy-pack'].promise, goodPack),
+      doctor: sequence(doctor, second.doctor.promise, okDoctor()),
+      'eval/summary': sequence(goodEval, second['eval/summary'].promise, { items: [], baseline: null }),
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /No issues found/);
+  await button('Requests').props.onClick();
+  app.requestRender();
+  await flush();
+  await button('Control').props.onClick();
+  app.requestRender();
+  await flush();
+  app.requestRender();
+  let text = textOf(app.tree);
+  assert.match(text, /Loading/);
+  assert.doesNotMatch(text, /No issues found/);
+  second.config.reject(new Error('config offline'));
+  second['policy-pack'].reject(new Error('policy offline'));
+  second.doctor.resolve({ ok: false, error: 'doctor offline', checks: [], config: { warnings: [] } });
+  second['eval/summary'].reject(new Error('eval offline'));
+  await flush(20);
+  app.requestRender();
+  text = textOf(app.tree);
+  assert.match(text, /Diagnosis failed/);
+  assert.match(text, /Config reload · Request failed/);
+  assert.match(text, /Policy pack · Request failed/);
+  assert.match(text, /Eval summary · Request failed/);
+  assert.doesNotMatch(text, /No issues found/);
+  const issueButtons = walk(app.tree).filter((node) => node.type === 'button' && String(node.props.className || '').includes('wf-run-item'));
+  assert.equal(issueButtons.length, 4);
+  await button('Requests').props.onClick();
+  app.requestRender();
+  await flush();
+  await button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  text = textOf(app.tree);
+  assert.match(text, /No eval results/);
+  assert.doesNotMatch(text, /No issues found/);
+  assert.doesNotMatch(text, /doctor offline/);
+});
+
+test('outdated evaluation exports are flagged instead of implying a fresh run', async () => {
+  const app = bootClient({
+    responses: {
+      config: { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: { revision: 3, watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} } },
+      'eval/summary': { items: [{ id: 'offline', ok: true, runs: 1, at: '2026-01-01T00:00:00.000Z' }], baseline: null },
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  const text = textOf(app.tree);
+  assert.match(text, /Older than config change/);
+  assert.doesNotMatch(text, /No issues found/);
+  assert.doesNotMatch(text, /All checks passed/);
+  const issue = walk(app.tree).find((node) => node.type === 'button' && String(node.props.className || '').includes('wf-run-item') && textOf(node).includes('Older than config change'));
+  assert.ok(issue);
+  await issue.props.onClick();
+  app.requestRender();
+  await flush();
+  assert.match(textOf(app.tree), /offline: OK · 1 Runs · 2026-01-01 00:00:00/);
+});
+
+test('Advanced settings keeps all ten sections, legacy actions, nav, and disabled states', async () => {
+  const app = bootClient();
+  await flush(20);
+  app.requestRender();
+  const buttons = () => walk(app.tree).filter((node) => node.type === 'button');
+  const button = (label) => buttons().find((node) => textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const jumps = walk(app.tree).filter((node) => node.props && node.props['data-jump']).map((node) => node.props['data-jump']).sort();
+  assert.deepEqual(jumps, ['configReload', 'eval', 'gate', 'observability', 'pack', 'plan', 'policy', 'presets', 'scopes', 'setup'].sort());
+  const nav = walk(app.tree).find((node) => node.type === 'nav');
+  assert.equal(walk(nav).filter((node) => node.type === 'button').length, 5);
+  const labels = buttons().map((node) => textOf(node).trim());
+  for (const label of ['Refresh diagnosis', 'Test model', 'Copy scope template', 'Test', 'Save', 'Delete', 'Save scope', 'Clear scope', 'Preview changes', 'Reload config', 'Load policy plan', 'Simulate policy', 'Load forecast']) {
+    assert.ok(labels.includes(label), 'missing action ' + label);
+  }
+  assert.equal(button('Test').props.disabled, true);
+  assert.equal(button('Save scope').props.disabled, true);
+  assert.equal(button('Clear scope').props.disabled, true);
+  const saves = buttons().filter((node) => textOf(node).trim() === 'Save');
+  assert.ok(saves.length >= 2);
+  assert.ok(saves.some((node) => node.props.disabled === true));
+  assert.ok(saves.some((node) => node.props.disabled === false));
+  assert.equal(button('Delete').props.disabled, true);
+  const gateInput = walk(app.tree).find((node) => node.type === 'input' && node.props['aria-label'] === STR.en.gatePlaceholder);
+  assert.ok(gateInput);
+  gateInput.props.onChange({ target: { value: 'check this objective' } });
+  app.requestRender();
+  assert.equal(button('Test').props.disabled, false);
+  assert.match(textOf(app.tree), /Policy pack/);
+  assert.match(textOf(app.tree), /Eval summary/);
+});
+
+test('Advanced settings omits absent conditional sections while keeping navigation', async () => {
+  const app = bootClient({ responses: { 'policy-pack': { policyPack: null, gate: null }, 'eval/summary': { items: [], baseline: null } } });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /No eval results/);
+  assert.doesNotMatch(textOf(app.tree), /No issues found/);
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const jumps = walk(app.tree).filter((node) => node.props && node.props['data-jump']).map((node) => node.props['data-jump']).sort();
+  assert.deepEqual(jumps, ['configReload', 'gate', 'observability', 'plan', 'policy', 'presets', 'scopes', 'setup'].sort());
+  const nav = walk(app.tree).find((node) => node.type === 'nav');
+  assert.equal(walk(nav).filter((node) => node.type === 'button').length, 5);
+  assert.doesNotMatch(textOf(app.tree), /Policy pack/);
+  assert.doesNotMatch(textOf(app.tree), /Eval summary/);
 });
 
 test('language selector offers auto and six languages and loads translations on demand', async () => {
@@ -601,7 +854,75 @@ test('language selector offers auto and six languages and loads translations on 
   await flush(20);
   app.requestRender();
   assert.match(textOf(app.tree), /उन्नत सेटिंग्स/);
-  assert.match(textOf(app.tree), /सभी जाँचें पास/);
+  assert.match(textOf(app.tree), /कोई समस्या नहीं मिली/);
+});
+
+test('Korean loads at runtime and falls back on malformed, partial, or failed locale delivery', async () => {
+  const cold = bootClient({ language: 'ko-KR' });
+  assert.match(textOf(cold.tree), /Requests/);
+  assert.ok(!textOf(cold.tree).includes(STR.ko.tabRequests));
+  await flush(20);
+  cold.requestRender();
+  assert.ok(textOf(cold.tree).includes(STR.ko.tabRequests));
+  assert.ok(cold.fetchCalls.some((call) => call.url.includes('/i18n?lang=ko')));
+  const controlTab = walk(cold.tree).find((node) => node.type === 'button' && node.props.id === 'wf-tab-ctl');
+  controlTab.props.onClick();
+  cold.requestRender();
+  await flush(20);
+  cold.requestRender();
+  assert.ok(textOf(cold.tree).includes(STR.ko.advancedSettings));
+  assert.ok(textOf(cold.tree).includes(STR.ko.allGood));
+
+  const partial = bootClient({ language: 'ko-KR', responses: { 'i18n?lang=ko': { dict: { tabControl: '설정' } } } });
+  await flush(20);
+  partial.requestRender();
+  assert.ok(textOf(partial.tree).includes('설정'));
+  assert.match(textOf(partial.tree), /Requests/);
+
+  const malformed = bootClient({ language: 'ko-KR', responses: { 'i18n?lang=ko': { dict: [] } } });
+  await flush(20);
+  malformed.requestRender();
+  assert.match(textOf(malformed.tree), /Requests/);
+
+  const missing = bootClient({ language: 'ko-KR', responses: { 'i18n?lang=ko': { dict: null } } });
+  await flush(20);
+  missing.requestRender();
+  assert.match(textOf(missing.tree), /Requests/);
+
+  const offline = bootClient({ language: 'ko-KR', responses: { 'i18n?lang=ko': () => { throw new Error('offline'); } } });
+  await flush(20);
+  offline.requestRender();
+  assert.match(textOf(offline.tree), /Requests/);
+});
+
+test('rapid language switching ignores a late locale response', async () => {
+  const ko = deferred();
+  const zh = deferred();
+  const app = bootClient({
+    language: 'en',
+    responses: {
+      'i18n?lang=ko': () => ko.promise,
+      'i18n?lang=zh': () => zh.promise,
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const languageSelect = () => walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'zh'));
+  languageSelect().props.onChange({ target: { value: 'ko' } });
+  app.requestRender();
+  await flush();
+  languageSelect().props.onChange({ target: { value: 'zh' } });
+  app.requestRender();
+  await flush();
+  zh.resolve({ lang: 'zh', dict: STR.zh, scenes: SCENES.zh });
+  await flush(20);
+  app.requestRender();
+  assert.ok(textOf(app.tree).includes(STR.zh.tabRequests));
+  ko.resolve({ lang: 'ko', dict: STR.ko, scenes: SCENES.ko });
+  await flush(20);
+  app.requestRender();
+  assert.ok(textOf(app.tree).includes(STR.zh.tabRequests));
+  assert.ok(!textOf(app.tree).includes(STR.ko.tabRequests));
 });
 
 test('instance and scope selectors drive scoped API requests', async () => {
