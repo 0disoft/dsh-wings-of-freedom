@@ -277,6 +277,12 @@ test('limit proposals honor inherited or explicit limits and reject stale bases'
     recent: [],
   }, null);
   assert.ok(!explicit.some((item) => item.field === 'maxConcurrentRequests'), 'an explicit user null is not overwritten');
+  const windowed = deriveLimitProposals({
+    configured: [{ ...configured, effectiveLimits: { ...configured.effectiveLimits, windowSeconds: 300 }, patchLimits: { requestsPerMinute: 10 } }],
+    tracked: [{ key: 'agent-team', window: { windowSeconds: 300, calls: 100, bytes: 0 } }],
+    recent: [],
+  }, null);
+  assert.equal(windowed.find((item) => item.field === 'maxTargetCallsPerWindow')?.proposed, 125, 'inherited window scales observed usage');
 
   const root = await makeRoot();
   t.after(() => fsp.rm(root, { recursive: true, force: true }));
