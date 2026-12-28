@@ -1283,7 +1283,8 @@ The v2.7.0 settings surface is additive over API v2 and the v3 config schema:
   `GET/POST /api/v2/config/raw`, and `GET/POST /api/v2/insights`.
   `POST /api/v2/insights` applies only `action: "tighten"` limit proposals
   with a matching config base and returns `autoApplied`; relaxations remain
-  proposals. `POST /api/v2/settings/exceptions` accepts
+  proposals, and their alerts include `target: "scopes"` so the panel routes
+  the warning to the scope editor. `POST /api/v2/settings/exceptions` accepts
   `{path, source: "user"|"auto"}`. Raw config edits are manual transactions
   with JSON/schema validation and revision/hash conflict checks.
 - `lib/insights.js` exports `INSIGHTS_SCHEMA` (`wings-insights/v1`),

@@ -194,6 +194,7 @@ test('insights POST never auto-applies a relaxation proposal', async (t) => {
   assert.ok(relax);
   assert.equal(relax.requiresConfirmation, true);
   assert.equal(relax.autoApply, false);
+  assert.ok(wire.value.alerts.some((item) => item.kind === 'relax' && item.target === 'scopes'));
   assert.equal(readWingsConfig(root).config.revision, 0);
   assert.equal(readWingsConfig(root).config.scopes.levels.agent.team.limits.requestsPerMinute, 10);
 });

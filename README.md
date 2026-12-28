@@ -48,7 +48,7 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > the prior behavior. No migration is needed.
 > v2.5.0 adds reload-time compiled request state, incremental stream/refusal
 > scanning, an opt-in Node 24+ SQLite durable state backend (`dsh-wings state`
-> export/import), a compact generated client bundle (119,925 bytes; target
+> export/import), a compact generated client bundle (119,972 bytes; target
 > <=120 KB), and expanded `dsh-wings bench` scenarios. Defaults and the config
 > schema are unchanged; the file state backend remains the default. No
 > migration is needed.
@@ -685,7 +685,7 @@ dsh-wings state import --file FILE --backend file [--replace] [--root DIR]
   backends. Node 20/22 cannot enable SQLite and keep the file path.
 - **Client bundle** — `npm run build:client` compacts the generated i18n tables
   and generated code (comments, indentation, safe punctuation spacing) while
-  leaving source modules readable. Current size is 119,925 bytes (was 159,219;
+  leaving source modules readable. Current size is 119,972 bytes (was 159,219;
   target <=120,000); `test/client-build.test.js` enforces the target.
 - **Benchmarks** — `dsh-wings bench` keeps the existing 1,000-request output and
   adds `--stream`, `--state`, and `--all`; `lib/bench.js` reports medians plus a
@@ -949,8 +949,10 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
 - The web console (settings, sidebar and main) has Requests, Control, Research,
   and Jobs views in Korean, English, Simplified Chinese, Hindi, Spanish, and
   French. Requests shows live calls, tokens, cost, extra hints and fetch
-  conflicts; its audit filters (search, model, level, status, time, scope) page
-  through request/gate logs and export CSV or JSON. Control defaults to a
+  conflicts; its always-visible audit filters (search, model, level, status,
+  time, scope) page through request/gate logs and export CSV or JSON. The panel
+  uses hairline-divided readout strips, one teal accent derived from the host
+  theme, borderless actions, and a ruled request inspector. Control defaults to a
   status-only summary (auto-apply switch, four transaction states, last auto
   change and undo, protection summary, forecast, attention links); Advanced
   holds setup steps, gate testing, policy/preset/scope editing, config diff,

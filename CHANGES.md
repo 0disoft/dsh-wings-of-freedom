@@ -20,6 +20,12 @@ migration is required.
   State lives in `wings-auto.json`, `wings-auto-pending.json`,
   `wings-auto-runtime.json`, `wings-auto.lock`, and
   `wings-auto-last-good-*.json`.
+- Console renewal: the panel uses a ruled field-instrument layout instead of
+  stacked rounded cards, with hairline readout strips, one teal accent derived
+  from host tokens, borderless secondary actions, a ruled request inspector, a
+  custom auto-apply switch, and always-visible audit filters (the
+  Model/Level/From/To disclosure was removed). The Advanced section index links
+  all ten sections, including the conditional policy-pack and eval entries.
 - Provenance and protection: `lib/settings-policy.js` fills only absent
   defaults, records `default`/`user`/`auto` provenance, and rejects automatic
   changes that weaken gate protection, endpoints, or effective limits
@@ -46,7 +52,7 @@ migration is required.
   Raw config editing, recover settings, and auto exceptions are in Advanced.
 - Build: the generated `client.js` embeds only the English dictionary and
   value table; all scenario lists and other dictionaries load from
-  `GET .../api/v2/i18n?lang=<code>`. The bundle is 119,925 bytes (target
+  `GET .../api/v2/i18n?lang=<code>`. The bundle is 119,972 bytes (target
   <=120,000).
 - Tests: settings transaction/rollback/recovery/provenance/protection suites,
   insights and limit-proposal safety, raw config and exceptions, auto switch
