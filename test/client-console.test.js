@@ -795,7 +795,7 @@ test('Advanced settings keeps all ten sections, legacy actions, nav, and disable
   const jumps = walk(app.tree).filter((node) => node.props && node.props['data-jump']).map((node) => node.props['data-jump']).sort();
   assert.deepEqual(jumps, ['configReload', 'eval', 'gate', 'observability', 'pack', 'plan', 'policy', 'presets', 'scopes', 'setup'].sort());
   const nav = walk(app.tree).find((node) => node.type === 'nav');
-  assert.equal(walk(nav).filter((node) => node.type === 'button').length, 5);
+  assert.equal(walk(nav).filter((node) => node.type === 'button').length, 10);
   const labels = buttons().map((node) => textOf(node).trim());
   for (const label of ['Refresh diagnosis', 'Test model', 'Copy scope template', 'Test', 'Save', 'Delete', 'Save scope', 'Clear scope', 'Preview changes', 'Reload config', 'Load policy plan', 'Simulate policy', 'Load forecast']) {
     assert.ok(labels.includes(label), 'missing action ' + label);
@@ -834,7 +834,7 @@ test('Advanced settings omits absent conditional sections while keeping navigati
   const jumps = walk(app.tree).filter((node) => node.props && node.props['data-jump']).map((node) => node.props['data-jump']).sort();
   assert.deepEqual(jumps, ['configReload', 'gate', 'observability', 'plan', 'policy', 'presets', 'scopes', 'setup'].sort());
   const nav = walk(app.tree).find((node) => node.type === 'nav');
-  assert.equal(walk(nav).filter((node) => node.type === 'button').length, 5);
+  assert.equal(walk(nav).filter((node) => node.type === 'button').length, 8);
   assert.doesNotMatch(textOf(app.tree), /Policy pack/);
   assert.doesNotMatch(textOf(app.tree), /Eval summary/);
 });
@@ -1527,4 +1527,137 @@ test('auto-apply controls use localized labels in all six languages', async () =
     assert.ok(advancedText.includes(STR[code].autoExceptions), `${code} exceptions label`);
     assert.ok(advancedText.includes(STR[code].rawConfig), `${code} raw config label`);
   }
+});
+
+test('preview and manual reload preserve the auto-apply state', async () => {
+  const auto = {
+    schema: 'wings-auto/v1', enabled: true, status: 'applied', runtimeConfirmed: true,
+    lastTx: { id: 'tx-1', at: '2026-12-28T00:00:00.000Z', kind: 'policy', origin: 'panel', auto: true },
+    lastGood: null, undoAvailable: true, restoreAvailable: true, conflict: null, stopped: null, exceptions: [], history: [],
+  };
+  const config = { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] };
+  const reload = { revision: 0, configRevision: 5, configHash: 'base-hash', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const app = bootClient({ responses: { config: { config, reload, auto } } });
+  await flush(20);
+  app.requestRender();
+  const button = (text) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === text);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  await button(STR.en.advancedSettings).props.onClick();
+  await flush(20);
+  app.requestRender();
+  await button(STR.en.configPreview).props.onClick();
+  await flush(20);
+  app.requestRender();
+  await button(STR.en.simpleView).props.onClick();
+  app.requestRender();
+  await flush();
+  assert.match(textOf(app.tree), /Applied at runtime/);
+  assert.equal(walk(app.tree).find((node) => node.type === 'input' && node.props.role === 'switch').props.checked, true);
+  assert.equal(button(STR.en.undoAuto).props.disabled, false);
+  await button(STR.en.advancedSettings).props.onClick();
+  await flush(20);
+  app.requestRender();
+  await button(STR.en.configApply).props.onClick();
+  await flush(20);
+  app.requestRender();
+  await button(STR.en.simpleView).props.onClick();
+  app.requestRender();
+  await flush();
+  assert.match(textOf(app.tree), /Applied at runtime/);
+  assert.equal(walk(app.tree).find((node) => node.type === 'input' && node.props.role === 'switch').props.checked, true);
+  assert.equal(button(STR.en.undoAuto).props.disabled, false);
+});
+
+test('control shows the last auto change kind and recent settings history', async () => {
+  const auto = {
+    schema: 'wings-auto/v1', enabled: true, status: 'applied', runtimeConfirmed: true,
+    lastTx: { id: 'tx-1', at: '2026-12-28T00:00:00.000Z', kind: 'limit-proposals', origin: 'auto', auto: true },
+    lastGood: null, undoAvailable: true, restoreAvailable: false, conflict: null, stopped: null, exceptions: [],
+    history: [{ id: 'tx-1', at: '2026-12-28T00:00:00.000Z', kind: 'limit-proposals', authority: 'auto', status: 'committed' }],
+  };
+  const config = { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] };
+  const reload = { revision: 0, configRevision: 5, configHash: 'hash', watching: true, lastReloadAt: null, lastReason: null, lastError: null, files: {} };
+  const app = bootClient({ responses: { config: { config, reload, auto } } });
+  await flush(20);
+  app.requestRender();
+  const button = (text) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === text);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /Applied at runtime · limit-proposals/);
+  await button(STR.en.advancedSettings).props.onClick();
+  await flush(20);
+  app.requestRender();
+  const advanced = textOf(app.tree);
+  assert.match(advanced, /Changes: .*limit-proposals \(auto\)/);
+});
+
+test('control reloads diagnostics and eval when the effective config changes', async () => {
+  const auto = {
+    schema: 'wings-auto/v1', enabled: true, status: 'idle', runtimeConfirmed: false, lastTx: null, lastGood: null,
+    undoAvailable: false, restoreAvailable: false, conflict: null, stopped: null, exceptions: [], history: [],
+  };
+  const config = { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] };
+  const reload = { revision: 0, configRevision: 5, configHash: 'base-hash', watching: true, lastReloadAt: null, lastReason: null, lastError: null, files: {} };
+  const applied = {
+    auto: { ...auto, status: 'applied', runtimeConfirmed: true, undoAvailable: true, lastTx: { id: 'tx-1', at: '2026-12-28T00:00:00.000Z', kind: 'policy', origin: 'panel', auto: true } },
+    config, reload: { ...reload, revision: 1, configRevision: 6, configHash: 'next-hash' },
+  };
+  const app = bootClient({ responses: { config: { config, reload, auto }, 'settings/apply': applied } });
+  await flush(20);
+  app.requestRender();
+  const button = (text) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === text);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  const count = (suffix) => app.fetchCalls.filter((call) => call.url.endsWith(suffix)).length;
+  assert.equal(count('/doctor'), 1);
+  assert.equal(count('/eval/summary'), 1);
+  assert.equal(count('/policy-pack'), 1);
+  await button(STR.en.advancedSettings).props.onClick();
+  await flush(20);
+  app.requestRender();
+  const policySelect = walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'off'));
+  policySelect.props.onChange({ target: { value: 'off' } });
+  await flush(20);
+  app.requestRender();
+  assert.equal(count('/doctor'), 2);
+  assert.equal(count('/eval/summary'), 2);
+  assert.equal(count('/policy-pack'), 2);
+});
+
+test('stopped recovery exposes a recover action that confirms and clears the stop', async () => {
+  const stopped = {
+    schema: 'wings-auto/v1', enabled: true, status: 'failed', runtimeConfirmed: false, lastTx: null, lastGood: null,
+    undoAvailable: false, restoreAvailable: false, conflict: null,
+    stopped: { txId: 'tx-1', phase: 'rollback-failed', error: 'runtime offline' }, exceptions: [], history: [],
+  };
+  const recoveredAuto = { ...stopped, status: 'idle', stopped: null };
+  const config = { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] };
+  const reload = { revision: 0, configRevision: 5, configHash: 'hash', watching: true, lastReloadAt: null, lastReason: null, lastError: null, files: {} };
+  const app = bootClient({ responses: { config: { config, reload, auto: stopped }, 'settings/recover': { auto: recoveredAuto, config, reload } } });
+  await flush(20);
+  app.requestRender();
+  const button = (text) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === text);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /runtime offline/);
+  await button(STR.en.advancedSettings).props.onClick();
+  await flush(20);
+  app.requestRender();
+  const recover = button(STR.en.recoverSettings);
+  assert.ok(recover, 'recover button missing');
+  await recover.props.onClick();
+  await flush(20);
+  app.requestRender();
+  const call = app.fetchCalls.filter((item) => item.url.endsWith('/settings/recover')).at(-1);
+  assert.deepEqual(JSON.parse(call.options.body), { confirm: true });
+  assert.doesNotMatch(textOf(app.tree), /runtime offline/);
 });

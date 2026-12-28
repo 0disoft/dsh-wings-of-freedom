@@ -437,8 +437,8 @@ test('control index targets visible headings and leaves the fields mounted', asy
   button(app.tree, 'Advanced settings').props.onClick();
   await flush();
   app.requestRender();
-  const headings = walk(app.tree).filter(node => node.props?.['data-section']);
+  const headings = walk(app.tree).filter(node => node.props?.['data-jump']);
   const links = walk(walk(app.tree).find(node => node.type === 'nav')).filter(node => node.type === 'button');
-  assert.equal(links.length, 5);
+  assert.equal(links.length, 10);
   assert.deepEqual(links.map(textOf), headings.map(textOf));
 });

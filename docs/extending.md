@@ -1254,6 +1254,53 @@ the active Store v2 generation:
   read-only; cost budgets are measured from reported usage and configured rates,
   so missing rate data reports `costData: "missing"` instead of guessing.
 
+## Settings simplification, auto-apply, and insights (v2.7.0)
+
+The v2.7.0 settings surface is additive over API v2 and the v3 config schema:
+
+- `lib/settings-apply.js` exports `SETTINGS_STATE_SCHEMA` (`wings-auto/v1`),
+  `SETTINGS_JOURNAL_SCHEMA` (`wings-auto-journal/v1`),
+  `SETTINGS_SNAPSHOT_SCHEMA` (`wings-auto-snapshot/v1`),
+  `SETTINGS_RUNTIME_SCHEMA` (`wings-auto-runtime/v1`), and
+  `applySettingsIntent`, `undoLastAuto`, `restoreLastGood`,
+  `recoverSettings`, `recoverSettingsSync`, `settingsStatus`,
+  `setAutoEnabled`, `setAutoException`, and `withSettingsLock`. State,
+  journal, runtime confirmation, lock, and last-good snapshots live in the data
+  root as `wings-auto.json`, `wings-auto-pending.json`,
+  `wings-auto-runtime.json`, `wings-auto.lock`, and
+  `wings-auto-last-good-*.json`; they are separate from
+  `wings.config.json`.
+- `lib/settings-policy.js` exports `PROVENANCE_SCHEMA`
+  (`wings-settings-provenance/v1`), `MANAGED_PATHS`,
+  `inferProvenance`, `fillMissingDefaults`, `protectionViolations`,
+  `userSettingViolations`, and `setProvenanceSource`. Default filling only
+  adds absent fields; automatic writes reject protection weakening and
+  user-owned effective changes with `PROTECTION_WEAKENED`,
+  `USER_SETTING_PRESERVED`, `POLICY_LOCK`, `CONFIG_CONFLICT`,
+  `AUTO_DISABLED`, and `RECOVERY_STOPPED`.
+- Owner routes: `GET /api/v2/settings/status` (read-only),
+  `POST /api/v2/settings/apply|undo|restore|auto|recover|exceptions|defaults|policy-pack`,
+  `GET/POST /api/v2/config/raw`, and `GET/POST /api/v2/insights`.
+  `POST /api/v2/insights` applies only `action: "tighten"` limit proposals
+  with a matching config base and returns `autoApplied`; relaxations remain
+  proposals. `POST /api/v2/settings/exceptions` accepts
+  `{path, source: "user"|"auto"}`. Raw config edits are manual transactions
+  with JSON/schema validation and revision/hash conflict checks.
+- `lib/insights.js` exports `INSIGHTS_SCHEMA` (`wings-insights/v1`),
+  `deriveLimitProposals`, `deriveAlerts`, `buildInsights`, and
+  `applyStrengtheningProposals`. Proposals use effective and explicitly
+  configured scope limits, so inherited limits are not reported as missing.
+- Recovery: corrupt state/journal files create a stopped state; mutations fail
+  with `RECOVERY_STOPPED` until `POST /api/v2/settings/recover` with
+  `{"confirm":true}` validates the current configuration and clears the stop.
+  Runtime startup that stops recovery does not record the loaded config as the
+  protection baseline.
+- Compatibility: config values, presets, external edits, and manual Advanced
+  saves remain supported. Removing `wings-auto*` returns to fresh provenance
+  defaults while present config fields stay conservatively user-owned. The
+  panel default view is the simple status screen; Advanced is an explicit
+  entry and retains all ten original sections.
+
 ## Performance and state backend (v2.5.0)
 
 - Reload-time request compilation lives in `lib/runtime.js`: `scopeBaseState()`

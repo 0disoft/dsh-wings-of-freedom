@@ -285,8 +285,8 @@ function stripComments(source, { keepMarkers = true } = {}) {
   return output;
 }
 
-const SPACE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=', '+', '-', '*', '/', '%', '<', '>', '!', '&', '|', '^', '?']);
-const SPACE_BEFORE = new Set([')', ']', '}', ',', ';', ':', '=', '+', '-', '*', '/', '%', '<', '>', '!', '&', '|', '^', '?']);
+const SPACE_AFTER = new Set([')', ']', '}', '(', '[', '{', ',', ';', ':', '=', '+', '-', '*', '/', '%', '<', '>', '!', '&', '|', '^', '?']);
+const SPACE_BEFORE = new Set(['(', '[', '{', ')', ']', '}', ',', ';', ':', '=', '+', '-', '*', '/', '%', '<', '>', '!', '&', '|', '^', '?']);
 const NEWLINE_SAFE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=', '?', '+', '-', '*', '&', '|', '!']);
 
 function compactJsSpacing(source) {
@@ -432,7 +432,7 @@ export function compactClientSource(source) {
     .replace('const SCENES={', 'const SCENES = {')
     .replace(/role:'/g, "role: '")
     .replace("id:'@0disoft/dsh-wings-of-freedom'", "id: '@0disoft/dsh-wings-of-freedom'")
-    .replace('return ()=>clearTimeout(timer)', 'return () => clearTimeout(timer)')
+    .replace('return()=>clearTimeout(timer)', 'return () => clearTimeout(timer)')
     .replace('4000*2**failures', '4000 * 2 ** failures');
   const sceneStart = compact.indexOf('const SCENES = {');
   const sceneEnd = compact.indexOf('const CSS=`', sceneStart);

@@ -7,7 +7,9 @@ dependency to the package.
 
 1. Confirm the clean tree and current branch; do not publish from a dirty tree.
 2. Update `package.json` version, `README.md` install/source links, `CHANGES.md`,
-   and `NOTICE-WINGS.md` (including the AGPL corresponding-source link).
+   `NOTICE-WINGS.md` (including the AGPL corresponding-source link), and keep
+   version/bundle-size notes in `docs/performance.md`, `docs/support-matrix.md`,
+   and `docs/upgrading.md` in sync.
 3. Run:
 
    ```sh

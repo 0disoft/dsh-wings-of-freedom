@@ -731,6 +731,7 @@ test('panel settings routes expose apply, undo, status, toggle, and stylesheet',
     ['/presets', { action: 'save', name: 'stopped-save', text: 'X', mode: 'prepend' }],
     ['/presets', { action: 'delete', name: 'stopped-delete' }],
     ['/gate', { gate: { summary: { profile: 'lab' } } }],
+    ['/settings/auto', { enabled: false }],
   ];
   for (const [sub, body] of blocked) {
     const response = await call('POST', sub, body);

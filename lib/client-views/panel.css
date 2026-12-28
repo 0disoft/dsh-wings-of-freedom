@@ -74,7 +74,7 @@
 .wf-index button{flex:1 0 auto;background:none;padding:7px}
 .wf-index+.wf-section{padding:0;border:none}
 .wf-switch{display:flex;align-items:center;gap:6px;cursor:pointer}
-.wf [data-section]:focus{outline:none;color:var(--a)}
+.wf [data-jump]:focus{outline:none;color:var(--a)}
 .wf-setup-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
 .wf-setup-step{grid-template-columns:1fr auto;align-items:baseline}
 .wf-setup-step .wf-muted{max-width:18ch}

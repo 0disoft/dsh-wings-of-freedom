@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability + v2.5.0 performance/state + v2.5.1 bug fixes + v2.6.0 six-language panel/UX (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability + v2.5.0 performance/state + v2.5.1 bug fixes + v2.6.0 six-language panel/UX + v2.7.0 settings simplification/auto-apply (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -48,7 +48,7 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > the prior behavior. No migration is needed.
 > v2.5.0 adds reload-time compiled request state, incremental stream/refusal
 > scanning, an opt-in Node 24+ SQLite durable state backend (`dsh-wings state`
-> export/import), a compact generated client bundle (119,678 bytes; target
+> export/import), a compact generated client bundle (119,925 bytes; target
 > <=120 KB), and expanded `dsh-wings bench` scenarios. Defaults and the config
 > schema are unchanged; the file state backend remains the default. No
 > migration is needed.
@@ -58,9 +58,15 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > English, Simplified Chinese, Hindi, Spanish, French) plus panel UX updates
 > for request inspection, control navigation, jobs, and research. No migration
 > is needed.
+> v2.7.0 simplifies Control into a status-only default view plus Advanced
+> settings, adds transactional auto-save/rollback/undo with provenance,
+> protection guards, an auto-apply switch (default on) and recovery path,
+> event-driven insights with safe limit proposals, raw config editing, and
+> auto-apply exceptions. The v3 config schema, API v2, Store v2, and existing
+> manual routes stay compatible. No migration is needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.6.0; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.7.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -83,9 +89,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.6.0
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.7.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.6.0
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.7.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -635,7 +641,8 @@ dsh-wings observability export --format otlp --endpoint URL [--root DIR]
   used/remaining/projected exhaustion/risk, top scopes) and a Simulate policy
   button that submits the current scope editor draft for read-only impact
   analysis, showing affected requests, limit changes, estimated cost, and
-  warnings. No automatic fetch is added on tab mount.
+  warnings. (v2.7.0 replaces this manual dashboard flow with event-driven
+  refreshes and safe limit proposals; see the settings section above.)
 - **Rollback** — remove `maxCostUsdPerWindow`/`budgetStatus` from limits, remove
   `rates`/`observability` from `wings.config.json`, and stop using the
   simulation/export commands; no schema or Store migration is required. Durable
@@ -678,7 +685,7 @@ dsh-wings state import --file FILE --backend file [--replace] [--root DIR]
   backends. Node 20/22 cannot enable SQLite and keep the file path.
 - **Client bundle** — `npm run build:client` compacts the generated i18n tables
   and generated code (comments, indentation, safe punctuation spacing) while
-  leaving source modules readable. Current size is 119,678 bytes (was 159,219;
+  leaving source modules readable. Current size is 119,925 bytes (was 159,219;
   target <=120,000); `test/client-build.test.js` enforces the target.
 - **Benchmarks** — `dsh-wings bench` keeps the existing 1,000-request output and
   adds `--stream`, `--state`, and `--all`; `lib/bench.js` reports medians plus a
@@ -920,8 +927,8 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   are no longer core strategies. Install the `wings-research-arms` extension
   pack to use `research:<arm>` IDs; without the pack they are explicit no-ops.
   Session preferences add an optional Concise or Review instruction; None adds
-  nothing. They are available in Korean, English and Chinese and only apply
-  after the gate allows it. The original tools, reasoning and cache key are
+  nothing. The injected instruction text is English and only applies after the
+  gate allows it. The original tools, reasoning and cache key are
   retained. A changed prefix may cause a cache miss. Scope checks are heuristic
   and govern additions only.
 - Research arms are distributed as the pack source at `research-arms/`
@@ -939,19 +946,19 @@ use the same approval/budget variables and `DEEPSEEK_API_KEY`. The local
   per million tokens in USD for a **single rate schedule**. Leave unset for
   mixed pricing. Estimates exclude subscriptions and discounts. Streaming
   measurements stop at 4 MiB or 120 seconds. Token details vary by provider.
-- The web console (settings, sidebar and main) has Requests, Control and Research
-  views in Korean, English and Chinese. Requests shows live calls, tokens, cost,
-  extra hints and fetch conflicts. Control switches the arm, tests the scope gate,
-  edits policy and presets. Research drives AE-CoT run, preview, profile collection,
-  taxonomy, run history and report export. The Requests view also filters the
-  paginated request/gate audit logs (search, model, level, status, time) and copies
-  the selected rows as CSV or JSON. Control includes setup steps derived from
-  `dsh-wings doctor` and the effective config, a scope template copy action, and a
-  model probe. Control also shows hot-reload status, previews pending config
-  changes, applies a reload, lists configured scopes, and the header selects a
-  registered instance when more than one exists. Requests can filter audit rows
-  by scope. Research compares two archived runs by score, calls, tokens,
-  generations, prompt/response size and artifacts. The API lives under
+- The web console (settings, sidebar and main) has Requests, Control, Research,
+  and Jobs views in Korean, English, Simplified Chinese, Hindi, Spanish, and
+  French. Requests shows live calls, tokens, cost, extra hints and fetch
+  conflicts; its audit filters (search, model, level, status, time, scope) page
+  through request/gate logs and export CSV or JSON. Control defaults to a
+  status-only summary (auto-apply switch, four transaction states, last auto
+  change and undo, protection summary, forecast, attention links); Advanced
+  holds setup steps, gate testing, policy/preset/scope editing, config diff,
+  manual reload, last-good restore, policy plan, observability, eval,
+  auto-apply exceptions, and raw config editing. Research drives AE-CoT run,
+  preview, profile collection, taxonomy, run history and report export, and
+  compares archived runs. Jobs lists jobs and events with cancel/resume. The
+  header selects a registered instance when more than one exists. The API lives under
   `/plugins/wings-of-freedom/api/v2` only; v1 and unversioned routes return 404.
   JSON responses use the v2 envelope (`apiVersion`, `envelopeVersion`,
   `requestId`) and carry `x-wings-request-id`/`x-wings-api-version` headers.
@@ -1129,6 +1136,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.6.0).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.7.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

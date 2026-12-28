@@ -10,10 +10,14 @@ import { configHashOf, defaultWingsConfig, readWingsConfig, writeWingsConfig } f
 import {
   applySettingsIntent,
   readSettingsStateForTests,
+  recoverSettings,
+  recoverSettingsSync,
   setAutoEnabled,
   setAutoException,
   settingsStatus,
 } from '../lib/settings-apply.js';
+import { protectionViolations } from '../lib/settings-policy.js';
+import { contractManifest } from '../lib/contracts.js';
 
 async function makeRoot(config = null) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wings-stage5-'));
@@ -80,6 +84,7 @@ test('auto-apply defaults on, turns off cleanly, and keeps manual arm and preset
   assert.equal(disabled.status, 200, disabled.body);
   assert.equal(disabled.wire.value.enabled, false);
   assert.equal(settingsStatus(root).enabled, false);
+  assert.ok(fs.readFileSync(path.join(root, 'config-audit.jsonl'), 'utf8').includes('"event":"settings-auto"'));
 
   const base = bearer(root);
   const rejected = await routeCall(root, 'POST', '/settings/apply', { kind: 'policy', patch: { strategy: 'off' }, base });
@@ -193,4 +198,108 @@ test('raw config editing validates JSON, catches stale revisions, and records a 
   const second = await routeCall(root, 'POST', '/config/raw', { text, base });
   assert.equal(second.status, 409, second.body);
   assert.equal(second.wire.error.code, 'CONFIG_CONFLICT');
+});
+
+test('partial gate and policy patches preserve unrelated configured fields', async (t) => {
+  const root = await makeRoot({
+    ...defaultWingsConfig(),
+    gate: { enforce: true, dryRun: false, onDeny: 'block', mode: 'enforce', allowPrivate: false, denyHosts: ['bad.example'] },
+    policy: { strategy: 'portable', goal: 'keep', seed: 3, ticketMode: 'required', preset: 'review' },
+  });
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  let base = bearer(root);
+  const gate = await applySettingsIntent({ root, kind: 'gate', intent: { gate: { dryRun: true } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: false, origin: 'panel', reload: async () => ({}) });
+  assert.equal(gate.ok, true);
+  let config = readWingsConfig(root).config;
+  assert.equal(config.gate.dryRun, true);
+  assert.equal(config.gate.enforce, true);
+  assert.equal(config.gate.onDeny, 'block');
+  assert.equal(config.gate.mode, 'enforce');
+  assert.equal(config.gate.allowPrivate, false);
+  assert.deepEqual(config.gate.denyHosts, ['bad.example']);
+  base = bearer(root);
+  const policy = await applySettingsIntent({ root, kind: 'policy', intent: { patch: { seed: 5 } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: false, origin: 'panel', reload: async () => ({}) });
+  assert.equal(policy.ok, true);
+  config = readWingsConfig(root).config;
+  assert.equal(config.policy.seed, 5);
+  assert.equal(config.policy.goal, 'keep');
+  assert.equal(config.policy.ticketMode, 'required');
+  assert.equal(config.policy.preset, 'review');
+});
+
+test('protection comparison accounts for inherited limits and avoids new-scope false positives', () => {
+  const before = { gate: { summary: {} }, policyPack: { limits: { maxConcurrentRequests: 1 } }, scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10 } } } } } };
+  const after = { gate: { summary: {} }, policyPack: limitingPack(), scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10, maxConcurrentRequests: 2 } } } } } };
+  assert.ok(protectionViolations(before, after).some((item) => item.code === 'limit-weakened' && item.path.includes('maxConcurrentRequests')));
+  const newScopeBefore = { gate: { summary: {} }, policyPack: { limits: { requestsPerMinute: 5 } }, scopes: { levels: {} } };
+  const newScopeAfter = { gate: { summary: {} }, policyPack: { limits: { requestsPerMinute: 5 } }, scopes: { levels: { agent: { team: { limits: { maxConcurrentRequests: 2 } } } } } };
+  assert.deepEqual(protectionViolations(newScopeBefore, newScopeAfter), []);
+  const armBefore = { arm: { armed: true }, gate: { summary: {} }, policyPack: { limits: {} }, scopes: { levels: {} } };
+  const armAfter = { arm: { armed: false }, gate: { summary: {} }, policyPack: { limits: {} }, scopes: { levels: {} } };
+  assert.ok(protectionViolations(armBefore, armAfter, { systemAuto: true }).some((item) => item.code === 'arm-weakened'));
+  assert.deepEqual(protectionViolations(armBefore, armAfter), []);
+  const scopeBefore = { gate: { summary: {} }, policyPack: { limits: {} }, scopes: { levels: { agent: { team: { limits: { requestsPerMinute: 10 } } } } } };
+  const scopeAfter = { gate: { summary: {} }, policyPack: { limits: {} }, scopes: { levels: { agent: { team: { armed: false, policy: { preset: 'review' }, limits: { requestsPerMinute: 10 } } } } } };
+  const scopeCodes = protectionViolations(scopeBefore, scopeAfter).map((item) => item.code);
+  assert.ok(scopeCodes.includes('scope-armed-weakened'));
+  assert.ok(scopeCodes.includes('scope-policy-changed'));
+});
+
+function limitingPack() {
+  return { limits: { maxConcurrentRequests: 1 } };
+}
+
+test('corrupt settings state and journal stop mutations until explicit recovery', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'wings-auto-pending.json'), '{broken');
+  const recovered = recoverSettingsSync(root);
+  assert.equal(recovered.stopped, true);
+  let status = settingsStatus(root, { recover: false });
+  assert.equal(status.status, 'failed');
+  assert.equal(status.stopped.phase, 'corrupt-journal');
+  const base = bearer(root);
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'policy', intent: { patch: { seed: 5 } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'panel', reload: async () => ({}) }),
+    (error) => error.code === 'RECOVERY_STOPPED',
+  );
+  const cleared = await recoverSettings({ root, confirm: true, reload: async () => ({}) });
+  assert.equal(cleared.recovered, true);
+  assert.equal(fs.existsSync(path.join(root, 'wings-auto-pending.json')), false);
+  status = settingsStatus(root, { recover: false });
+  assert.equal(status.status, 'idle');
+
+  const stateRoot = await makeRoot();
+  t.after(() => fsp.rm(stateRoot, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(stateRoot, 'wings-auto.json'), '{broken');
+  status = settingsStatus(stateRoot, { recover: false });
+  assert.equal(status.status, 'failed');
+  assert.equal(status.stopped.phase, 'corrupt-state');
+  assert.throws(() => setAutoEnabled(stateRoot, false), (error) => error.code === 'RECOVERY_STOPPED');
+  const stateCleared = await recoverSettings({ root: stateRoot, confirm: true, reload: async () => ({}) });
+  assert.equal(stateCleared.recovered, true);
+  assert.equal(settingsStatus(stateRoot, { recover: false }).status, 'idle');
+});
+
+test('restore is unavailable after a direct external config edit', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const base = bearer(root);
+  const applied = await applySettingsIntent({ root, kind: 'policy', intent: { patch: { seed: 4 } }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, origin: 'panel', reload: async () => ({}) });
+  assert.equal(applied.ok, true);
+  assert.equal(settingsStatus(root, { recover: false }).restoreAvailable, true);
+  const drift = readWingsConfig(root).config;
+  drift.policy.seed = 99;
+  fs.writeFileSync(path.join(root, 'wings.config.json'), `${JSON.stringify(drift, null, 2)}\n`);
+  assert.equal(settingsStatus(root, { recover: false }).restoreAvailable, false);
+});
+
+test('contract metadata advertises settings and insights schemas', () => {
+  const versions = contractManifest().versions;
+  assert.equal(versions.settingsState, 'wings-auto/v1');
+  assert.equal(versions.settingsJournal, 'wings-auto-journal/v1');
+  assert.equal(versions.settingsSnapshot, 'wings-auto-snapshot/v1');
+  assert.equal(versions.settingsRuntime, 'wings-auto-runtime/v1');
+  assert.equal(versions.settingsProvenance, 'wings-settings-provenance/v1');
+  assert.equal(versions.insightsSchema, 'wings-insights/v1');
 });

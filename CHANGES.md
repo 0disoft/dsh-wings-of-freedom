@@ -1,11 +1,66 @@
+# 2.7.0 — Settings simplification, transactional automation, and live insights
+
+Feature release on the v2.6.0 tree; the v3 config schema, API v2 envelope,
+Store v2, eval, worker, and existing manual routes stay compatible. No data
+migration is required.
+
+- Control simplification: the default view shows only current protection
+  status, the auto-apply switch, the four transaction states, last auto change,
+  attention items, shortcuts, and a forecast summary. Advanced settings keeps
+  all ten original sections (setup, gate, policy, presets, scopes/limits,
+  config reload, policy plan, observability, policy pack, eval) plus diff,
+  manual reload, last-good restore, raw config editing, and auto-apply
+  exceptions.
+- Transactional auto-apply: `lib/settings-apply.js` serializes writes with a
+  lock, temp+atomic replacement, revision/hash compare-and-set, a recovery
+  journal, rollback, last-good snapshots, history, audit events, undo/restore,
+  and runtime confirmation. New owner routes: `GET/POST /api/v2/insights`,
+  `GET/POST /api/v2/config/raw`, `POST /api/v2/settings/{apply,undo,restore,auto,
+  recover,exceptions,defaults,policy-pack}`, and `GET /api/v2/settings/status`.
+  State lives in `wings-auto.json`, `wings-auto-pending.json`,
+  `wings-auto-runtime.json`, `wings-auto.lock`, and
+  `wings-auto-last-good-*.json`.
+- Provenance and protection: `lib/settings-policy.js` fills only absent
+  defaults, records `default`/`user`/`auto` provenance, and rejects automatic
+  changes that weaken gate protection, endpoints, or effective limits
+  (including inherited limits), or overwrite explicit user settings. Policy
+  lock drift blocks automatic transactions; manual Advanced edits remain
+  available. Auto-save covers confirmed policy, scope, arm, preset, and pack
+  changes; raw config edits are manual transactions with validation and
+  conflict checks.
+- Auto-apply switch and recovery: the switch defaults to on; turning it off
+  rejects automatic writes with `AUTO_DISABLED` while explicit manual arm,
+  preset, policy, scope, gate, and raw-config actions continue to work.
+  Corrupt state/journal files stop mutations until explicit recovery;
+  self-writes do not re-trigger apply; config reloads emit a live event so the
+  panel refreshes status, diagnostics, and analysis without a manual button.
+- Event-driven insights: Control refreshes policy plan, simulation,
+  observability, alerts, and limit proposals on entry, config changes, and
+  events with debounce, request cancellation, and stale-response discard.
+  Only protection-strengthening limit proposals auto-apply; relaxations remain
+  visible proposals for manual Advanced confirmation. Limit proposals honor
+  inherited and explicitly configured limits and reject stale config bases.
+- Presentation and accessibility: six-language labels for the new controls,
+  keyboard-reachable Advanced sections, visible focus styles, labeled
+  switches/textareas, `role="status"` auto state, and localized route errors.
+  Raw config editing, recover settings, and auto exceptions are in Advanced.
+- Build: the generated `client.js` embeds only the English dictionary and
+  value table; all scenario lists and other dictionaries load from
+  `GET .../api/v2/i18n?lang=<code>`. The bundle is 119,925 bytes (target
+  <=120,000).
+- Tests: settings transaction/rollback/recovery/provenance/protection suites,
+  insights and limit-proposal safety, raw config and exceptions, auto switch
+  and manual fallback, diagnostics refresh, history/undo/restore, accessibility
+  and six-language rendering. `npm test` covers 1016 tests.
+
 # 2.6.0 — Six-language panel, DSH metadata, and panel UX
 
 Feature release on the v2.5.1 tree; no migration, schema, API, Store v2, worker,
 or config contract change.
 
 - Languages: the panel selector adds Auto plus Korean, English, Simplified
-  Chinese, Hindi, Spanish, and French. English and Korean dictionaries stay
-  embedded in `client.js`; Simplified Chinese, Hindi, Spanish, and French load
+  Chinese, Hindi, Spanish, and French. Only the English dictionary stays
+  embedded in `client.js`; other dictionaries and all scenario lists load
   from `GET .../api/v2/i18n?lang=<code>`. DSH `locale/*.json` files and
   `icon.svg` provide localized plugin titles/descriptions and register Korean
   and Hindi in the DSH language catalog.

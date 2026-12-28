@@ -259,3 +259,37 @@ test('strengthening application is skipped while automatic apply is disabled', a
   assert.equal(applied.updated, 1);
   assert.equal(readWingsConfig(root).config.scopes.levels.agent.team.limits.maxConcurrentRequests, 2);
 });
+
+test('limit proposals honor inherited or explicit limits and reject stale bases', async (t) => {
+  const configured = {
+    level: 'agent', id: 'team', auditId: 'agent-team', pattern: false,
+    limits: { requestsPerMinute: 10, maxConcurrentRequests: null, maxConcurrentRuns: null, windowSeconds: 60, denyMode: 'reject' },
+    effectiveLimits: { requestsPerMinute: 10, maxConcurrentRequests: 1, windowSeconds: 60, denyMode: 'reject' },
+    patchLimits: { requestsPerMinute: 10 },
+    usage: { requests: { limit: 10, remaining: 8, windowSeconds: 60 } },
+  };
+  const inherited = deriveLimitProposals({ configured: [configured], tracked: [{ key: 'agent-team', activeRequests: 1, runs: 1 }], recent: [] }, null);
+  assert.ok(!inherited.some((item) => item.field === 'maxConcurrentRequests'), 'an inherited limit is not missing');
+  const explicit = deriveLimitProposals({
+    configured: [{ ...configured, effectiveLimits: { ...configured.effectiveLimits, maxConcurrentRequests: null }, patchLimits: { requestsPerMinute: 10, maxConcurrentRequests: null } }],
+    tracked: [{ key: 'agent-team', activeRequests: 1, runs: 1 }],
+    recent: [],
+  }, null);
+  assert.ok(!explicit.some((item) => item.field === 'maxConcurrentRequests'), 'an explicit user null is not overwritten');
+
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const proposal = [{ id: 'add', action: 'tighten', autoApply: true, scope: { level: 'agent', id: 'team' }, field: 'maxConcurrentRequests', proposed: 2 }];
+  const stale = await applyStrengtheningProposals({ root, proposals: proposal, base: { revision: 99, hash: 'stale' }, reload: async () => ({}) });
+  assert.equal(stale.updated, 0);
+  assert.equal(stale.code, 'CONFIG_CONFLICT');
+  assert.equal(readWingsConfig(root).config.revision, 0);
+  const before = bearer(root);
+  const drift = readWingsConfig(root).config;
+  delete drift.scopes.levels.agent.team;
+  fs.writeFileSync(path.join(root, 'wings.config.json'), `${JSON.stringify(drift, null, 2)}\n`);
+  const deleted = await applyStrengtheningProposals({ root, proposals: proposal, base: before, reload: async () => ({}) });
+  assert.equal(deleted.updated, 0);
+  assert.equal(deleted.code, 'CONFIG_CONFLICT');
+  assert.equal(readWingsConfig(root).config.scopes.levels.agent.team, undefined, 'a deleted scope is not resurrected');
+});

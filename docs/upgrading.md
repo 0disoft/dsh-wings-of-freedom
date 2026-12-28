@@ -1,5 +1,57 @@
 # Upgrading
 
+## v2.7.0 — settings simplification, transactional automation, and live insights
+
+v2.7.0 is additive: the v3 config schema, API v2 envelope, Store v2, eval,
+worker, and existing manual routes are unchanged, and no migration is
+required. The package version moves to 2.7.0.
+
+- Control now defaults to a status-only summary and opens Advanced for the ten
+  original sections plus diff, manual reload, last-good restore, raw config
+  editing, and auto-apply exceptions. Automatic diagnostics, eval, policy pack,
+  policy plan, simulation, forecast, and limit proposals refresh on entry,
+  config changes, and events; the header Refresh also reloads settings state.
+- Automatic settings are transactional in `lib/settings-apply.js`: writes
+  serialize through `wings-auto.lock`, use temp+atomic replacement with
+  revision/hash compare-and-set, and keep `wings-auto.json`,
+  `wings-auto-pending.json`, `wings-auto-runtime.json`, and
+  `wings-auto-last-good-*.json` in the data root. Provenance is stored in the
+  state file; defaults fill only absent fields and never write on startup reads.
+  Automatic writes reject protection weakening and user-owned field changes
+  (`PROTECTION_WEAKENED`, `USER_SETTING_PRESERVED`, `POLICY_LOCK`).
+- The auto-apply switch is on by default. Turning it off rejects automatic
+  writes with `AUTO_DISABLED` while explicit manual arm, preset, policy,
+  scope, gate, and raw-config actions continue to work. Corrupt state/journal
+  files and unresolved recovery conflicts stop mutations with
+  `RECOVERY_STOPPED` until `POST /api/v2/settings/recover` with
+  `{"confirm":true}` validates the current config and clears the stop. The
+  Advanced recovery button sends that confirmation; the panel and status also
+  expose `wings-auto` state through `GET /api/v2/settings/status`.
+- New owner routes: `GET/POST /api/v2/insights`,
+  `GET/POST /api/v2/config/raw`, `POST /api/v2/settings/exceptions`, and
+  `POST /api/v2/settings/auto`. Raw edits are manual transactions with JSON
+  and schema validation and revision/hash conflict checks. Exceptions list
+  user-owned managed fields; `source: "auto"` releases an exception and
+  `source: "user"` pins it again. `GET /api/v2/settings/status` is read-only;
+  use `POST /api/v2/settings/recover` for recovery. Automatic limit proposals
+  only add missing protection limits (rejecting stale revision/hash bases);
+  relaxations require a manual Advanced edit.
+- Compatibility and rollback: removing `wings-auto*` files returns the root to
+  fresh defaults (existing config values are still treated conservatively as
+  user intent); turning the switch off or restoring a last-good revision returns
+  to manual/previous behavior. The generated client bundle is 119,925 bytes
+  (target <=120,000).
+
+## v2.6.0 — six-language panel and DSH metadata
+
+v2.6.0 is additive and needs no migration. It adds Auto plus Korean, English,
+Simplified Chinese, Hindi, Spanish, and French panel strings, localized DSH
+`locale/*.json` metadata and `icon.svg`, a request inspector, a sticky
+Control section index, the Jobs detail/events view, Research run selection, and
+`lib/client-views/panel.css`. Only the English dictionary is embedded in
+`client.js`; other dictionaries and scenario lists load from
+`GET /api/v2/i18n?lang=<code>`.
+
 ## v2.5.0 Stage 10 — performance, capacity, and client optimization
 
 Stage 10 is additive and needs no migration. The v3 config schema, API v2,
@@ -46,7 +98,7 @@ The file durable state backend stays the default and Node 20/22 compatible.
   medians and samples. `docs/performance.md` records the method, baseline
   (commit `29e66e8`), targets, and measurements: request hot-path overhead
   0.0996→0.0423 ms/request (-57.5%), stream 400-event throughput +25.1%,
-  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→119,678
+  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→119,925
   bytes (target <=120,000). CI runs the benchmark scenarios plus a Node 24+
   SQLite state run.
 - Client: `npm run build:client` compacts the generated i18n key/value tables
