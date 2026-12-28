@@ -195,6 +195,13 @@ test('forecast aggregates durable usage, budgets, trends, and SLOs', async (t) =
   assert.equal(budgetForecast.requests, 1);
   assert.equal(budgetForecast.budgets[0].usedUsd, 0.003);
   assert.equal(budgetForecast.budgets[0].matchedRequests, 2);
+  const undatedBudget = forecastBudgets({
+    events: [{ type: 'response.completed', data: { status: 200, usage: { input: 10, cached: 0, output: 5, total: 15, cost: 10 } } }],
+    now: budgetNow,
+    windowMs: 3600000,
+    budgets: [{ scope: 'agent-a', limitUsd: 1, windowSeconds: 3600 }],
+  });
+  assert.equal(undatedBudget[0].usedUsd, 0);
 });
 
 test('runtime cost budgets enforce 402/429 policy, charge usage, and expose observability', async (t) => {
