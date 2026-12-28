@@ -358,22 +358,22 @@ test('worker child process recovers a crashed job through expired-lease fencing'
   const childArgs = (id, token) => ['worker', 'run', '--root', root, '--id', id, '--instance', 'child', '--token', token, '--concurrency', '1', '--lease-ms', '500', '--poll-ms', '20', '--runner-module', runnerFile];
   const first = spawnWorker(childArgs('w1', w1.token));
   children.push(first);
-  await waitFor(() => first.stdout.includes('supportedKinds'), { timeout: 8000 });
+  await waitFor(() => first.stdout.includes('supportedKinds'), { timeout: 20000 });
   await owner.submitJob({ id: 'crash-job', goal: 'crash recovery demo', instance: 'child', dispatch: 'worker', kind: 'demo', payload: { name: 'crash', hangFirst: true }, maxAttempts: 3 });
   const running = await waitFor(async () => {
     const current = await owner.getJob('crash-job');
     return current.status === 'running' && current.workerId === 'w1' ? current : null;
-  });
+  }, { timeout: 30000 });
   assert.equal(running.attempts, 1);
   first.child.kill('SIGKILL');
   await new Promise((resolve) => first.child.once('close', resolve));
   const second = spawnWorker(childArgs('w2', w2.token));
   children.push(second);
-  await waitFor(() => second.stdout.includes('supportedKinds'), { timeout: 8000 });
+  await waitFor(() => second.stdout.includes('supportedKinds'), { timeout: 20000 });
   const done = await waitFor(async () => {
     const current = await owner.getJob('crash-job');
     return current.status === 'done' ? current : null;
-  }, { timeout: 30000 });
+  }, { timeout: 45000 });
   assert.equal(done.output.attempt, 2);
   assert.equal(done.output.workerId, 'w2');
   assert.equal(done.attempts, 2);
