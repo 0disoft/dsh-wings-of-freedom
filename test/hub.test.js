@@ -150,6 +150,25 @@ test('hub.state and hub.screen discover provider catalogs and degrade a failing 
   }
 });
 
+test('hub.state surfaces a run listing failure instead of silently showing no runs', async (t) => {
+  const dir = await tmpRoot('state-runs-failure');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'not-a-directory');
+  await fs.writeFile(root, 'x', 'utf8');
+  const warnings = [];
+  const logger = { info() {}, warn(message) { warnings.push(message); }, error() {}, debug() {} };
+  const hub = createHub({
+    ctx: { get: () => null },
+    base: { mode: 'offline' },
+    resolveRoot: () => root,
+    logger,
+  });
+  const state = await hub.state();
+  assert.deepEqual(state.runs, []);
+  assert.ok(state.runsError);
+  assert.ok(warnings.some((line) => line.includes('state run list failed')));
+});
+
 test('hub.state and hub.screen resolve providers and models that expose only a name', async () => {
   const root = await tmpRoot('catalog-names');
   const llm = {
