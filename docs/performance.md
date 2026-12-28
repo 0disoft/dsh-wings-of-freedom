@@ -31,7 +31,7 @@ node bin/wings.js bench --state --state-backend sqlite --rounds 3
 | Stream observation (400 events) | 1.586 ms (252,148 events/s) | no regression | 1.268 ms (315,517 events/s, +25.1% throughput) |
 | Durable state, file backend (100 events) | 389.19 ms | no material regression | 401.00 ms (within run-to-run noise) |
 | Durable state, SQLite backend (100 events) | not available | lower than file | 194.51 ms (-51.5% vs file) |
-| Client bundle | 159,219 bytes | <= 120,000 bytes | 119,596 bytes (-24.9%) |
+| Client bundle | 159,219 bytes | <= 120,000 bytes | 119,678 bytes (-24.8%) |
 
 The hot-path target was fixed after measuring the baseline. The largest
 reductions came from reusing Web `Request` objects, compiling gate/scope/policy

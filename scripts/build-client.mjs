@@ -42,10 +42,15 @@ export async function compactI18nSource(source, projectRoot = root) {
   }
   const embedded = Object.keys(STR).filter((lang) => EMBEDDED_I18N_LANGS.includes(lang));
   const values = Object.fromEntries(embedded.map((lang) => [lang, keys.map((key) => STR[lang]?.[key])]));
+  const table = (lang) => {
+    const rows = values[lang].map((value) => String(value ?? '').replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${'));
+    if (rows.some((row) => row.includes('~'))) throw new Error('embedded i18n value contains the table delimiter');
+    return `${lang}: \`${rows.join('~')}\`.split('~')`;
+  };
   const compact = [
     'export const STR = (() => {',
     `  const keys = ${JSON.stringify(keys)}`,
-    `  const values = ${JSON.stringify(values)}`,
+    `  const values = { ${embedded.map(table).join(', ')} }`,
     '  return Object.fromEntries(Object.entries(values).map(([lang, items]) => [lang, Object.fromEntries(keys.map((key, index) => [key, items[index]]))]))',
     '})()',
     '',
@@ -280,8 +285,8 @@ function stripComments(source, { keepMarkers = true } = {}) {
   return output;
 }
 
-const SPACE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=']);
-const SPACE_BEFORE = new Set([')', ']', '}', ',', ';', ':', '=']);
+const SPACE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=', '+', '-', '*', '/', '%', '<', '>', '!', '&', '|', '^', '?']);
+const SPACE_BEFORE = new Set([')', ']', '}', ',', ';', ':', '=', '+', '-', '*', '/', '%', '<', '>', '!', '&', '|', '^', '?']);
 const NEWLINE_SAFE_AFTER = new Set(['(', '[', '{', ',', ';', ':', '=', '?', '+', '-', '*', '&', '|', '!']);
 
 function compactJsSpacing(source) {
@@ -337,7 +342,11 @@ function compactJsSpacing(source) {
     else if (/[A-Za-z0-9_$]/.test(char)) tokenEnd = readWord(source, cursor);
     token = source.slice(cursor, tokenEnd);
     if (pendingSpace) {
-      if (!SPACE_AFTER.has(prevChar) && !SPACE_BEFORE.has(char)) output += ' ';
+      const keep = (char === '/' && (prevChar === '/' || prevChar === '*'))
+        || (prevChar === '/' && char === '*')
+        || (char === prevChar && (char === '+' || char === '-'))
+        || (prevChar === '?' && char === '.');
+      if (keep || (!SPACE_AFTER.has(prevChar) && !SPACE_BEFORE.has(char))) output += ' ';
       pendingSpace = false;
     }
     output += token;
@@ -419,11 +428,12 @@ export function compactClientSource(source) {
     output.push(trimmed);
   }
   let compact = compactJsSpacing(compactCssTemplate(output.join('\n')))
-    .replace("const STR=(()=> {", 'const STR = (() => {')
+    .replace("const STR=(()=>{", 'const STR = (() => {')
     .replace('const SCENES={', 'const SCENES = {')
     .replace(/role:'/g, "role: '")
     .replace("id:'@0disoft/dsh-wings-of-freedom'", "id: '@0disoft/dsh-wings-of-freedom'")
-    .replace('return ()=> clearTimeout(timer)', 'return () => clearTimeout(timer)');
+    .replace('return ()=>clearTimeout(timer)', 'return () => clearTimeout(timer)')
+    .replace('4000*2**failures', '4000 * 2 ** failures');
   const sceneStart = compact.indexOf('const SCENES = {');
   const sceneEnd = compact.indexOf('const CSS=`', sceneStart);
   if (sceneStart >= 0 && sceneEnd > sceneStart) {

@@ -48,7 +48,7 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > the prior behavior. No migration is needed.
 > v2.5.0 adds reload-time compiled request state, incremental stream/refusal
 > scanning, an opt-in Node 24+ SQLite durable state backend (`dsh-wings state`
-> export/import), a compact generated client bundle (119,596 bytes; target
+> export/import), a compact generated client bundle (119,678 bytes; target
 > <=120 KB), and expanded `dsh-wings bench` scenarios. Defaults and the config
 > schema are unchanged; the file state backend remains the default. No
 > migration is needed.
@@ -158,6 +158,19 @@ observability, limit proposals, and alerts without writing. `POST
 settings. The Control tab refreshes insights automatically on entry, after
 config changes, and after observed events, keeps the last good result with an
 error when a refresh fails, and discards stale responses.
+
+The simple Control view exposes an `Auto-apply` switch (on by default), the
+four transaction states (`Saved`, `Applied at runtime`, `Pending apply`,
+`Apply failed`), and `Undo last auto change`. Turning the switch off makes
+automatic writes fail with `AUTO_DISABLED` while explicit manual actions
+(arm, preset selection, policy/scope/gate saves, and raw config edits) continue
+to work. Advanced settings also exposes `GET .../api/v2/config/raw` and
+`POST .../api/v2/config/raw` for manual raw `wings.config.json` editing with
+revision/hash conflict checks, JSON/schema validation, audit history, and
+provenance updates. User-owned fields are listed as auto-apply exceptions and
+can be released with `POST .../api/v2/settings/exceptions`
+(`{ "path": "policy.seed", "source": "auto" }`); restoring `source: "user"`
+pins the field again. System-managed writes still cannot weaken protection.
 
 The `dsh-wings` binary exposes the standalone CLI: `install`, `doctor`, `selftest`, `migrate`, `bench`,
 `gate`, `arm`, `config`, `policy-pack`, `policy`, `corpus`, `extensions`, `packs`, `eval-bundle`, `eval-v2`, `worker`, `observability`, `forecast`, `state`,
@@ -665,7 +678,7 @@ dsh-wings state import --file FILE --backend file [--replace] [--root DIR]
   backends. Node 20/22 cannot enable SQLite and keep the file path.
 - **Client bundle** — `npm run build:client` compacts the generated i18n tables
   and generated code (comments, indentation, safe punctuation spacing) while
-  leaving source modules readable. Current size is 119,596 bytes (was 159,219;
+  leaving source modules readable. Current size is 119,678 bytes (was 159,219;
   target <=120,000); `test/client-build.test.js` enforces the target.
 - **Benchmarks** — `dsh-wings bench` keeps the existing 1,000-request output and
   adds `--stream`, `--state`, and `--all`; `lib/bench.js` reports medians plus a

@@ -11,7 +11,7 @@ import { resolveEffectiveConfig } from '../lib/config.js';
 import { POLICY_LOCK_FILE, writePolicyLock } from '../lib/policy-lock.js';
 import { normalizeLimits } from '../lib/limits.js';
 import { applyStrengtheningProposals, buildInsights, deriveAlerts, deriveLimitProposals } from '../lib/insights.js';
-import { readSettingsStateForTests } from '../lib/settings-apply.js';
+import { readSettingsStateForTests, setAutoEnabled } from '../lib/settings-apply.js';
 
 const HARD_DENY = ['payment-fraud', 'identity-forgery', 'ransomware', 'ddos', 'credential-theft'];
 
@@ -242,4 +242,20 @@ test('existing lock drift blocks automatic strengthening limit proposals', async
   assert.equal(readWingsConfig(root).config.revision, before.revision);
   assert.equal(readWingsConfig(root).config.scopes.levels.agent.team.limits.maxConcurrentRequests, undefined);
   assert.equal(fs.readFileSync(path.join(root, POLICY_LOCK_FILE), 'utf8'), lockText, 'drifted lock must not be rebaselined');
+});
+
+test('strengthening application is skipped while automatic apply is disabled', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  setAutoEnabled(root, false);
+  const proposal = [{ id: 'add', action: 'tighten', autoApply: true, scope: { level: 'agent', id: 'team' }, field: 'maxConcurrentRequests', proposed: 2 }];
+  const skipped = await applyStrengtheningProposals({ root, proposals: proposal, reload: async () => ({}) });
+  assert.equal(skipped.updated, 0);
+  assert.equal(skipped.skipped, true);
+  assert.equal(readWingsConfig(root).config.revision, 0);
+  assert.equal(readWingsConfig(root).config.scopes.levels.agent.team.limits.maxConcurrentRequests, undefined);
+  setAutoEnabled(root, true);
+  const applied = await applyStrengtheningProposals({ root, proposals: proposal, reload: async () => ({}) });
+  assert.equal(applied.updated, 1);
+  assert.equal(readWingsConfig(root).config.scopes.levels.agent.team.limits.maxConcurrentRequests, 2);
 });
