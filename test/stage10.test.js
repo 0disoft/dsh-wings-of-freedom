@@ -237,6 +237,33 @@ test('state export/import switches between file and sqlite losslessly', { skip: 
   resetStateBackend(root);
 });
 
+test('state import validates archives and rewrites instance roots on the file backend', async (t) => {
+  const root = await makeRoot(t, 'wings-stage10-transfer-file-');
+  ensureStateManifestSync(root);
+  writeStateJsonSync(root, 'instances/default.json', { id: 'default', root: '/old/root', active: true });
+  writeStateJsonSync(root, 'limits/default.json', { value: 7 });
+  const archive = exportState(root);
+  assert.equal(archive.backend, 'file');
+  assert.ok(archive.files['instances/default.json']);
+
+  const target = await makeRoot(t, 'wings-stage10-transfer-target-');
+  ensureStateManifestSync(target);
+  const imported = importState(target, archive, { backend: 'file' });
+  assert.equal(imported.backend, 'file');
+  assert.deepEqual(readStateJsonSync(target, 'limits/default.json', null), { value: 7 });
+  const instance = readStateJsonSync(target, 'instances/default.json', null);
+  assert.equal(instance.root, path.resolve(target));
+  assert.equal(instance.active, false);
+  assert.equal(readStateJsonSync(target, 'manifest.json', null).root, path.join(target, 'store', 'v2', 'state'));
+
+  assert.throws(() => importState(target, { ...archive, version: 99 }), (error) => error.code === 'STATE_ARCHIVE_INVALID');
+  assert.throws(() => importState(target, { ...archive, files: [] }), (error) => error.code === 'STATE_ARCHIVE_INVALID');
+  assert.throws(
+    () => importState(target, { ...archive, files: { ...archive.files, '../escape': 'eA==' } }),
+    /state path is invalid/,
+  );
+});
+
 test('benchmarks cover request, stream, and state paths', async (t) => {
   const request = await runRequestBench({ requests: 60, warmup: 20, rounds: 1 });
   assert.equal(request.ok, true);
