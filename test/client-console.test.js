@@ -22,6 +22,7 @@ function bootClient({ language = 'en', responses = {}, document = undefined } = 
   const clipboard = [];
   async function mockFetch(url, options = {}) {
     fetchCalls.push({ url, options });
+    if (String(url).endsWith('/panel.css')) return new Response('.wf{}', { status: 200, headers: { 'content-type': 'text/css' } });
     const rawPath = (String(url).split('/api/')[1] || '').replace(/^v2\//, '');
     const path = rawPath.replace(/[?&]instance=[^&]+/g, '').replace(/\?$/, '');
     const query = String(url).split('?')[1] || '';
@@ -30,7 +31,7 @@ function bootClient({ language = 'en', responses = {}, document = undefined } = 
     const responseKey = path + '@' + instance;
     const custom = Object.hasOwn(responses, responseKey) ? responses[responseKey] : Object.hasOwn(responses, path) ? responses[path] : undefined;
     if (custom !== undefined) {
-      value = await (typeof custom === 'function' ? custom(url) : custom);
+      value = await (typeof custom === 'function' ? custom(url, options) : custom);
       return new Response(JSON.stringify({ ok: true, value }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (path === 'wings/status') value = { events: [{ session: 's', status: 200, protocol: 'openai', usage: { input: 1, cached: 0, output: 2, cost: 0.001 } }], presets: ['observe'], fallback: 'observe', sessions: {}, gate: true, armed: true };
@@ -827,6 +828,176 @@ test('Advanced settings omits absent conditional sections while keeping navigati
   assert.equal(walk(nav).filter((node) => node.type === 'button').length, 5);
   assert.doesNotMatch(textOf(app.tree), /Policy pack/);
   assert.doesNotMatch(textOf(app.tree), /Eval summary/);
+});
+
+test('Control auto-saves committed policy and scope changes with the current base', async () => {
+  const autoIdle = {
+    schema: 'wings-auto/v1', enabled: true, status: 'idle', runtimeConfirmed: false, lastTx: null, lastGood: null,
+    undoAvailable: false, restoreAvailable: false, conflict: null, stopped: null, history: [],
+  };
+  const reload = { revision: 0, configRevision: 5, configHash: 'base-hash', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const configValue = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload, auto: autoIdle };
+  const appliedAuto = { ...autoIdle, status: 'applied', runtimeConfirmed: true, undoAvailable: true, restoreAvailable: true };
+  const appliedResponse = {
+    auto: appliedAuto,
+    config: { root: { path: '/tmp/wings-fixture' }, arm: { armed: true, policy: { strategy: 'off', goal: 'auto', seed: 0, ticketMode: 'none' }, gate: { enforce: true } }, gate: { summary: { enforce: true } }, warnings: [] },
+    reload: { ...reload, revision: 1, configRevision: 6, configHash: 'next-hash' },
+  };
+  const app = bootClient({ responses: { config: configValue, 'settings/apply': appliedResponse } });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /Watching/);
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const policySelect = walk(app.tree).find((node) => node.type === 'select' && walk(node.children).some((option) => option.props.value === 'off'));
+  assert.ok(policySelect);
+  policySelect.props.onChange({ target: { value: 'off' } });
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  let posts = app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply'));
+  assert.equal(posts.length, 1);
+  let body = JSON.parse(posts[0].options.body);
+  assert.deepEqual(body, { kind: 'policy', intent: { patch: { strategy: 'off' } }, base: { revision: 5, hash: 'base-hash' }, auto: true });
+  assert.match(textOf(app.tree), /Applied at runtime/);
+  await button('Simple view').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.match(textOf(app.tree), /Applied at runtime/);
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const scopeInput = walk(app.tree).find((node) => node.type === 'input' && node.props.placeholder === 'agent-id');
+  scopeInput.props.onChange({ target: { value: 'agent-auto' } });
+  app.requestRender();
+  await flush();
+  const numberInput = walk(app.tree).find((node) => node.type === 'input' && node.props.type === 'number' && node.props.min === 0 && node.props.max === undefined);
+  assert.ok(numberInput);
+  numberInput.props.onChange({ target: { value: '12' } });
+  app.requestRender();
+  await flush();
+  posts = app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply'));
+  assert.equal(posts.length, 1, 'typing must not auto-save');
+  const blurInput = walk(app.tree).find((node) => node.type === 'input' && node.props.type === 'number' && node.props.min === 0 && node.props.max === undefined);
+  assert.equal(typeof blurInput.props.onBlur, 'function');
+  blurInput.props.onBlur();
+  await flush(20);
+  app.requestRender();
+  posts = app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply'));
+  assert.equal(posts.length, 2);
+  body = JSON.parse(posts[1].options.body);
+  assert.equal(body.kind, 'scope');
+  assert.equal(body.intent.id, 'agent-auto');
+  assert.equal(body.intent.patch.limits.requestsPerMinute, 12);
+  assert.deepEqual(body.base, { revision: 6, hash: 'next-hash' });
+});
+
+test('Control surfaces auto conflicts and exposes retry, undo, and restore actions', async () => {
+  const conflictAuto = {
+    schema: 'wings-auto/v1', enabled: true, status: 'pending', runtimeConfirmed: true,
+    lastTx: { id: 'tx-1', kind: 'policy', origin: 'panel', auto: true, before: { revision: 5, hash: 'base' }, after: { revision: 6, hash: 'next' } },
+    lastGood: { txId: 'tx-1', auto: true, expectedRevision: 6, expectedHash: 'next' },
+    undoAvailable: false, restoreAvailable: true,
+    conflict: { id: 'conflict-1', kind: 'policy', reason: 'config revision conflict (expected 5, current 7)', intent: { patch: { strategy: 'off' } }, base: { revision: 5, hash: 'base' }, current: { revision: 7, hash: 'external' } },
+    stopped: null, history: [],
+  };
+  const reload = { revision: 0, configRevision: 7, configHash: 'external', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const configValue = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload, auto: conflictAuto };
+  const appliedAuto = { ...conflictAuto, status: 'applied', conflict: null, undoAvailable: true, restoreAvailable: true };
+  const appliedResponse = {
+    auto: appliedAuto,
+    config: { root: { path: '/tmp/wings-fixture' }, arm: { armed: true, policy: { strategy: 'off', goal: 'auto', seed: 0, ticketMode: 'none' }, gate: { enforce: true } }, gate: { summary: { enforce: true } }, warnings: [] },
+    reload: { ...reload, revision: 1, configRevision: 8, configHash: 'applied' },
+  };
+  const app = bootClient({ responses: { config: configValue, 'settings/apply': appliedResponse, 'settings/undo': appliedResponse, 'settings/restore': appliedResponse } });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  assert.match(textOf(app.tree), /External change conflict/);
+  assert.doesNotMatch(textOf(app.tree), /No issues found/);
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  assert.equal(button('Undo last auto change').props.disabled, true);
+  assert.equal(button('Restore last good').props.disabled, false);
+  assert.ok(button('Retry apply'));
+  await button('Retry apply').props.onClick();
+  await flush(20);
+  app.requestRender();
+  const retry = app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply')).at(-1);
+  assert.deepEqual(JSON.parse(retry.options.body), { retry: true, confirm: true, auto: true });
+  assert.match(textOf(app.tree), /Applied at runtime/);
+  assert.equal(button('Retry apply'), undefined);
+  assert.equal(button('Undo last auto change').props.disabled, false);
+  await button('Undo last auto change').props.onClick();
+  await flush(20);
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/settings/undo') && call.options?.method === 'POST'));
+  await button('Restore last good').props.onClick();
+  await flush(20);
+  app.requestRender();
+  assert.ok(app.fetchCalls.some((call) => call.url.endsWith('/settings/restore') && call.options?.method === 'POST'));
+});
+
+test('Control auto-saves preset text only when the editor loses focus', async () => {
+  const autoIdle = { schema: 'wings-auto/v1', enabled: true, status: 'idle', runtimeConfirmed: false, lastTx: null, lastGood: null, undoAvailable: false, restoreAvailable: false, conflict: null, stopped: null, history: [] };
+  const reload = { revision: 0, configRevision: 2, configHash: 'preset-base', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const configValue = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload, auto: autoIdle };
+  const appliedResponse = {
+    auto: { ...autoIdle, status: 'applied', runtimeConfirmed: true, undoAvailable: true, restoreAvailable: true },
+    config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] },
+    reload: { ...reload, revision: 1, configRevision: 2, configHash: 'preset-base' },
+  };
+  const app = bootClient({
+    responses: {
+      config: configValue,
+      'settings/apply': appliedResponse,
+      presets: (url, options) => {
+        const body = options && options.body ? JSON.parse(options.body) : null;
+        if (body && body.action === 'read') return { name: 'mine', text: 'ORIGINAL', mode: 'prepend' };
+        return { active: { name: 'mine', editable: true }, items: [{ name: 'mine', editable: true }], editableDir: '' };
+      },
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const textarea = walk(app.tree).find((node) => node.type === 'textarea' && node.props['aria-label'] === STR.en.presets);
+  assert.ok(textarea);
+  assert.equal(textarea.props.value, 'ORIGINAL');
+  textarea.props.onChange({ target: { value: 'UPDATED' } });
+  app.requestRender();
+  await flush();
+  assert.equal(app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply')).length, 0, 'typing must not auto-save');
+  const currentTextarea = walk(app.tree).find((node) => node.type === 'textarea' && node.props['aria-label'] === STR.en.presets);
+  assert.equal(typeof currentTextarea.props.onBlur, 'function');
+  currentTextarea.props.onBlur();
+  await flush(20);
+  app.requestRender();
+  const post = app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply')).at(-1);
+  assert.ok(post);
+  const body = JSON.parse(post.options.body);
+  assert.equal(body.kind, 'preset-save');
+  assert.equal(body.intent.name, 'mine');
+  assert.equal(body.intent.text, 'UPDATED');
+  assert.equal(body.intent.mode, 'prepend');
 });
 
 test('language selector offers auto and six languages and loads translations on demand', async () => {

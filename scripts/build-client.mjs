@@ -434,16 +434,14 @@ export function compactClientSource(source) {
 
 async function main() {
   const check = process.argv.includes('--check');
-  const [template, model, views, css] = await Promise.all([
+  const [template, model, views] = await Promise.all([
     fs.readFile(clientPath, 'utf8'),
     bundleClientModel(root),
     bundleClientViews(root),
-    fs.readFile(path.join(root, 'lib/client-views/panel.css'), 'utf8'),
   ]);
   const styleBlock = /const CSS\s*=\s*`[^`]*`/;
   if (!styleBlock.test(template)) throw new Error('Missing client CSS block');
-  const styled = template.replace(styleBlock, () => 'const CSS=`' + css.trim().replace(/\r?\n/g, '') + '`');
-  const next = compactClientSource(inlineClientViews(inlineClientModel(styled, model), views));
+  const next = compactClientSource(inlineClientViews(inlineClientModel(template, model), views));
   if (check) {
     if (next !== template) {
       console.error('client.js is out of date; run npm run build:client');

@@ -113,7 +113,13 @@ sources (shared, requests, control, research) plus the `client.js` template.
 `scripts/build-client.mjs` statically resolves relative imports in the view
 sources into the single `client.js` factory; after editing any source, run
 `npm run build:client` (the test suite checks that the checked-in bundle is
-current). The panel and package metadata support Korean, English, Simplified
+current). Panel CSS is served from `GET .../api/v2/panel.css`. Settings writes
+go through the serialized transaction coordinator in `lib/settings-apply.js`:
+`GET .../api/v2/settings/status`, `POST .../api/v2/settings/apply`,
+`POST .../api/v2/settings/undo`, `POST .../api/v2/settings/restore`, and
+`POST .../api/v2/settings/auto` provide auto-save, conflict, undo, restore,
+and runtime-confirmation status while retaining the manual Advanced controls.
+The panel and package metadata support Korean, English, Simplified
 Chinese, Hindi, Spanish, and French. The English dictionary is embedded in
 `client.js`; other languages load from `GET .../api/v2/i18n?lang=<code>`. DSH
 `locale/*.json` files provide localized plugin titles and descriptions.
