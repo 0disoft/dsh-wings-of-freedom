@@ -41,7 +41,7 @@ required. The package version moves to 2.7.0.
 - Compatibility and rollback: removing `wings-auto*` files returns the root to
   fresh defaults (existing config values are still treated conservatively as
   user intent); turning the switch off or restoring a last-good revision returns
-  to manual/previous behavior. The generated client bundle is 119,979 bytes
+  to manual/previous behavior. The generated client bundle is 119,993 bytes
   (target <=120,000).
 
 ## v2.6.0 — six-language panel and DSH metadata
@@ -100,7 +100,7 @@ The file durable state backend stays the default and Node 20/22 compatible.
   medians and samples. `docs/performance.md` records the method, baseline
   (commit `29e66e8`), targets, and measurements: request hot-path overhead
   0.0996→0.0423 ms/request (-57.5%), stream 400-event throughput +25.1%,
-  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→119,979
+  SQLite state 194.5 ms vs 401.0 ms for 100 events, client 159,219→119,993
   bytes (target <=120,000). CI runs the benchmark scenarios plus a Node 24+
   SQLite state run.
 - Client: `npm run build:client` compacts the generated i18n key/value tables
