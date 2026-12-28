@@ -3,7 +3,7 @@
 Independent DeepSeek Harness plugin **based on [dsh-jailbreak](https://github.com/xqpsec/dsh-jailbreak)**.
 Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES.md).
 
-> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability + v2.5.0 performance/state + v2.5.1 bug fixes (this tree):** configuration is
+> **v2.0.0 transition (Stages 1–5) + v2.1.0 snapshots + v2.2.0 evaluation v2 + v2.3.0 worker pool + v2.4.0 policy simulation/observability + v2.5.0 performance/state + v2.5.1 bug fixes + v2.6.0 six-language panel/UX (this tree):** configuration is
 > `wings.config.json` schemaVersion 3 under `~/.dsh/wings`; environment variables
 > use `WINGS_*`, model tools `wings_*`, and the slash command is `/wings`.
 > The panel API is v2 under `/plugins/wings-of-freedom/api/v2` only (v1 and
@@ -54,9 +54,13 @@ Maintained by 0disoft. No upstream endorsement. [Changes and provenance](CHANGES
 > migration is needed.
 > v2.5.1 is a bug-fix release on 2.5.0 (jobs, state/audit safety, runtime,
 > transport, and panel); see `CHANGES.md`. No migration is needed.
+> v2.6.0 adds six-language panel and DSH metadata support (Auto, Korean,
+> English, Simplified Chinese, Hindi, Spanish, French) plus panel UX updates
+> for request inspection, control navigation, jobs, and research. No migration
+> is needed.
 > Run `dsh-wings migrate --to v3 --store --state` before starting; it
 > copies a populated
-> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.5.1; the
+> `~/.dsh/jailbreak` into `~/.dsh/wings`. The package version is 2.6.0; the
 > release is untagged until you cut one.
 
 Wings of Freedom restores the upstream request-boundary kernel, web console,
@@ -79,9 +83,9 @@ Install the published package into a separate Harness profile, for example
 `wings-test`, or install the tagged GitHub source:
 
 ```sh
-dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.5.1
+dsh plugin --profile wings-test add @0disoft/dsh-wings-of-freedom@2.6.0
 # or from GitHub:
-dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.5.1
+dsh plugin --profile wings-test add github:0disoft/dsh-wings-of-freedom#v2.6.0
 ```
 
 Restart the profile after installation. `node bin/wings.js install --profile
@@ -1072,6 +1076,6 @@ terms, and [NOTICE-WINGS.md](NOTICE-WINGS.md) records this distribution's change
 The upstream LICENSE, LICENSE-GATE, LICENSE-COMMERCIAL.md, NOTICE and scope.txt
 remain unchanged; LICENSE-COMMERCIAL.md covers the upstream project only. See
 [the scope statement](SCOPE.md) for the rules and the strict default gate. This
-software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.5.1).
+software comes without warranty. [Download the source for this edition](https://github.com/0disoft/dsh-wings-of-freedom/tree/v2.6.0).
 Network operators distributing modifications must offer users the corresponding
 source for the running version and update the source link in the panel.

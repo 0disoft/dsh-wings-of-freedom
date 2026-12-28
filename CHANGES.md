@@ -1,3 +1,26 @@
+# 2.6.0 — Six-language panel, DSH metadata, and panel UX
+
+Feature release on the v2.5.1 tree; no migration, schema, API, Store v2, worker,
+or config contract change.
+
+- Languages: the panel selector adds Auto plus Korean, English, Simplified
+  Chinese, Hindi, Spanish, and French. English and Korean dictionaries stay
+  embedded in `client.js`; Simplified Chinese, Hindi, Spanish, and French load
+  from `GET .../api/v2/i18n?lang=<code>`. DSH `locale/*.json` files and
+  `icon.svg` provide localized plugin titles/descriptions and register Korean
+  and Hindi in the DSH language catalog.
+- Panel UX: Requests uses an inspector with live search and error filtering that
+  keeps the selected request and audit filters stable; Control adds a sticky
+  section index; Jobs scopes detail/events to the selected job; Research adds
+  run selection and keyboard-scrollable regions; shared CSS moved to
+  `lib/client-views/panel.css`.
+- Accessibility: labeled inputs and textareas, focus-visible styling, tabbable
+  regions, `aria-pressed` controls, and arrow-key navigation in request rows.
+- Tests: six-language dictionaries and lazy loading, the `/i18n` route, DSH
+  locale metadata exports, request inspector/filter behavior, control index
+  targets, and profile-isolated doctor diagnostics. The generated client bundle
+  stays under the 120,000-byte target.
+
 # 2.5.1 — Bug fixes for jobs, state, runtime, and panel
 
 Bug-fix release on the v2.5.0 tree; no migration, schema, API, Store v2, or
