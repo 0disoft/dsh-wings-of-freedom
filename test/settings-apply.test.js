@@ -16,9 +16,11 @@ import {
   readSettingsStateForTests,
   recordRuntimeSnapshot,
   recoverSettingsSync,
+  recoverSettings,
   restoreLastGood,
   settingsStatus,
   undoLastAuto,
+  withSettingsLock,
 } from '../lib/settings-apply.js';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -79,6 +81,8 @@ test('auto apply validates, commits, records runtime, undo restores monotonicall
   const config = JSON.parse(fs.readFileSync(path.join(root, 'wings.config.json'), 'utf8'));
   assert.equal(config.policy.strategy, 'off');
   assert.equal(config.policy.seed, 1);
+  const schemaKeys = Object.keys(defaultWingsConfig());
+  assert.deepEqual(Object.keys(config).filter((key) => !schemaKeys.includes(key)).sort(), ['previousHash', 'updatedAt'], 'persisted config keeps the existing schema shape plus standard write metadata');
 
   const undone = await undoLastAuto({ root, ...runtimeCallbacks(handle) });
   assert.equal(undone.restored, 'undo');
@@ -225,6 +229,106 @@ test('rollback failure stops automatic recovery and surfaces the stopped state',
   const recovered = recoverSettingsSync(root);
   assert.equal(recovered.stopped, true);
   assert.equal(JSON.stringify(readSettingsStateForTests(root)), before, 'stopped transactions must not auto-retry');
+});
+
+test('stopped recovery blocks all mutations until explicit validated recovery succeeds', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const base = bearer(root);
+  const offline = async () => { throw new Error('runtime offline'); };
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'arm', intent: { armed: false }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, reload: offline }),
+    (error) => error.code === 'ROLLBACK_FAILED',
+  );
+  assert.equal(settingsStatus(root).status, 'failed');
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'arm', intent: { armed: false }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: false, reload: offline }),
+    (error) => error.code === 'RECOVERY_STOPPED',
+  );
+  await assert.rejects(() => undoLastAuto({ root, reload: offline }), (error) => error.code === 'RECOVERY_STOPPED');
+  await assert.rejects(() => restoreLastGood({ root, reload: offline }), (error) => error.code === 'RECOVERY_STOPPED');
+  await assert.rejects(() => withSettingsLock(root, async () => 'unexpected'), (error) => error.code === 'RECOVERY_STOPPED');
+  await assert.rejects(() => recoverSettings({ root, confirm: false }), (error) => error.code === 'CONFIRM_REQUIRED');
+  const handle = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: false });
+  t.after(() => handle.dispose());
+  const recovered = await recoverSettings({ root, confirm: true, ...runtimeCallbacks(handle) });
+  assert.equal(recovered.recovered, true);
+  assert.equal(settingsStatus(root).stopped, null);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'wings.config.json'), 'utf8')).revision, base.revision);
+  const applied = await applySettingsIntent({ root, kind: 'arm', intent: { armed: false }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, ...runtimeCallbacks(handle) });
+  assert.equal(applied.ok, true);
+});
+
+test('failure after a successful reload rolls back disk and runtime before recording history', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const handle = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: false });
+  t.after(() => handle.dispose());
+  const base = bearer(root);
+  let commits = 0;
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'policy',
+      intent: { patch: { strategy: 'off' } },
+      expectedRevision: base.revision,
+      expectedConfigHash: base.hash,
+      auto: true,
+      hooks: { beforeCommit() { commits += 1; throw new Error('metadata persistence failed'); } },
+      ...runtimeCallbacks(handle),
+    }),
+    /metadata persistence failed/,
+  );
+  assert.equal(commits, 1);
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'wings.config.json'), 'utf8'));
+  assert.equal(config.policy.strategy, 'portable');
+  assert.equal(config.revision, base.revision);
+  assert.equal(handle.snapshot().policy.strategy, 'portable');
+  assert.match(handle.reloadStatus().lastReason, /^settings-rollback/);
+  const { state, journal } = readSettingsStateForTests(root);
+  assert.equal(state.stopped, null);
+  assert.equal(state.lastTx, null);
+  assert.equal(journal, null);
+  assert.equal(state.history.at(-1).status, 'failed');
+  assert.equal(state.history.at(-1).rolledBack, true);
+  assert.equal(settingsStatus(root).status, 'idle');
+});
+
+test('external edit between preset files restores owned files and preserves the external edit', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  savePreset('mine', { text: 'OLD', mode: 'prepend', root });
+  const indexPath = path.join(root, 'prompts', 'index.json');
+  const indexBefore = fs.readFileSync(indexPath, 'utf8');
+  const base = bearer(root);
+  let reloads = 0;
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'preset-save',
+      intent: { name: 'mine', text: 'NEW', mode: 'append' },
+      expectedRevision: base.revision,
+      expectedConfigHash: base.hash,
+      auto: true,
+      reload: async () => { reloads += 1; return {}; },
+      hooks: { beforeWrite(filePath, index) { if (index === 1) fs.writeFileSync(indexPath, 'EXTERNAL'); } },
+    }),
+    (error) => error.code === 'ROLLBACK_FAILED',
+  );
+  assert.equal(reloads, 0);
+  assert.equal(fs.readFileSync(path.join(root, 'prompts', 'mine.md'), 'utf8'), 'OLD');
+  assert.equal(fs.readFileSync(indexPath, 'utf8'), 'EXTERNAL');
+  let status = settingsStatus(root);
+  assert.equal(status.status, 'failed');
+  assert.equal(status.stopped.phase, 'rollback-conflict');
+  assert.equal(readSettingsStateForTests(root).journal.phase, 'stopped');
+  fs.writeFileSync(indexPath, indexBefore);
+  const recovered = await recoverSettings({ root, confirm: true, reload: async () => ({}) });
+  assert.equal(recovered.recovered, true);
+  status = settingsStatus(root);
+  assert.equal(status.stopped, null);
+  assert.equal(readSettingsStateForTests(root).journal, null);
+  assert.equal(status.status, 'idle');
 });
 
 test('external preset edit during a transaction is a conflict and is not overwritten', async (t) => {
@@ -427,6 +531,30 @@ test('runtime confirmation is separate from commit and detaches on dispose', asy
   assert.equal(settingsStatus(root).status, 'applied');
 });
 
+test('runtime confirmation rejects a stale process boot and stale runtime detach', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const first = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: false });
+  t.after(() => first.dispose());
+  const second = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: false });
+  t.after(() => second.dispose());
+  const base = bearer(root);
+  const applied = await applySettingsIntent({ root, kind: 'arm', intent: { armed: false }, expectedRevision: base.revision, expectedConfigHash: base.hash, auto: true, ...runtimeCallbacks(second) });
+  assert.equal(applied.status, 'applied');
+  const runtimeFile = path.join(root, 'wings-auto-runtime.json');
+  const runtime = JSON.parse(fs.readFileSync(runtimeFile, 'utf8'));
+  fs.writeFileSync(runtimeFile, JSON.stringify({ ...runtime, bootId: 'previous-process-boot' }));
+  assert.equal(settingsStatus(root).status, 'saved');
+  recordRuntimeSnapshot(root, { revision: runtime.configRevision, hash: runtime.configHash });
+  assert.equal(settingsStatus(root).status, 'applied');
+  const third = attach({ fetch: async () => new Response('{}') }, { root, audit: false, watch: false });
+  t.after(() => third.dispose());
+  await second.dispose();
+  assert.equal(settingsStatus(root).status, 'applied', 'detaching an older runtime must not clear a newer confirmation');
+  await third.dispose();
+  assert.equal(settingsStatus(root).status, 'saved');
+});
+
 test('manual save clears undo but restore still reverts the last committed change', async (t) => {
   const root = await makeRoot();
   t.after(() => fsp.rm(root, { recursive: true, force: true }));
@@ -494,6 +622,34 @@ test('watch mode ignores self-write events but still reloads external config edi
   assert.ok(handle.reloadStatus().revision > afterWait.revision, 'external edit should trigger a watch reload');
   assert.match(handle.reloadStatus().lastReason, /^watch:/);
   assert.equal(handle.snapshot().policy.seed, 42);
+  const configPath = path.join(root, 'wings.config.json');
+  const stableA = fs.readFileSync(configPath, 'utf8');
+  const externalB = JSON.parse(stableA);
+  externalB.policy.seed = 7;
+  fs.writeFileSync(configPath, `${JSON.stringify(externalB, null, 2)}\n`);
+  fs.writeFileSync(configPath, stableA);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  let disk = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  assert.equal(handle.snapshot().configHash, configHashOf(disk), 'external A-B-A must converge to disk');
+  assert.equal(handle.snapshot().policy.seed, 42);
+  const rollbackBase = bearer(root);
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'policy',
+      intent: { patch: { seed: 5 } },
+      expectedRevision: rollbackBase.revision,
+      expectedConfigHash: rollbackBase.hash,
+      auto: true,
+      hooks: { beforeCommit() { throw new Error('rollback watch test'); } },
+      ...runtimeCallbacks(handle),
+    }),
+    /rollback watch test/,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  disk = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  assert.equal(disk.policy.seed, 42);
+  assert.equal(handle.snapshot().configHash, configHashOf(disk), 'rollback events must converge to disk');
 });
 
 test('panel settings routes expose apply, undo, status, toggle, and stylesheet', async (t) => {
@@ -558,4 +714,33 @@ test('panel settings routes expose apply, undo, status, toggle, and stylesheet',
   assert.equal(css.status, 200);
   assert.equal(css.headers['content-type'], 'text/css; charset=utf-8');
   assert.match(css.body, /\.wf-title\{/);
+  const stoppedBase = bearer(root);
+  await assert.rejects(
+    () => applySettingsIntent({ root, kind: 'arm', intent: { armed: false }, expectedRevision: stoppedBase.revision, expectedConfigHash: stoppedBase.hash, auto: true, reload: async () => { throw new Error('runtime offline'); } }),
+    (error) => error.code === 'ROLLBACK_FAILED',
+  );
+  const blocked = [
+    ['/settings/apply', { kind: 'arm', intent: { armed: false }, base: stoppedBase }],
+    ['/settings/undo', {}],
+    ['/settings/restore', {}],
+    ['/policy/apply', { policy: { preset: 'review' }, expectedRevision: stoppedBase.revision }],
+    ['/arm', { on: false }],
+    ['/policy', { policy: { preset: 'review' } }],
+    ['/scopes', { action: 'set', level: 'agent', id: 'team-a', patch: { policy: { preset: 'review' } } }],
+    ['/presets', { action: 'select', name: 'concise' }],
+    ['/presets', { action: 'save', name: 'stopped-save', text: 'X', mode: 'prepend' }],
+    ['/presets', { action: 'delete', name: 'stopped-delete' }],
+    ['/gate', { gate: { summary: { profile: 'lab' } } }],
+  ];
+  for (const [sub, body] of blocked) {
+    const response = await call('POST', sub, body);
+    assert.equal(response.status, 409, `${sub}: ${response.body}`);
+    assert.equal(response.wire.error.code, 'RECOVERY_STOPPED', sub);
+  }
+  const noConfirm = await call('POST', '/settings/recover', { confirm: false });
+  assert.equal(noConfirm.status, 400);
+  assert.equal(noConfirm.wire.error.code, 'CONFIRM_REQUIRED');
+  const recovered = await call('POST', '/settings/recover', { confirm: true });
+  assert.equal(recovered.status, 200, recovered.body);
+  assert.equal(recovered.wire.value.auto.stopped, null);
 });

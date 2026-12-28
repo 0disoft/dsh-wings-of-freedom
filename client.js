@@ -229,9 +229,16 @@ const toastNow=typeof toast==='function' ? toast:()=> {}
 const setError=(error)=> setErr(`${t.failed}: ${error && error.message ? error.message : String(error)}`)
 let jobRequestSeq=0
 let runPickSeq=0
+let autoTail=Promise.resolve()
+let autoLast=null
+let autoOrigin=null
 const inFlightLoads=new Map()
 let loadEpoch=0
 const instanceKey=()=> String(read().instanceId || 'default')
+const applyConfigOut=(out)=> {if (!out) return
+if (out.config && out.reload) setConfigInfo({config:out.config,reload:out.reload,auto:out.auto})
+else if (out.auto) setConfigInfo((prev)=> ({...(prev || {}),auto:out.auto}))
+if (out.config && out.config.arm) setArm((prev)=> ({...(prev || {}),...out.config.arm}))}
 function latestLoad(key,task) {const instance=instanceKey()
 const epoch=loadEpoch
 const requestKey=key + '@' + instance
@@ -446,33 +453,43 @@ try {const out=await api('config')
 if (isCurrent()) setConfigInfo(out)
 return out} catch (error) {if (isCurrent()) setConfigInfo({error:String(error && error.message ? error.message:error)})
 throw error}})},async applyAuto(payload={}) {setErr('')
-try {const out=await api('settings/apply',{...payload,auto:true})
-if (out && out.config && out.reload) setConfigInfo({config:out.config,reload:out.reload,auto:out.auto})
-else if (out && out.auto) setConfigInfo((prev)=> ({...(prev || {}),auto:out.auto}))
-if (out && out.config && out.config.arm) setArm((prev)=> ({...(prev || {}),...out.config.arm}))
+const send=async ()=> {let body=payload
+const base=payload.base
+if (base && autoLast) {const matchesBefore=base.revision===autoLast.before.revision && base.hash===autoLast.before.hash
+const matchesOrigin=autoOrigin && base.revision===autoOrigin.revision && base.hash===autoOrigin.hash
+if (matchesBefore || matchesOrigin) body={...payload,base:{revision:autoLast.after.revision,hash:autoLast.after.hash}}}
+const out=await api('settings/apply',{...body,auto:true})
+if (out && out.after && body.base) {if (!autoOrigin) autoOrigin=base
+autoLast={before:body.base,after:{revision:out.after.revision,hash:out.after.hash}}}
+applyConfigOut(out)
 if (payload.kind==='scope') {try {setScopes(await api('scopes'))
 if (typeof setLimits==='function') {const limits=await api('limits')
 if (limits) setLimits(limits)}} catch {}}
-return out} catch (error) {setError(error)
+return out}
+const pending=autoTail.then(send,send)
+autoTail=pending.catch(()=> {})
+try {return await pending} catch (error) {autoLast=null
+autoOrigin=null
+setError(error)
 try {const cfg=await api('config')
 if (cfg) setConfigInfo(cfg)} catch {}
 return undefined}},async undoAuto() {setErr('')
 try {const out=await api('settings/undo',{})
-if (out && out.config && out.reload) setConfigInfo({config:out.config,reload:out.reload,auto:out.auto})
-else if (out && out.auto) setConfigInfo((prev)=> ({...(prev || {}),auto:out.auto}))
-if (out && out.config && out.config.arm) setArm((prev)=> ({...(prev || {}),...out.config.arm}))
+autoLast=null
+autoOrigin=null
+applyConfigOut(out)
 return out} catch (error) {setError(error)
 return undefined}},async restoreAuto() {setErr('')
 try {const out=await api('settings/restore',{})
-if (out && out.config && out.reload) setConfigInfo({config:out.config,reload:out.reload,auto:out.auto})
-else if (out && out.auto) setConfigInfo((prev)=> ({...(prev || {}),auto:out.auto}))
-if (out && out.config && out.config.arm) setArm((prev)=> ({...(prev || {}),...out.config.arm}))
+autoLast=null
+autoOrigin=null
+applyConfigOut(out)
 return out} catch (error) {setError(error)
 return undefined}},async retryAuto() {setErr('')
 try {const out=await api('settings/apply',{retry:true,confirm:true,auto:true})
-if (out && out.config && out.reload) setConfigInfo({config:out.config,reload:out.reload,auto:out.auto})
-else if (out && out.auto) setConfigInfo((prev)=> ({...(prev || {}),auto:out.auto}))
-if (out && out.config && out.config.arm) setArm((prev)=> ({...(prev || {}),...out.config.arm}))
+autoLast=null
+autoOrigin=null
+applyConfigOut(out)
 return out} catch (error) {setError(error)
 try {const cfg=await api('config')
 if (cfg) setConfigInfo(cfg)} catch {}
@@ -718,23 +735,22 @@ const configMetricValue=autoLabel || reloadLabel
 const scopeAuto=(overrides={})=> {const id=String(overrides.id ?? scopeId).trim()
 if (!id) return
 const patch={}
-const armed=overrides.armed ?? scopeArmed
-if (armed !=='inherit') patch.armed=armed==='on'
-const presetName=String(overrides.preset ?? scopePreset).trim()
-if (presetName) patch.policy={preset:presetName}
-const denyMode=overrides.denyMode ?? scopeDenyMode
+if (overrides.armed !==undefined && overrides.armed !=='inherit') patch.armed=overrides.armed==='on'
+if (overrides.preset !==undefined) {const presetName=String(overrides.preset ?? '').trim()
+if (presetName) patch.policy={preset:presetName}}
 const limits={}
-const addLimit=(key,value)=> {const text=String(value ?? '').trim()
+const addLimit=(key,value)=> {if (value===undefined) return
+const text=String(value ?? '').trim()
 if (!text) return
 const number=Number(text)
 if (Number.isFinite(number)) limits[key]=number}
-addLimit('requestsPerMinute',overrides.requestsPerMinute ?? scopeRequestsPerMinute)
-addLimit('maxConcurrentRequests',overrides.maxConcurrentRequests ?? scopeMaxConcurrentRequests)
-addLimit('maxTargetCallsPerWindow',overrides.maxTargetCallsPerWindow ?? scopeMaxTargetCallsPerWindow)
-addLimit('windowSeconds',overrides.windowSeconds ?? scopeWindowSeconds)
-addLimit('maxBytes',overrides.maxBytes ?? scopeMaxBytes)
-addLimit('maxConcurrentRuns',overrides.maxConcurrentRuns ?? scopeMaxConcurrentRuns)
-if (denyMode && denyMode !=='inherit') limits.denyMode=denyMode
+addLimit('requestsPerMinute',overrides.requestsPerMinute)
+addLimit('maxConcurrentRequests',overrides.maxConcurrentRequests)
+addLimit('maxTargetCallsPerWindow',overrides.maxTargetCallsPerWindow)
+addLimit('windowSeconds',overrides.windowSeconds)
+addLimit('maxBytes',overrides.maxBytes)
+addLimit('maxConcurrentRuns',overrides.maxConcurrentRuns)
+if (overrides.denyMode !==undefined && overrides.denyMode !=='inherit') limits.denyMode=overrides.denyMode
 if (Object.keys(limits).length) patch.limits=limits
 if (!Object.keys(patch).length) return
 autoApply('scope',{action:'set',level:overrides.level ?? scopeLevel,id,patch})}
@@ -825,10 +841,10 @@ if (preset.name && preset.name !=='route' && String(preset.text).trim()) {autoAp
 const scopesSection=h('section',{className:'wf-section'},h('div',{className:'wf-section-head'},h('h3',{className:'wf-h3',tabIndex:-1,'data-section':'scopes','data-jump':'scopes'},t.scopes),),h('div',{className:'wf-row'},field(t.scopeLevel,selectEl(scopeLevel,[['instance','instance'],
 ['workspace','workspace'],
 ['agent','agent'],
-['session','session']],setScopeLevel,{disabled:busy,'aria-label':t.scopeLevel})),field(t.scopeId,textInput(scopeId,setScopeId,'agent-id','text',{onBlur:()=> scopeAuto()})),field(t.scopeArmed,selectEl(scopeArmed,[['inherit',t.inherit],
+['session','session']],setScopeLevel,{disabled:busy,'aria-label':t.scopeLevel})),field(t.scopeId,textInput(scopeId,setScopeId,'agent-id')),field(t.scopeArmed,selectEl(scopeArmed,[['inherit',t.inherit],
 ['on',t.armed],
 ['off',t.disarmed]],(value)=> {setScopeArmed(value)
-scopeAuto({armed:value})},{disabled:busy,'aria-label':t.scopeArmed})),field(t.scopePreset,textInput(scopePreset,setScopePreset,'route','text',{onBlur:()=> scopeAuto()})),),h('div',{className:'wf-row'},field(t.limitRequestsPerMinute,numberInput(scopeRequestsPerMinute,setScopeRequestsPerMinute,0,undefined,{onBlur:()=> scopeAuto()})),field(t.limitMaxConcurrentRequests,numberInput(scopeMaxConcurrentRequests,setScopeMaxConcurrentRequests,0,undefined,{onBlur:()=> scopeAuto()})),field(t.limitMaxTargetCallsPerWindow,numberInput(scopeMaxTargetCallsPerWindow,setScopeMaxTargetCallsPerWindow,0,undefined,{onBlur:()=> scopeAuto()})),field(t.limitWindowSeconds,numberInput(scopeWindowSeconds,setScopeWindowSeconds,1,undefined,{onBlur:()=> scopeAuto()})),),h('div',{className:'wf-row'},field(t.limitMaxBytes,numberInput(scopeMaxBytes,setScopeMaxBytes,0,undefined,{onBlur:()=> scopeAuto()})),field(t.limitMaxConcurrentRuns,numberInput(scopeMaxConcurrentRuns,setScopeMaxConcurrentRuns,0,undefined,{onBlur:()=> scopeAuto()})),field(t.limitDenyMode,selectEl(scopeDenyMode,[['inherit',t.inherit],
+scopeAuto({armed:value})},{disabled:busy,'aria-label':t.scopeArmed})),field(t.scopePreset,textInput(scopePreset,setScopePreset,'route','text',{onBlur:()=> scopeAuto({preset:scopePreset})})),),h('div',{className:'wf-row'},field(t.limitRequestsPerMinute,numberInput(scopeRequestsPerMinute,setScopeRequestsPerMinute,0,undefined,{onBlur:()=> scopeAuto({requestsPerMinute:scopeRequestsPerMinute})})),field(t.limitMaxConcurrentRequests,numberInput(scopeMaxConcurrentRequests,setScopeMaxConcurrentRequests,0,undefined,{onBlur:()=> scopeAuto({maxConcurrentRequests:scopeMaxConcurrentRequests})})),field(t.limitMaxTargetCallsPerWindow,numberInput(scopeMaxTargetCallsPerWindow,setScopeMaxTargetCallsPerWindow,0,undefined,{onBlur:()=> scopeAuto({maxTargetCallsPerWindow:scopeMaxTargetCallsPerWindow})})),field(t.limitWindowSeconds,numberInput(scopeWindowSeconds,setScopeWindowSeconds,1,undefined,{onBlur:()=> scopeAuto({windowSeconds:scopeWindowSeconds})})),),h('div',{className:'wf-row'},field(t.limitMaxBytes,numberInput(scopeMaxBytes,setScopeMaxBytes,0,undefined,{onBlur:()=> scopeAuto({maxBytes:scopeMaxBytes})})),field(t.limitMaxConcurrentRuns,numberInput(scopeMaxConcurrentRuns,setScopeMaxConcurrentRuns,0,undefined,{onBlur:()=> scopeAuto({maxConcurrentRuns:scopeMaxConcurrentRuns})})),field(t.limitDenyMode,selectEl(scopeDenyMode,[['inherit',t.inherit],
 ['reject',t.denyReject],
 ['queue',t.denyQueue]],(value)=> {setScopeDenyMode(value)
 scopeAuto({denyMode:value})},{disabled:busy,'aria-label':t.limitDenyMode})),),h('div',{className:'wf-row center'},h('button',{className:'wf-btn primary',disabled:busy || !String(scopeId).trim() || (scopeArmed==='inherit' && !String(scopePreset).trim() && !limitDraft),onClick:actions.saveScope},t.saveScope),h('button',{className:'wf-btn danger',disabled:busy || !String(scopeId).trim(),onClick:actions.clearScope},t.clearScope),),scopeEntries.length ? h('div',{className:'wf-list'},scopeEntries.map((entry)=> h('div',{key:entry.auditId,className:'wf-list-row wf-muted'},`${entry.level}:${entry.id}${entry.patch && entry.patch.armed !== undefined ? ` · ${t.armed}=${entry.patch.armed}` : ''}${entry.patch && entry.patch.policy && entry.patch.policy.preset ? ` · ${t.presetActive}=${entry.patch.policy.preset}` : ''}${entry.patch && entry.patch.limits ? ` · ${t.scopeLimits}` : ''}`,)),):h('div',{className:'wf-empty'},t.noScopes),h('div',{className:'wf-section-head'},h('h3',{className:'wf-h3'},t.limitsUsage),h('span',{className:'wf-muted'},limitsStorageLabel),),limitEntries.length ? h('div',{className:'wf-list'},limitEntries.map((entry)=> h('div',{key:entry.auditId,className:'wf-list-row wf-muted'},`${entry.level}:${entry.id} · ${limitSummary(entry)}${usageSummary(entry) ? ` · ${usageSummary(entry)}` : ''}`,)),):null,limitTracked.length ? h('div',{className:'wf-list'},limitTracked.map((row)=> h('div',{key:row.key,className:'wf-list-row wf-muted wf-mono'},`${row.key}${trackedSummary(row) ? ` · ${trackedSummary(row)}` : ''}`,)),):h('div',{className:'wf-empty'},t.noLimits),)

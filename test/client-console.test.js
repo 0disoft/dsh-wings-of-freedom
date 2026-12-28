@@ -895,7 +895,115 @@ test('Control auto-saves committed policy and scope changes with the current bas
   assert.equal(body.kind, 'scope');
   assert.equal(body.intent.id, 'agent-auto');
   assert.equal(body.intent.patch.limits.requestsPerMinute, 12);
+  assert.deepEqual(Object.keys(body.intent.patch.limits), ['requestsPerMinute']);
   assert.deepEqual(body.base, { revision: 6, hash: 'next-hash' });
+});
+
+test('Control queues rapid auto-save blurs, refreshes the base, and sends only changed scope fields', async () => {
+  const autoIdle = { schema: 'wings-auto/v1', enabled: true, status: 'idle', runtimeConfirmed: false, lastTx: null, lastGood: null, undoAvailable: false, restoreAvailable: false, conflict: null, stopped: null, history: [] };
+  const autoApplied = { ...autoIdle, status: 'applied', runtimeConfirmed: true, undoAvailable: true, restoreAvailable: true };
+  const reload = { revision: 0, configRevision: 5, configHash: 'base-hash', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const configValue = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload, auto: autoIdle };
+  const first = { ...reload, revision: 1, configRevision: 6, configHash: 'next-hash' };
+  const second = { ...reload, revision: 2, configRevision: 7, configHash: 'second-hash' };
+  const firstResponse = { auto: autoApplied, after: { revision: 6, hash: 'next-hash' }, config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: first };
+  const secondResponse = { auto: autoApplied, after: { revision: 7, hash: 'second-hash' }, config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: second };
+  const pending = [];
+  const app = bootClient({
+    responses: {
+      config: configValue,
+      'settings/apply': async (url, options) => {
+        const body = JSON.parse(options.body);
+        const gate = deferred();
+        pending.push({ body, gate });
+        return gate.promise;
+      },
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  const scopeInput = walk(app.tree).find((node) => node.type === 'input' && node.props.placeholder === 'agent-id');
+  scopeInput.props.onChange({ target: { value: 'agent-queue' } });
+  app.requestRender();
+  const numbers = () => walk(app.tree).filter((node) => node.type === 'input' && node.props.type === 'number' && node.props.min === 0 && node.props.max === undefined);
+  numbers()[0].props.onChange({ target: { value: '12' } });
+  app.requestRender();
+  numbers()[1].props.onChange({ target: { value: '3' } });
+  app.requestRender();
+  const posts = () => app.fetchCalls.filter((call) => call.url.endsWith('/settings/apply'));
+  numbers()[0].props.onBlur();
+  await flush();
+  assert.equal(posts().length, 1);
+  assert.deepEqual(pending[0].body.intent.patch.limits, { requestsPerMinute: 12 });
+  numbers()[1].props.onBlur();
+  await flush();
+  assert.equal(posts().length, 1, 'a second blur must wait for the first request');
+  pending[0].gate.resolve(firstResponse);
+  await flush(40);
+  app.requestRender();
+  assert.equal(posts().length, 2);
+  assert.equal(pending[1].body.intent.id, 'agent-queue');
+  assert.deepEqual(pending[1].body.intent.patch.limits, { maxConcurrentRequests: 3 });
+  assert.deepEqual(pending[1].body.base, { revision: 6, hash: 'next-hash' });
+  pending[1].gate.resolve(secondResponse);
+  await flush(40);
+});
+
+test('Control continues queued auto-saves after a failed request', async () => {
+  const autoIdle = { schema: 'wings-auto/v1', enabled: true, status: 'idle', runtimeConfirmed: false, lastTx: null, lastGood: null, undoAvailable: false, restoreAvailable: false, conflict: null, stopped: null, history: [] };
+  const reload = { revision: 0, configRevision: 5, configHash: 'base-hash', watching: true, lastReloadAt: '2026-12-28T00:00:00.000Z', lastReason: 'panel', lastError: null, files: {} };
+  const configValue = { config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload, auto: autoIdle };
+  const appliedResponse = { auto: { ...autoIdle, status: 'applied', runtimeConfirmed: true, undoAvailable: true, restoreAvailable: true }, after: { revision: 6, hash: 'next-hash' }, config: { root: { path: '/tmp/wings-fixture' }, gate: { summary: { enforce: true } }, warnings: [] }, reload: { ...reload, revision: 1, configRevision: 6, configHash: 'next-hash' } };
+  let attempts = 0;
+  let secondBody = null;
+  const secondGate = deferred();
+  const app = bootClient({
+    responses: {
+      config: configValue,
+      'settings/apply': async (url, options) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('conflict');
+        secondBody = JSON.parse(options.body);
+        return secondGate.promise;
+      },
+    },
+  });
+  await flush(20);
+  app.requestRender();
+  const button = (label) => walk(app.tree).find((node) => node.type === 'button' && textOf(node).trim() === label);
+  button('Control').props.onClick();
+  app.requestRender();
+  await flush(20);
+  app.requestRender();
+  await button('Advanced settings').props.onClick();
+  await flush();
+  app.requestRender();
+  walk(app.tree).find((node) => node.type === 'input' && node.props.placeholder === 'agent-id').props.onChange({ target: { value: 'agent-fail' } });
+  app.requestRender();
+  const numbers = () => walk(app.tree).filter((node) => node.type === 'input' && node.props.type === 'number' && node.props.min === 0 && node.props.max === undefined);
+  numbers()[0].props.onChange({ target: { value: '12' } });
+  app.requestRender();
+  numbers()[1].props.onChange({ target: { value: '3' } });
+  app.requestRender();
+  numbers()[0].props.onBlur();
+  await flush();
+  numbers()[1].props.onBlur();
+  await flush(40);
+  app.requestRender();
+  assert.equal(attempts, 2, 'the second queued request must still run');
+  assert.ok(secondBody);
+  assert.deepEqual(secondBody.intent.patch.limits, { maxConcurrentRequests: 3 });
+  assert.deepEqual(secondBody.base, { revision: 5, hash: 'base-hash' });
+  secondGate.resolve(appliedResponse);
+  await flush(30);
 });
 
 test('Control surfaces auto conflicts and exposes retry, undo, and restore actions', async () => {

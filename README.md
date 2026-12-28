@@ -119,6 +119,10 @@ go through the serialized transaction coordinator in `lib/settings-apply.js`:
 `POST .../api/v2/settings/undo`, `POST .../api/v2/settings/restore`, and
 `POST .../api/v2/settings/auto` provide auto-save, conflict, undo, restore,
 and runtime-confirmation status while retaining the manual Advanced controls.
+While recovery is stopped, every settings mutation is refused with
+`RECOVERY_STOPPED`; `POST .../api/v2/settings/recover` with
+`{"confirm":true}` clears the stop only after every journal file matches a
+known before/after state or the current config validates without a journal.
 The panel and package metadata support Korean, English, Simplified
 Chinese, Hindi, Spanish, and French. The English dictionary is embedded in
 `client.js`; other languages load from `GET .../api/v2/i18n?lang=<code>`. DSH
