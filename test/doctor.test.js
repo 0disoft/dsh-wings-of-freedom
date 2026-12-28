@@ -24,7 +24,7 @@ async function fakePlugin() {
 test('doctor reports a healthy plugin with no traffic yet', async () => {
   const pluginRoot = await fakePlugin();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jailbreak-doctor-root-'));
-  const report = await collectDoctor({ root, pluginRoot, env: {} });
+  const report = await collectDoctor({ root, pluginRoot, env: { HOME: path.join(root, 'home') } });
   assert.equal(report.version, DOCTOR_VERSION);
   assert.equal(report.ok, true);
   assert.deepEqual(report.stats, { injected: 0, retries: 0, recovered: 0, audit: 0 });
