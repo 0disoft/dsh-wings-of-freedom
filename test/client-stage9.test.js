@@ -396,3 +396,43 @@ test('client subscribes to SSE for live status and jobs and falls back to pollin
   assert.ok(fallbackApp.fetchCalls.some((call) => call.url.includes('/wings/status')));
   assert.match(textOf(fallbackApp.tree), /Polling/);
 });
+
+test('request inspector keeps the chosen ID through live inserts and filters without touching audit', async () => {
+  const app = bootClient();
+  await flush();
+  const push = async (id, status) => {
+    app.pushSse({ id, event: 'response.completed', data: {
+      seq: id, requestId: 'row-' + id, data: { model: 'demo', status },
+    } });
+    await flush();
+    app.requestRender();
+  };
+  const find = (cls) => walk(app.tree).find(node => node.props?.className === cls);
+  await push(1, 503);
+  walk(find('wf-requests')).find(node => node.type === 'button').props.onClick();
+  await push(2, 200);
+  assert.match(textOf(find('wf-facts')), /row-1/);
+  const filter = () => walk(find('wf-find')).find(node => node.type === 'input');
+  filter().props.onChange({ target: { value: 'ROW-2' } });
+  app.requestRender();
+  assert.match(textOf(find('wf-facts')), /row-2/);
+  filter().props.onChange({ target: { value: '' } });
+  app.requestRender();
+  walk(find('wf-find')).find(node => node.type === 'button').props.onClick();
+  app.requestRender();
+  assert.match(textOf(find('wf-facts')), /503/);
+  assert.equal(walk(find('wf-requests')).filter(node => node.type === 'button').length, 1);
+  assert.ok(button(app.tree, 'Apply'));
+});
+
+test('control index targets visible headings and leaves the fields mounted', async () => {
+  const app = bootClient();
+  await flush();
+  button(app.tree, 'Control').props.onClick();
+  await flush();
+  app.requestRender();
+  const headings = walk(app.tree).filter(node => node.props?.['data-section']);
+  const links = walk(walk(app.tree).find(node => node.type === 'nav')).filter(node => node.type === 'button');
+  assert.equal(links.length, 5);
+  assert.deepEqual(links.map(textOf), headings.map(textOf));
+});
