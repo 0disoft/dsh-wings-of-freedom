@@ -199,6 +199,37 @@ test('reload failure rolls back files and records failed history', async (t) => 
   assert.equal(state.history.at(-1).rolledBack, true);
 });
 
+test('rollback preserves hand-formatted config bytes', async (t) => {
+  const root = await makeRoot();
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const configPath = path.join(root, 'wings.config.json');
+  const formatted = `${JSON.stringify(JSON.parse(fs.readFileSync(configPath, 'utf8')), null, 4)}\n`;
+  fs.writeFileSync(configPath, formatted);
+  const base = bearer(root);
+  let calls = 0;
+  const reload = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('runtime failed');
+    const found = readWingsConfig(root);
+    return { snapshot: { ...found.config, configHash: configHashOf(found.config), configRevision: found.config.revision } };
+  };
+  await assert.rejects(
+    () => applySettingsIntent({
+      root,
+      kind: 'arm',
+      intent: { armed: false },
+      expectedRevision: base.revision,
+      expectedConfigHash: base.hash,
+      auto: true,
+      reload,
+    }),
+    /runtime failed/,
+  );
+  assert.equal(calls, 2, 'rollback reloads the previous snapshot');
+  assert.equal(fs.readFileSync(configPath, 'utf8'), formatted);
+  assert.equal(readSettingsStateForTests(root).state.stopped, null);
+});
+
 test('rollback failure stops automatic recovery and surfaces the stopped state', async (t) => {
   const root = await makeRoot();
   t.after(() => fsp.rm(root, { recursive: true, force: true }));
