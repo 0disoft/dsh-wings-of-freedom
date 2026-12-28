@@ -89,6 +89,32 @@ test('runtime applies config changes only on explicit reload and reports preview
   }
 });
 
+test('failed arm reload keeps the previous gate configuration active', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-runtime-rollback-'));
+  const host = { fetch: async (req) => new Response(await req.text()) };
+  const arm = {
+    armed: true,
+    policy: { preset: 'universal', strategy: 'portable' },
+    hasExplicitPreset: false,
+    file: null,
+    reload: async () => { throw new Error('arm unavailable'); },
+  };
+  let handle;
+  try {
+    await writeConfig(root, { armed: true, policy: { preset: 'universal' }, gate: defaultGate({ profile: 'lab' }) });
+    handle = attach(host, { root, audit: false, arm });
+    assert.equal(handle.gate.summary().profile, 'lab');
+    await writeConfig(root, { armed: true, policy: { preset: 'universal' }, gate: defaultGate({ profile: 'authorized' }) });
+    await assert.rejects(() => handle.reload({ reason: 'test' }), /arm unavailable/);
+    assert.equal(handle.gate.summary().profile, 'lab', 'failed reload must not activate the new gate');
+    assert.equal(handle.snapshot().gate.summary.profile, 'lab');
+    assert.match(handle.reloadStatus().lastError, /arm unavailable/);
+  } finally {
+    handle?.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('runtime snapshots include caller config overrides', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wings-runtime-overrides-'));
   const host = { fetch: async (req) => new Response(await req.text()) };
