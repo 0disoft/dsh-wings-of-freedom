@@ -160,6 +160,8 @@ test('decide: authorization file turns deny into allow, expiry turns it back', (
   assert.deepEqual(parseScope('example.com until=2027-02-30', Date.now()), []);
   assert.deepEqual(parseScope('example.com until=not-a-date', Date.now()), []);
   assert.deepEqual(parseScope('# comment\n\nhost.lab\n', Date.now()), ['host.lab']);
+  assert.deepEqual(parseScope('example.com # until=2000-01-01', Date.now()), ['example.com']);
+  assert.deepEqual(parseScope('example.com # note until=not-a-date', Date.now()), ['example.com']);
 });
 
 test('decide: dryRun observes without blocking, enforce=false disables', () => {
