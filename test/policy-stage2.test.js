@@ -14,6 +14,7 @@ import { createPolicyLock, readPolicyLock, verifyPolicyLock, writePolicyLock } f
 import { parseScopeSelector, planPolicy } from '../lib/policy-plan.js';
 import { migrateRoot } from '../lib/migrate.js';
 import { apply } from '../index.js';
+import { attachRoutes, ROUTE_PREFIX } from '../lib/routes.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BIN = path.join(ROOT, 'bin', 'wings.js');
@@ -326,6 +327,42 @@ test('panel policy routes require owner and support plan, apply, conflicts, and 
   assert.equal(saved.revision, 4);
   audit = (await fs.readFile(path.join(root, 'config-audit.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
   assert.ok(audit.some((event) => event.event === 'config-write' && event.kind === 'scope' && event.configRevision === 4));
+});
+
+test('policy apply restores config and policy lock when runtime reload fails', async (t) => {
+  const root = await tmp('wings-policy-reload-rollback-');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await writePackRoot(root, { id: 'p', version: 1, rules: { dryRun: true }, policy: { seed: 7 } });
+  const before = JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8'));
+  await fs.writeFile(path.join(root, 'wings-policy-lock.json'), 'prior-lock-bytes');
+  const reloads = [];
+  const transport = {
+    reload: async (options = {}) => {
+      reloads.push(options.reason);
+      if (options.reason === 'policy-apply') throw new Error('runtime reload failed');
+      return { ok: true };
+    },
+  };
+  const routes = attachRoutes({ get: () => null }, {
+    base: { mode: 'offline', audit: false },
+    resolveRoot: () => root,
+    logger: { info() {}, warn() {}, debug() {}, error() {} },
+    transport,
+    liveTransport: { dispose() {}, registered: false },
+    arm: null,
+    instanceId: 'default',
+  });
+  const { res, state } = makeRes();
+  await routes.handle(makeReq('POST', ROUTE_PREFIX + '/policy/apply', {
+    policy: { preset: 'review' },
+    expectedRevision: 0,
+    updateLock: true,
+  }), res);
+  assert.equal(state.status, 500);
+  assert.equal(JSON.parse(state.body).error.message, 'runtime reload failed');
+  assert.deepEqual(reloads, ['policy-apply', 'policy-apply-rollback']);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'wings.config.json'), 'utf8')), before);
+  assert.equal(await fs.readFile(path.join(root, 'wings-policy-lock.json'), 'utf8'), 'prior-lock-bytes');
 });
 
 test('CLI policy plan, lock, and apply operate on v3 roots', async (t) => {
