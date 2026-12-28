@@ -141,6 +141,25 @@ test('OpenAI-compatible backend errors include HTTP status and response text', a
   }
 });
 
+test('backend network errors redact URL credentials and query secrets', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const message = `Request cannot be constructed from a URL that includes credentials: ${url}`;
+    throw Object.assign(new Error(message), { cause: { code: 'ERR_TEST', message: `failed ${url}` } });
+  };
+  try {
+    const backend = await createBackend({ ctx: null, cfg: { mode: 'openai', baseUrl: 'http://user:SUPERSECRET@relay.example/v1', model: 'm' } });
+    await assert.rejects(() => backend.call({ prompt: 'hello' }), (error) => {
+      assert.doesNotMatch(error.message, /SUPERSECRET|user/);
+      assert.doesNotMatch(String(error.cause?.message ?? ''), /SUPERSECRET|user/);
+      assert.equal(error.cause?.code, 'ERR_TEST');
+      return true;
+    });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('OpenAI-compatible backend aborts a stalled request after timeoutMs', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
