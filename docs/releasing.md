@@ -60,14 +60,43 @@ dependency to the package.
 ## Tag and package
 
 - Tag the release commit with the matching `vX.Y.Z` tag after review.
-- Publish with `npm publish` from the clean tagged commit. The package has zero
-  runtime dependencies; `scripts/check-pack.mjs` enforces the tarball/file-size
-  budget and required files.
+- Publish through `.github/workflows/publish.yml` by pushing a `vX.Y.Z` tag
+  (or dispatching the workflow on that tag). The workflow checks that the tag
+  matches `package.json`, runs the test/build/pack/selftest checks, then runs
+  `npm publish --access public` using npm Trusted Publishing (OIDC) with
+  `id-token: write`. No `NPM_TOKEN` secret is stored in GitHub. Trusted
+  publishing requires Node 22.14+ and npm CLI 11.5.1+; the workflow pins Node
+  24. Provenance is generated automatically from the public GitHub repository.
+- One-time trusted-publisher setup: npm only configures trusted publishers for
+  an existing package. If the package name is not yet on npm, publish the first
+  version once manually from a maintainer account with 2FA enabled
+  (`npm publish --access public` from the clean release commit), confirm it is
+  visible on npm, then open npmjs.com → package → Settings → Trusted Publisher
+  → GitHub Actions and enter: Organization or user `0disoft`, Repository
+  `dsh-wings-of-freedom`, Workflow filename `publish.yml` (filename only),
+  Environment blank, and allow direct `npm publish` (and `npm dist-tag` if
+  dist-tags will be managed from CI). Complete the first workflow publish within
+  two days of creating the trusted publisher; an unused configuration expires.
+  After the OIDC publish succeeds, consider Settings → Publishing access →
+  require 2FA and disallow tokens.
+- The package has zero runtime dependencies; `scripts/check-pack.mjs` enforces
+  the tarball/file-size budget and required files.
 - Update the catalog entry and the source link in `NOTICE-WINGS.md` and the
   README to the released tag. AGPL corresponding source must remain available
   for the running version.
 - If a release is wrong, prefer a new patch release and a `CHANGES.md` note.
   Do not rewrite published history.
+
+## DSH distribution
+
+- Direct DSH installation from npm (`dsh plugin --profile <name> add
+  @0disoft/dsh-wings-of-freedom`) needs no PR to DeepSeek Harness; the bundle
+  only needs its published npm package and `dsh.bundle` manifest.
+- Listing in the community Discover/market catalog used by dshmarket means one
+  PR to `awesome-dsh-plugin/awesome-dsh-plugin`, adding
+  `data/plugins/0disoft__dsh-wings-of-freedom.yml` (do not PR entries against
+  the dshmarket application repository). The repository's `dsh.bundle`
+  manifest and age are checked by that catalog.
 
 ## Post-release verification
 
