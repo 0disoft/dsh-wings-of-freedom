@@ -48,3 +48,24 @@ test('an existing shared log with another hard link is not modified',
     assert.equal(fs.statSync(alias).mode & 0o777, 0o644);
     assert.equal(fs.readFileSync(alias, 'utf8'), before);
   });
+
+for (const kind of ['hard link', 'symbolic link', 'dangling symbolic link']) {
+  test('private event log refuses a ' + kind + ' before appending', {skip:process.platform === 'win32'}, t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wings-private-log-'));
+    const bus = createEventBus({root});
+    t.after(() => {
+      bus.dispose();
+      fs.rmSync(root, {recursive:true, force:true});
+    });
+    const log = statePath(root, bus.state.files.log);
+    const target = path.join(root, 'other.jsonl');
+    const missing = kind === 'dangling symbolic link';
+    if (!missing) fs.writeFileSync(target, '', {mode:0o600});
+    if (kind === 'hard link') fs.linkSync(target, log);
+    else fs.symlinkSync(target, log);
+    assert.throws(() => bus.publish('test.private'), /Cannot secure|ELOOP/);
+    assert.equal(bus.seq, 0);
+    if (missing) assert.equal(fs.existsSync(target), false);
+    else assert.equal(fs.statSync(target).size, 0);
+  });
+}

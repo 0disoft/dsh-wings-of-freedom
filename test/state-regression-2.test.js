@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { appendStateLineSync, readStateTextSync, writeStateBufferSync } from '../lib/state/core.js';
+import { appendStateLineSync, readStateTextSync, statePath, writeStateBufferSync } from '../lib/state/core.js';
 
 test('short log writes preserve UTF-8 and roll back incomplete records on failure', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wings-short-'));
@@ -12,13 +12,14 @@ test('short log writes preserve UTF-8 and roll back incomplete records on failur
   const first = '{"seq":1}';
   const second = '{"seq":2,"message":"기록"}';
   writeStateBufferSync(root, rel, Buffer.from(first));
+  const logPath = statePath(root, rel);
   const write = fs.writeSync;
   const open = fs.openSync;
   let logFd = -1;
   let remaining = Infinity;
   t.mock.method(fs, 'openSync', (file, flags, mode) => {
     const fd = open(file, flags, mode);
-    logFd = flags === 'a+' ? fd : -1;
+    logFd = file === logPath ? fd : -1;
     return fd;
   });
   t.mock.method(fs, 'writeSync', (fd, data, ...args) => {
